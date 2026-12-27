@@ -25,7 +25,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-27-65" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-27-66" />
 </head>
 <body>
 <div id="app">
@@ -798,7 +798,7 @@
       <span class="ts-sub" id="titleSub">オフライン版</span>
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span>Ver.1.0（2026-12-27-65）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span>Ver.1.0（2026-12-27-66）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1129,6 +1129,15 @@
   <div class="cutin-flash" id="cutinFlash"></div>
 </div>
 
+<!-- 新バージョンお知らせバー（Ver.-66）：安全画面でのみ上部に表示。
+     バトル・PTM・ガチャ演出・チュートリアル中は保留し、TOP待機時は
+     自動リロードする（判定はPWAスクリプト側） -->
+<div id="updateBar" hidden role="status" aria-live="polite">
+  <span class="update-bar-txt">新しいバージョンがあります</span>
+  <button id="updateBarNow" type="button">今すぐ更新</button>
+  <button id="updateBarLater" type="button">あとで</button>
+</div>
+
 <!-- 歯車メニュー（Ver.2026-12-25-23：設定／遊び方／検証の3タブ。
      既存DOM・ID（soundBtn／resetBtn／tuneBtn／panel／物理7スライダー／
      ecoModeBtn／ptmTest60Btn／ptmForceGimmickSel／onTable／dataResetBtn／
@@ -1190,6 +1199,10 @@
         <button id="menuPtmTutorialReplayBtn" class="menu-wide-btn" type="button">PTMの遊び方（チュートリアル）を見る</button>
         <p class="menu-note">再体験はセーブデータ・手持ち・進行に影響しません（バトル中は表示されません）</p>
       </div>
+      <div class="menu-btns menu-update-row">
+        <button id="menuUpdateBtn" type="button">最新バージョンを確認</button>
+      </div>
+      <p id="menuUpdateStatus" class="menu-update-status" role="status" aria-live="polite"></p>
       <div class="menu-btns menu-pwa-row">
         <button id="menuPwaBtn" type="button">ホーム画面に追加する（全画面・オフライン）</button>
       </div>
@@ -1403,12 +1416,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-27-65" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-27-65" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-27-65" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-27-65" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-27-65" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-27-65" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-27-66" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-27-66" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-27-66" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-27-66" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-27-66" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-27-66" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -1428,6 +1441,10 @@ var ctx = {
   data: D, state: {}, save: {}, audio: null, phys: null,
   battle: {}, ptm: {}, ui: {}
 };
+/* PWAスクリプト（更新検知の画面判定）から参照できるよう公開する。
+   ctx 自体はこのIIFE内だけに閉じ、state オブジェクトは差し替え
+   られない（プロパティ更新のみ）ため参照共有で問題ない（Ver.-66） */
+window.CPC_STATE = ctx.state;
 
 /* ===== 共有コア（ctx.save）：セーブ・進行・覚醒計算・パーティ管理 ===== */
 ctx.save.showErr = window.showErr;
@@ -2737,7 +2754,7 @@ ctx.ui.syncEcoTestUI();
    保存データ（所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-27-65";
+  var VERSION = "2026-12-27-66";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は
@@ -2752,6 +2769,227 @@ ctx.ui.syncEcoTestUI();
      アプリ内 WebView の UA には Safari/ が入らないことが多い。 */
   var inRealBrowser = (/Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua))
     || (isAndroid && /Chrome\//.test(ua));
+
+  /* ===== 新バージョン検知・安全な自動更新・手動確認（Ver.-66） =====
+     GitHub Pages 更新後にホーム画面PWAだけ旧版のままになる問題への
+     対策。SW切替（controllerchange）と手動確認（index.html の
+     no-cache 取得＋VERSION比較）で新版を検知し、TOP待機中は自動
+     リロード、ホーム等の安全画面では更新バー、バトル・PTM・ガチャ
+     演出・チュートリアル・スリープ再開中は保留する。 */
+  var updateAvailable = false;
+  var updateVersion = null;
+  var updateDismissed = false;
+  var updateChecking = false;
+  var updateReady = false; /* 手動確認で新版確定→ボタンが更新実行になる */
+  var updateStatusKind = ""; /* "" / "note" / "checking" / "result" */
+  var autoReloadTried = false;
+  var lastSwCheckAt = 0;
+  /* 初回登録時の clients.claim() でも controllerchange は発火する。
+     起動時点で既にSW制御下だった場合の切替だけを新版検知とする */
+  var hadController = !!("serviceWorker" in navigator &&
+    navigator.serviceWorker.controller);
+
+  function updateGameState() {
+    /* ctx はブートストラップIIFE内にあるため、公開された
+       window.CPC_STATE（ctx.state と同一オブジェクト）を読む */
+    return window.CPC_STATE || {};
+  }
+  function updateBlockedByPlay(st) {
+    return st.screen === "battle" || st.screen === "result" ||
+      st.screen === "ptmMap" || st.screen === "ptmResult" ||
+      (st.ptmRun && !st.ptmRun.finished) || !!st.gachaFxState ||
+      !!st.tutorial || !!st.prologue || !!st.postGachaGuide ||
+      !!st.ptmTutorial || !!st.introGachaGuide || !!st.sleepOverlayOpen;
+  }
+  function isTopUpdateSafe(st) {
+    return st.screen === "title" && !st.titleStarted &&
+      !st.sleepOverlayOpen && !st.prologue && !st.tutorial;
+  }
+  function isBannerUpdateSafe(st) {
+    if (updateBlockedByPlay(st)) return false;
+    /* 編成・図鑑・覚醒・ガチャトップは screen を変えないオーバーレイ
+       （home／mission／ptmLobby の上に表示、z38）なので、この3画面の
+       許可でそれらも含まれる。バーは z39 でオーバーレイより前面。
+       リザルト／バトル経由で開いた編成等は screen が result／battle
+       のため保留される */
+    if (st.screen !== "home" && st.screen !== "mission" &&
+        st.screen !== "ptmLobby") return false;
+    var menu = document.getElementById("menuModal");
+    if (menu && menu.classList.contains("open")) return false;
+    var loading = document.getElementById("loadingScreen");
+    if (loading && loading.classList.contains("show")) return false;
+    return true;
+  }
+  /* TOP待機中の自動リロード。無限ループ防止に sessionStorage へ
+     直近の自動リロード時刻と対象版を記録し、20秒以内の連続実行と
+     同一版への再実行を抑止する（抑止時は更新バー／手動確認で拾う） */
+  function tryAutoReload() {
+    if (autoReloadTried) return;
+    var now = Date.now(), last = 0, lastVer = null;
+    try {
+      last = Number(sessionStorage.getItem("koin-auto-reload-at")) || 0;
+      lastVer = sessionStorage.getItem("koin-auto-reload-ver");
+    } catch (e) {}
+    if (now - last < 20000) return;
+    if (updateVersion && lastVer === updateVersion) return;
+    if (!updateVersion && last && now - last < 600000) return;
+    autoReloadTried = true;
+    try {
+      sessionStorage.setItem("koin-auto-reload-at", String(now));
+      if (updateVersion) {
+        sessionStorage.setItem("koin-auto-reload-ver", updateVersion);
+      }
+    } catch (e) {}
+    location.reload();
+  }
+  function evaluateUpdateBar() {
+    var bar = document.getElementById("updateBar");
+    if (!bar) return;
+    if (!updateAvailable) { bar.hidden = true; return; }
+    var st = updateGameState();
+    if (isTopUpdateSafe(st)) {
+      bar.hidden = true;
+      tryAutoReload();
+      return;
+    }
+    bar.hidden = !(isBannerUpdateSafe(st) && !updateDismissed);
+  }
+  /* 最新 index.html をHTTPキャッシュ素通りで取得し VERSION を読む。
+     SW未制御の通常ブラウザでも手動確認できる。ログイン画面等の
+     HTMLは id="pwaGuide" の有無で弾く（fetchIndex と同じ判定） */
+  function fetchLatestVersion() {
+    return fetch("index.html", { cache: "no-cache" }).then(function (res) {
+      if (!res || !res.ok) throw new Error("fetch failed");
+      return res.text();
+    }).then(function (html) {
+      if (html.indexOf('id="pwaGuide"') === -1) {
+        throw new Error("not game html");
+      }
+      var m = /var VERSION = "([^"]+)"/.exec(html);
+      if (!m) throw new Error("version not found");
+      return m[1];
+    });
+  }
+  function onUpdateDetected(version) {
+    updateAvailable = true;
+    if (version) updateVersion = version;
+    evaluateUpdateBar();
+    syncMenuUpdateBtn();
+    if (!version) {
+      /* 版番号は表示・ループ防止用に後から補う（失敗しても検知は維持） */
+      fetchLatestVersion().then(function (latest) {
+        if (latest && latest !== VERSION) updateVersion = latest;
+        evaluateUpdateBar();
+      }).catch(function () {});
+    }
+  }
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (!hadController) { hadController = true; return; }
+      onUpdateDetected(null);
+    });
+  }
+  /* 復帰時チェック：前回確認から60秒以上経過していればオンライン時に
+     静かに reg.update() する（オフライン・失敗は無視） */
+  function checkSwUpdate() {
+    if (!swReg || !swReg.update || !navigator.onLine) return;
+    var now = Date.now();
+    if (now - lastSwCheckAt < 60000) return;
+    lastSwCheckAt = now;
+    swReg.update().catch(function () {});
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") {
+      checkSwUpdate();
+      evaluateUpdateBar();
+    }
+  });
+  window.addEventListener("pageshow", function () {
+    checkSwUpdate();
+    evaluateUpdateBar();
+  });
+  /* 画面遷移のたびに拾えるよう定期評価する（保留→安全画面で表示） */
+  setInterval(evaluateUpdateBar, 700);
+  var updateBarNow = document.getElementById("updateBarNow");
+  if (updateBarNow) updateBarNow.addEventListener("click", function () {
+    location.reload();
+  });
+  var updateBarLater = document.getElementById("updateBarLater");
+  if (updateBarLater) updateBarLater.addEventListener("click", function () {
+    updateDismissed = true; /* 今回のみ閉じる */
+    evaluateUpdateBar();
+  });
+
+  /* 設定メニューの「最新バージョンを確認」。バトル中・未終了PTM中は
+     無効化して注記を出す（ui.js の syncMenuState からも呼ばれる） */
+  function syncMenuUpdateBtn() {
+    var btn = document.getElementById("menuUpdateBtn");
+    if (!btn) return;
+    var st = updateGameState();
+    var blocked = st.screen === "battle" ||
+      (st.ptmRun && !st.ptmRun.finished);
+    btn.disabled = !!blocked || updateChecking;
+    var status = document.getElementById("menuUpdateStatus");
+    if (status) {
+      if (blocked && updateStatusKind !== "result" &&
+          updateStatusKind !== "checking") {
+        status.textContent = "バトル・PTM終了後に確認できます";
+        updateStatusKind = "note";
+      } else if (!blocked && updateStatusKind === "note") {
+        status.textContent = "";
+        updateStatusKind = "";
+      }
+    }
+  }
+  function onMenuUpdateClick() {
+    var btn = document.getElementById("menuUpdateBtn");
+    var status = document.getElementById("menuUpdateStatus");
+    if (updateReady) { location.reload(); return; }
+    var st = updateGameState();
+    if (st.screen === "battle" || (st.ptmRun && !st.ptmRun.finished)) return;
+    if (!navigator.onLine) {
+      if (status) status.textContent = "オフラインのため確認できません";
+      updateStatusKind = "result";
+      return;
+    }
+    updateChecking = true;
+    updateStatusKind = "checking";
+    if (status) status.textContent = "確認しています…";
+    syncMenuUpdateBtn();
+    var swPromise = (swReg && swReg.update)
+      ? swReg.update().catch(function () {}) : Promise.resolve();
+    swPromise.then(function () {
+      return fetchLatestVersion();
+    }).then(function (latest) {
+      updateChecking = false;
+      var waiting = !!(swReg && swReg.waiting);
+      if (latest !== VERSION || waiting) {
+        updateReady = true;
+        onUpdateDetected(latest !== VERSION ? latest : null);
+        if (btn) btn.textContent = "今すぐ更新する";
+        if (status) {
+          status.textContent = "新しいバージョン（" +
+            (latest !== VERSION ? latest : "最新版") +
+            "）があります。セーブデータは消えません";
+        }
+      } else if (status) {
+        status.textContent = "最新バージョンです（Ver.1.0 / " + VERSION + "）";
+      }
+      updateStatusKind = "result";
+      syncMenuUpdateBtn();
+    }).catch(function () {
+      updateChecking = false;
+      updateStatusKind = "result";
+      if (status) {
+        status.textContent =
+          "確認できませんでした。通信環境を確認してもう一度お試しください";
+      }
+      syncMenuUpdateBtn();
+    });
+  }
+  var menuUpdateBtn = document.getElementById("menuUpdateBtn");
+  if (menuUpdateBtn) menuUpdateBtn.addEventListener("click", onMenuUpdateClick);
+  window.CPC_UPDATE = { syncMenu: syncMenuUpdateBtn, version: VERSION };
 
   var guide = document.getElementById("pwaGuide");
   var statusEl = document.getElementById("pwaStatus");
@@ -2932,10 +3170,16 @@ ctx.ui.syncEcoTestUI();
     window.addEventListener("load", function () {
       /* 登録だけ行い、全素材の保存は依頼しない（起動時一括取得の廃止）。
          SWのinstallで本体シェルだけ保存される */
-      navigator.serviceWorker.register("assets/sw.js")
+      /* updateViaCache:"none" で sw.js 自体もHTTPキャッシュを素通りし、
+         更新直後に新SWを検知できるようにする（Ver.-66） */
+      navigator.serviceWorker.register("assets/sw.js", { updateViaCache: "none" })
         .then(function (reg) {
           swReg = reg;
-          if (reg.update) reg.update().catch(function () {});
+          if (reg.waiting && hadController) onUpdateDetected(null);
+          if (reg.update) {
+            lastSwCheckAt = Date.now();
+            reg.update().catch(function () {});
+          }
         })
         .catch(function () {});
     });
