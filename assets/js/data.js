@@ -49,12 +49,13 @@ var BGM_URLS = { // 軽量AAC版（64kbps・faststart、Ver.2026-12-26-29で96�
   bgm09: "assets/bgm_09_battle2_fair_winds_ahead_loop.m4a",
   bgm10: "assets/bgm_10_battle3_through_the_molten_gate_loop.m4a",
   bgm11: "assets/bgm_11_ptm_gilded_vault_standoff_loop.m4a",
-  bgm12: "assets/bgm_12_battle4_steel_beneath_the_aurora_loop.m4a"
+  bgm12: "assets/bgm_12_battle4_steel_beneath_the_aurora_loop.m4a",
+  bgm13: "assets/bgm_13_boss_eclipse_throne_loop.m4a" /* 第一章ラスボス専用（Ver.1.1 Phase3） */
 };
-var BGM_ASSET = { menu: "bgm06", battle: "bgm07", battle2: "bgm09", battle3: "bgm10", battle4: "bgm12", ptm: "bgm11", final: "bgm08", clear: "bgm05" };
+var BGM_ASSET = { menu: "bgm06", battle: "bgm07", battle2: "bgm09", battle3: "bgm10", battle4: "bgm12", ptm: "bgm11", final: "bgm08", clear: "bgm05", eclipseBoss: "bgm13" };
 /* BGM個別音量（Ver.2026-12-26-30で従来0.35〜0.48の約1.4倍、
    0.50〜0.67帯へ引き上げ。曲同士の相対バランスは従来通り） */
-var BGM_VOL = { menu: 0.50, battle: 0.59, battle2: 0.63, battle3: 0.63, battle4: 0.60, ptm: 0.59, final: 0.67, clear: 0.64 };
+var BGM_VOL = { menu: 0.50, battle: 0.59, battle2: 0.63, battle3: 0.63, battle4: 0.60, ptm: 0.59, final: 0.67, clear: 0.64, eclipseBoss: 0.67 };
 var FALL_PITCH_STEPS = [1.00, 1.122, 1.260, 1.498, 1.682, 2.00];
 
 /* ===== モンスター・属性・覚醒定数 ===== */
@@ -128,7 +129,38 @@ var MONSTERS = {
   n_coinie:    { id:"n_coinie",    element:"light", rarity:"N", name:"コイニー",   hp:420, atk:150, need:1, skillName:"なし", short:"なし", effect:"none", skillDesc:"通常攻撃のみ（スキルなし）", battleSprite:"assets/monsters/n_coinie.webp",    boxOnly:true, noSkill:true, artPos:"50% 46%", artScale:1.8, battleScale:0.92, attackPattern:"rush" },
   n_pakabock:  { id:"n_pakabock",  element:"dark",  rarity:"N", name:"パカボック", hp:500, atk:120, need:1, skillName:"なし", short:"なし", effect:"none", skillDesc:"通常攻撃のみ（スキルなし）", battleSprite:"assets/monsters/n_pakabock.webp",  boxOnly:true, noSkill:true, artPos:"48% 44%", artScale:1.9,  battleScale:0.92, attackPattern:"rush" },
   n_jewelurn:  { id:"n_jewelurn",  element:"water", rarity:"N", name:"ジュエルン", hp:460, atk:110, need:1, skillName:"なし", short:"なし", effect:"none", skillDesc:"通常攻撃のみ（スキルなし）", battleSprite:"assets/monsters/n_jewelurn.webp",  boxOnly:true, noSkill:true, artPos:"50% 50%", artScale:1.75, battleScale:0.92, attackPattern:"rush" },
-  n_kinpikaryu:{ id:"n_kinpikaryu",element:"fire",  rarity:"N", name:"きんぴか竜", hp:400, atk:180, need:2, skillName:"なし", short:"なし", effect:"none", skillDesc:"通常攻撃のみ（スキルなし）", battleSprite:"assets/monsters/n_kinpikaryu.webp",boxOnly:true, noSkill:true, artPos:"44% 36%", artScale:1.9,  battleScale:0.92, attackPattern:"rush" }
+  n_kinpikaryu:{ id:"n_kinpikaryu",element:"fire",  rarity:"N", name:"きんぴか竜", hp:400, atk:180, need:2, skillName:"なし", short:"なし", effect:"none", skillDesc:"通常攻撃のみ（スキルなし）", battleSprite:"assets/monsters/n_kinpikaryu.webp",boxOnly:true, noSkill:true, artPos:"44% 36%", artScale:1.9,  battleScale:0.92, attackPattern:"rush" },
+  /* Ver.1.1 Phase2 新規24体（図鑑No.038〜061、エリア5→6→7→8順）。
+     seaMonster は専用アート扱い（色替えフィルタなし・ガチャ対象外）の
+     共通フラグとして流用し、dexArea で図鑑のエリアを区別する。
+     蒼珠N8体は ballDrop、敵専用（温存）15体は reserved、
+     エクリプティは futureReward（Phase3のW報酬）。画像は全員
+     assets/monsters/<id>.webp の透過立ち絵のみ。直接ダメージ
+     スキルはなし（盤面・回復・バフ・デバフ・カウント操作のみ） */
+  mosslin:    { id:"mosslin",    element:"wood", rarity:"N",  name:"モスリン",       hp:440, atk:100, need:1, skillName:"リーフヒール",       short:"リーフ",   effect:"leafHeal",      role:"heal-vine-relief", healRate:0.20, awakenHealRate:0.24, duration:6, awakenDuration:7.5, skillDesc:"パーティ最大HPの20%を回復＋6秒間、ツタの絡みつきによる摩擦上昇を軽減し通常へ戻す", battleSprite:"assets/monsters/mosslin.webp",    seaMonster:true, dexArea:5, ballDrop:true, artPos:"50% 40%", artScale:2.2, battleScale:0.92, attackPattern:"rush" },
+  tsutamaru:  { id:"tsutamaru",  element:"wood", rarity:"N",  name:"ツタマル",       hp:410, atk:115, need:1, skillName:"ツタつつき",         short:"ツタつつき", effect:"podPeck",     role:"pod-fuse", coins:3, awakenCoins:5, skillDesc:"盤面にコイン3枚落下＋胞子ポッドの破裂タイマーを＋4秒延長", battleSprite:"assets/monsters/tsutamaru.webp",  seaMonster:true, dexArea:5, ballDrop:true, artPos:"50% 40%", artScale:2.2, battleScale:0.92, attackPattern:"rush" },
+  kinoking:   { id:"kinoking",   element:"dark", rarity:"R",  name:"キノキング",     hp:710, atk:170, need:2, skillName:"胞子ガード",         short:"胞子ガード", effect:"sporeGuard",  role:"guard", duration:8, awakenDuration:9.5, coins:2, awakenCoins:4, skillDesc:"8秒間、受けるダメージを35%軽減＋盤面にコイン2枚落下", battleSprite:"assets/monsters/kinoking.webp",   seaMonster:true, dexArea:5, reserved:true, artPos:"50% 40%", artScale:2.2, battleScale:1.02, attackPattern:"rush" },
+  dryad:      { id:"dryad",      element:"wood", rarity:"R",  name:"ドリアード",     hp:670, atk:185, need:2, skillName:"フォレストブレス",   short:"ブレス",   effect:"forestBreath",  role:"heal-atk-buff", healRate:0.40, duration:8, awakenDuration:9.5, skillDesc:"パーティ最大HPの40%を回復＋8秒間、味方全員の攻撃力を1.2倍にする", battleSprite:"assets/monsters/dryad.webp",      seaMonster:true, dexArea:5, reserved:true, artPos:"50% 38%", artScale:2.2, battleScale:1.02, attackPattern:"shot" },
+  treantlord: { id:"treantlord", element:"wood", rarity:"SR", name:"トレントロード", hp:910, atk:330, need:3, skillName:"大樹の根張り",       short:"根張り",   effect:"rootWall",      role:"wall-both-vine-clear", duration:8, awakenDuration:9.5, coins:6, awakenCoins:8, skillDesc:"8秒間、左右にエネルギー壁を展開＋盤面にコイン6枚落下＋ツタの絡みつきを解除", battleSprite:"assets/monsters/treantlord.webp", seaMonster:true, dexArea:5, reserved:true, artPos:"50% 38%", artScale:2.2, battleScale:1.30, attackPattern:"rush" },
+  yggdrasiln: { id:"yggdrasiln", element:"wood", rarity:"SSR",name:"ユグドラシルン", hp:1260,atk:470, need:3, skillName:"世界樹の恵み",       short:"世界樹",   effect:"worldTree",     role:"heal-all-lane", healRate:0.50, duration:5, awakenDuration:6.5, coins:8, awakenCoins:10, skillDesc:"パーティ最大HPの50%を回復＋5秒間、どのレーンに落ちても全5レーンの攻撃チャージが進行＋盤面にコイン8枚落下", battleSprite:"assets/monsters/yggdrasiln.webp", seaMonster:true, dexArea:5, reserved:true, artPos:"50% 36%", artScale:2.2, battleScale:1.52, attackPattern:"shot" },
+  snatch:     { id:"snatch",     element:"light",rarity:"N",  name:"スナッチ",       hp:400, atk:120, need:1, skillName:"砂かき",             short:"砂かき",   effect:"sandDig",       role:"gentle-forward", coins:3, awakenCoins:5, skillDesc:"穏やかな衝撃で盤面のコインを手前へ寄せる＋盤面にコイン3枚落下", battleSprite:"assets/monsters/snatch.webp",     seaMonster:true, dexArea:6, ballDrop:true, artPos:"50% 40%", artScale:2.2, battleScale:0.92, attackPattern:"rush" },
+  sabotenda:  { id:"sabotenda",  element:"wood", rarity:"N",  name:"サボテンダ",     hp:480, atk:95,  need:1, skillName:"とげガード",         short:"とげガード", effect:"thornGuard",  role:"barrier", coins:2, awakenCoins:4, skillDesc:"次に受ける敵の攻撃ダメージを45%軽減（1回発動で消費）＋盤面にコイン2枚落下", battleSprite:"assets/monsters/sabotenda.webp",  seaMonster:true, dexArea:6, ballDrop:true, artPos:"50% 40%", artScale:2.2, battleScale:0.92, attackPattern:"rush" },
+  scarabeus:  { id:"scarabeus",  element:"light",rarity:"R",  name:"スカラベウス",   hp:690, atk:190, need:2, skillName:"黄金転がし",         short:"黄金転がし", effect:"goldenRoll",  role:"scarab-convert-treasure", convertCoins:3, awakenConvertCoins:5, skillDesc:"呪いのスカラベ玉を解除（1個につき3枚コイン化）＋盤面のお宝を手前へ寄せる", battleSprite:"assets/monsters/scarabeus.webp",  seaMonster:true, dexArea:6, reserved:true, artPos:"50% 40%", artScale:2.2, battleScale:1.02, attackPattern:"rush" },
+  anubion:    { id:"anubion",    element:"dark", rarity:"R",  name:"アヌビオン",     hp:660, atk:200, need:2, skillName:"砂時計の呪い",       short:"砂時計",   effect:"hourglassCurse",role:"delay-taken-debuff", duration:8, awakenDuration:9.5, skillDesc:"敵全体の攻撃カウント＋3＋8秒間、敵全体に与えるダメージを1.3倍にする", battleSprite:"assets/monsters/anubion.webp",    seaMonster:true, dexArea:6, reserved:true, artPos:"50% 38%", artScale:2.2, battleScale:1.02, attackPattern:"shot" },
+  sphinxa:    { id:"sphinxa",    element:"light",rarity:"SR", name:"スフィンクスァ", hp:900, atk:345, need:3, skillName:"王の砂嵐",           short:"王の砂嵐", effect:"kingSandstorm", role:"delay-center-pull", coins:8, awakenCoins:10, skillDesc:"敵全体の攻撃カウント＋2＋盤面のコインを中央へ寄せる＋盤面にコイン8枚落下", battleSprite:"assets/monsters/sphinxa.webp",    seaMonster:true, dexArea:6, reserved:true, artPos:"50% 38%", artScale:2.2, battleScale:1.30, attackPattern:"shot" },
+  pharaohdra: { id:"pharaohdra", element:"light",rarity:"SSR",name:"ファラオドラ",   hp:1250,atk:485, need:3, skillName:"サン・レガリア",     short:"レガリア", effect:"sunRegalia",    role:"double-count", duration:6, awakenDuration:7.5, coins:10, awakenCoins:12, skillDesc:"6秒間、手前落下1枚が攻撃・ゲージ・コンボ2倍カウント＋盤面にコイン10枚落下", battleSprite:"assets/monsters/pharaohdra.webp", seaMonster:true, dexArea:6, reserved:true, artPos:"50% 36%", artScale:2.2, battleScale:1.52, attackPattern:"shot" },
+  pikabot:    { id:"pikabot",    element:"light",rarity:"N",  name:"ピカボット",     hp:420, atk:120, need:1, skillName:"スパーク",           short:"スパーク", effect:"spark",         role:"crit-up", duration:8, awakenDuration:10, coins:3, awakenCoins:5, skillDesc:"盤面にコイン3枚落下＋8秒間、味方全員のクリティカル率＋20%", battleSprite:"assets/monsters/pikabot.webp",    seaMonster:true, dexArea:7, ballDrop:true, artPos:"50% 40%", artScale:2.2, battleScale:0.92, attackPattern:"rush" },
+  kumoppi:    { id:"kumoppi",    element:"water",rarity:"N",  name:"クモッピ",       hp:460, atk:105, need:1, skillName:"追い風",             short:"追い風",   effect:"tailwind",      role:"push-assist", duration:5, awakenDuration:6.5, coins:2, awakenCoins:4, skillDesc:"5秒間、盤面のコインの押し出しを補助する＋盤面にコイン2枚落下", battleSprite:"assets/monsters/kumoppi.webp",    seaMonster:true, dexArea:7, ballDrop:true, artPos:"50% 40%", artScale:2.2, battleScale:0.92, attackPattern:"rush" },
+  valkyria:   { id:"valkyria",   element:"light",rarity:"R",  name:"ヴァルキリア",   hp:680, atk:210, need:2, skillName:"ライトニングエール", short:"エール",   effect:"lightningCheer",role:"atk-crit-buff", duration:10, awakenDuration:11.5, skillDesc:"10秒間、味方全員の攻撃力を1.3倍＋クリティカル率＋20%", battleSprite:"assets/monsters/valkyria.webp",   seaMonster:true, dexArea:7, reserved:true, artPos:"50% 38%", artScale:2.2, battleScale:1.02, attackPattern:"shot" },
+  thunderdrake:{ id:"thunderdrake",element:"water",rarity:"R", name:"サンダードレイク",hp:720, atk:195, need:2, skillName:"サンダーショック",   short:"サンダー", effect:"thunderShock",  role:"taipan", coins:4, awakenCoins:6, skillDesc:"中規模の台パン衝撃で落ちかけのコイン・スキルBOXを手前へ跳ねさせる＋盤面にコイン4枚落下", battleSprite:"assets/monsters/thunderdrake.webp",seaMonster:true, dexArea:7, reserved:true, artPos:"50% 38%", artScale:2.2, battleScale:1.02, attackPattern:"shot" },
+  raijinger:  { id:"raijinger",  element:"light",rarity:"SR", name:"ライジンガー",   hp:920, atk:355, need:3, skillName:"雷神の鼓動",         short:"雷神",     effect:"thunderHeart",  role:"avalanche-combo", duration:8, awakenDuration:9.5, skillDesc:"落雷衝撃で盤面のコインを手前へ弾き出す＋8秒間、コンボ維持を延長する", battleSprite:"assets/monsters/raijinger.webp",  seaMonster:true, dexArea:7, reserved:true, artPos:"50% 38%", artScale:2.2, battleScale:1.30, attackPattern:"shot" },
+  zeusdrag:   { id:"zeusdrag",   element:"light",rarity:"SSR",name:"ゼウスドラグ",   hp:1270,atk:495, need:3, skillName:"天雷降臨",           short:"天雷",     effect:"heavenThunder", role:"god-pusher-delay", duration:8, awakenDuration:9.5, skillDesc:"8秒間、プッシャースピードアップ＆手前まで押し出す＋敵全体の攻撃カウント＋2", battleSprite:"assets/monsters/zeusdrag.webp",   seaMonster:true, dexArea:7, reserved:true, artPos:"50% 36%", artScale:2.2, battleScale:1.52, attackPattern:"shot" },
+  shadbit:    { id:"shadbit",    element:"dark", rarity:"N",  name:"シャドビット",   hp:430, atk:125, need:1, skillName:"影縫い",             short:"影縫い",   effect:"shadowStitch",  role:"slow-turn", coins:2, awakenCoins:4, skillDesc:"ターゲット中の敵1体の攻撃カウント＋4＋盤面にコイン2枚落下", battleSprite:"assets/monsters/shadbit.webp",    seaMonster:true, dexArea:8, ballDrop:true, artPos:"50% 40%", artScale:2.2, battleScale:0.92, attackPattern:"rush" },
+  gargoim:    { id:"gargoim",    element:"dark", rarity:"N",  name:"ガーゴイム",     hp:500, atk:100, need:1, skillName:"石の守り",           short:"石の守り", effect:"stoneGuard",    role:"guard", duration:6, awakenDuration:8, coins:3, awakenCoins:5, skillDesc:"6秒間、受けるダメージを30%軽減＋盤面にコイン3枚落下", battleSprite:"assets/monsters/gargoim.webp",    seaMonster:true, dexArea:8, ballDrop:true, artPos:"50% 40%", artScale:2.2, battleScale:0.92, attackPattern:"rush" },
+  deathknight:{ id:"deathknight",element:"dark", rarity:"R",  name:"デスナイト",     hp:740, atk:215, need:2, skillName:"ダークオーダー",     short:"ダーク",   effect:"darkOrder",     role:"taken-debuff", duration:8, awakenDuration:9.5, coins:3, awakenCoins:5, skillDesc:"8秒間、敵全体に与えるダメージを1.5倍にする＋盤面にコイン3枚落下", battleSprite:"assets/monsters/deathknight.webp",seaMonster:true, dexArea:8, reserved:true, artPos:"50% 38%", artScale:2.2, battleScale:1.02, attackPattern:"rush" },
+  chaoswitch: { id:"chaoswitch", element:"fire", rarity:"R",  name:"カオスウィッチ", hp:670, atk:220, need:2, skillName:"カオスシャワー",     short:"カオス",   effect:"chaosShower",   role:"orb-convert", convertCoins:3, awakenConvertCoins:5, coins:8, awakenCoins:10, skillDesc:"暗黒オーブ・スカラベ玉を解除（1個につき3枚コイン化）＋盤面にコイン8枚落下", battleSprite:"assets/monsters/chaoswitch.webp", seaMonster:true, dexArea:8, reserved:true, artPos:"50% 38%", artScale:2.2, battleScale:1.02, attackPattern:"shot" },
+  eclipti:    { id:"eclipti",    element:"dark", rarity:"SR", name:"エクリプティ",   hp:930, atk:360, need:3, skillName:"ミニ・エクリプス",   short:"エクリプス", effect:"miniEclipse", role:"orb-convert-wave", convertCoins:3, awakenConvertCoins:5, coins:6, awakenCoins:9, skillDesc:"暗黒オーブ・スカラベ玉を即解除（1個につき3枚コイン化＋敵全体浄化ダメージ）＋プッシャーの大波動で手前へ押し出す＋盤面にコイン6枚落下", battleSprite:"assets/monsters/eclipti.webp",    seaMonster:true, dexArea:8, futureReward:true, artPos:"50% 40%", artScale:2.2, battleScale:1.05, attackPattern:"shot" },
+  eclipsedrag:{ id:"eclipsedrag",element:"dark", rarity:"SSR",name:"エクリプスドラグ",hp:1300,atk:510, need:3, skillName:"終焉の蝕",           short:"終焉の蝕", effect:"eclipseEnd",    role:"avalanche-delay-double", duration:5, awakenDuration:6.5, skillDesc:"重力解放の大押し出し＋敵全体の攻撃カウント＋3＋5秒間、手前落下1枚が2倍カウント", battleSprite:"assets/monsters/eclipsedrag.webp",seaMonster:true, dexArea:8, reserved:true, artPos:"50% 36%", artScale:2.2, battleScale:1.55, attackPattern:"shot" }
 };
 var ELEMENT_INFO = {
   fire:  { label: "火", color: "#ff5252", color2: "#c62828", hex: 0xff5252,
@@ -172,7 +204,11 @@ var AREAS = {
   1: { name: "王城のコイン遺跡" },
   2: { name: "蒼海の海賊船" },
   3: { name: "灼熱の溶岩神殿" },
-  4: { name: "月夜の雪原" }
+  4: { name: "月夜の雪原" },
+  5: { name: "翠緑の古代樹海" },
+  6: { name: "黄金の砂漠神殿" },
+  7: { name: "雷鳴の天空城" },
+  8: { name: "終焉の暗黒城" }
 };
 var INITIAL_MISSIONS = [
   { name: "はじまりの石窟", level: "初級", difficulty: "beginner", area: 1, exp: 120,
@@ -207,7 +243,43 @@ var INITIAL_MISSIONS = [
     gimmick: "推奨属性：火・光／ギミック：凍結・満月・雪崩（4ラウンド）" },
   { name: "満月の狼王座", level: "上級", difficulty: "snow_upper", area: 4, exp: 500,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：火・光／ギミック：凍結・満月・雪崩・ボス永続満月（5ラウンド）" }
+    gimmick: "推奨属性：火・光／ギミック：凍結・満月・雪崩・ボス永続満月（5ラウンド）" },
+  { name: "木漏れ日の獣道", level: "初級", difficulty: "forest_beginner", area: 5, exp: 280,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：火・光／ギミック：ツタの絡みつき・胞子ポッド（手前に落として弾けさせよう！）" },
+  { name: "大樹の迷宮", level: "中級", difficulty: "forest_middle", area: 5, exp: 420,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：火・光／ギミック：ツタの絡みつき・胞子ポッド（4ラウンド）" },
+  { name: "世界樹の玉座", level: "上級", difficulty: "forest_upper", area: 5, exp: 580,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：火・光／ギミック：ツタ・胞子ポッド・ボスOVERGROWTH!!（5ラウンド）" },
+  { name: "砂塵の参道", level: "初級", difficulty: "desert_beginner", area: 6, exp: 320,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：水・闇／ギミック：砂嵐（横風に注意！）・呪いのスカラベ玉" },
+  { name: "黄金のピラミッド", level: "中級", difficulty: "desert_middle", area: 6, exp: 480,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：水・闇／ギミック：砂嵐・呪いのスカラベ玉（4ラウンド）" },
+  { name: "太陽王の玄室", level: "上級", difficulty: "desert_upper", area: 6, exp: 660,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：水・闇／ギミック：砂嵐・スカラベ玉・ボスSANDSTORM!!（5ラウンド）" },
+  { name: "雲海の回廊", level: "初級", difficulty: "sky_beginner", area: 7, exp: 360,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：闇・水／ギミック：落雷（予告レーンから逃げよう！）・帯電タイム" },
+  { name: "雷雲の闘技場", level: "中級", difficulty: "sky_middle", area: 7, exp: 540,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：闇・水／ギミック：落雷・帯電タイム（4ラウンド）" },
+  { name: "蒼穹の雷神殿", level: "上級", difficulty: "sky_upper", area: 7, exp: 740,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：闇・水／ギミック：落雷・帯電タイム・ボスOVERDRIVE!!（5ラウンド）" },
+  { name: "暗黒の城門", level: "初級", difficulty: "castle_beginner", area: 8, exp: 400,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：光／ギミック：重力異変・暗黒オーブ（手前に落として浄化！）" },
+  { name: "虚無の玉座前", level: "中級", difficulty: "castle_middle", area: 8, exp: 600,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：光／ギミック：重力異変・暗黒オーブ（4ラウンド）" },
+  { name: "終焉の祭壇", level: "上級", difficulty: "castle_upper", area: 8, exp: 820,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：光／ギミック：重力異変・暗黒オーブ・ラスボスECLIPSE!!（5ラウンド）" }
 ];
 /* 3色珠ドロップ（全12ステージ、Ver.2026-12-25-22）。
    枠の中身はすべてN。蒼枠＝そのエリアの既存N、紅枠・金枠＝箱専用N4体。
@@ -231,7 +303,24 @@ var STAGE_BOXES = {
   volcano_upper:    { boxes: [ { color:"blue", id:"hinotokage" }, { color:"blue", id:"sumibozu" },   { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_jewelurn" } ],   comp: "helberos" },
   snow_beginner:    { boxes: [ { color:"blue", id:"yukidama" },   { color:"red", id:"n_coinie" },    { color:"gold", id:"n_jewelurn" } ],   comp: "tsurarako" },
   snow_middle:      { boxes: [ { color:"blue", id:"yukidama" },   { color:"blue", id:"tsurarako" },  { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_jewelurn" } ],   comp: "snowhammer" },
-  snow_upper:       { boxes: [ { color:"blue", id:"yukidama" },   { color:"blue", id:"tsurarako" },  { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], comp: "frostia" }
+  snow_upper:       { boxes: [ { color:"blue", id:"yukidama" },   { color:"blue", id:"tsurarako" },  { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], comp: "frostia" },
+  /* エリア5・6（Ver.1.1 Phase2）：コンプ報酬はキャラではなく
+     虹のコイン500枚（compRainbow。初回全枠開放時のみ1回、
+     compClaimed で重複防止、DEV仮モード中は付与・保存なし） */
+  forest_beginner:  { boxes: [ { color:"blue", id:"mosslin" },    { color:"red", id:"n_coinie" },    { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
+  forest_middle:    { boxes: [ { color:"blue", id:"mosslin" },    { color:"blue", id:"tsutamaru" },  { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], compRainbow: 500 },
+  forest_upper:     { boxes: [ { color:"blue", id:"mosslin" },    { color:"blue", id:"tsutamaru" },  { color:"red", id:"n_coinie" },      { color:"gold", id:"n_kinpikaryu" } ], compRainbow: 500 },
+  desert_beginner:  { boxes: [ { color:"blue", id:"snatch" },     { color:"red", id:"n_pakabock" },  { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
+  desert_middle:    { boxes: [ { color:"blue", id:"snatch" },     { color:"blue", id:"sabotenda" },  { color:"red", id:"n_coinie" },      { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
+  desert_upper:     { boxes: [ { color:"blue", id:"snatch" },     { color:"blue", id:"sabotenda" },  { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], compRainbow: 500 },
+  /* エリア7・8（Ver.1.1 Phase3）：コンプ虹500。エリア8上級のみ
+     W報酬＝SRエクリプティ＋虹500（comp＋compRainbow併記） */
+  sky_beginner:     { boxes: [ { color:"blue", id:"pikabot" },    { color:"red", id:"n_coinie" },    { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
+  sky_middle:       { boxes: [ { color:"blue", id:"pikabot" },    { color:"blue", id:"kumoppi" },    { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], compRainbow: 500 },
+  sky_upper:        { boxes: [ { color:"blue", id:"pikabot" },    { color:"blue", id:"kumoppi" },    { color:"red", id:"n_coinie" },      { color:"gold", id:"n_kinpikaryu" } ], compRainbow: 500 },
+  castle_beginner:  { boxes: [ { color:"blue", id:"shadbit" },    { color:"red", id:"n_pakabock" },  { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
+  castle_middle:    { boxes: [ { color:"blue", id:"shadbit" },    { color:"blue", id:"gargoim" },    { color:"red", id:"n_coinie" },      { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
+  castle_upper:     { boxes: [ { color:"blue", id:"shadbit" },    { color:"blue", id:"gargoim" },    { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], comp: "eclipti", compRainbow: 500 }
 };
 var STAGE_DIFFICULTY = {
   beginner: {
@@ -432,6 +521,189 @@ var STAGE_DIFFICULTY = {
         { slot: 1, id: "lunafenrir", hp: 8200, atk: 780, turn: 18, boss: true, moonrage: true },
         { slot: 2, id: "snowhammer", hp: 3600, atk: 460, turn: 14 } ]
     ]
+  },
+  /* ===== エリア5「翠緑の古代樹海」（Ver.1.1 Phase2） =====
+     HP/ATKは実数値（hpScale/atkScale=1.0）。bomb＝胞子ポッドの
+     投下総数、overgrowth＝上級最終ボスのOVERGROWTH!!。
+     ボス目安：初級7200/420・中級8200/620・上級9800/840 */
+  forest_beginner: {
+    label: "初級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.25,
+    waves: [
+      [ { slot: 0, id: "mosslin",    hp: 1700, atk: 230, turn: 16 },
+        { slot: 2, id: "tsutamaru",  hp: 1900, atk: 250, turn: 19 } ],
+      [ { slot: 0, id: "kinoking",   hp: 2400, atk: 285, turn: 15 },
+        { slot: 2, id: "dryad",      hp: 2600, atk: 300, turn: 19 } ],
+      [ { slot: 1, id: "treantlord", hp: 7200, atk: 420, turn: 18, boss: true, bomb: 2 } ]
+    ]
+  },
+  forest_middle: {
+    label: "中級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.20,
+    waves: [
+      [ { slot: 0, id: "mosslin",    hp: 2100, atk: 300, turn: 16 },
+        { slot: 1, id: "tsutamaru",  hp: 2300, atk: 320, turn: 20 },
+        { slot: 2, id: "kinoking",   hp: 2500, atk: 340, turn: 14 } ],
+      [ { slot: 0, id: "dryad",      hp: 3000, atk: 380, turn: 17 },
+        { slot: 2, id: "kinoking",   hp: 3200, atk: 400, turn: 20 } ],
+      [ { slot: 0, id: "treantlord", hp: 4600, atk: 520, turn: 18, bomb: 2 },
+        { slot: 2, id: "dryad",      hp: 3000, atk: 380, turn: 15 } ],
+      [ { slot: 1, id: "yggdrasiln", hp: 8200, atk: 620, turn: 18, boss: true, bomb: 3 },
+        { slot: 2, id: "kinoking",   hp: 3200, atk: 400, turn: 15 } ]
+    ]
+  },
+  forest_upper: {
+    label: "上級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.15,
+    waves: [
+      [ { slot: 0, id: "kinoking",   hp: 3400, atk: 500, turn: 15 },
+        { slot: 1, id: "dryad",      hp: 3600, atk: 520, turn: 19 },
+        { slot: 2, id: "treantlord", hp: 3800, atk: 540, turn: 17 } ],
+      [ { slot: 0, id: "dryad",      hp: 3600, atk: 520, turn: 16 },
+        { slot: 1, id: "kinoking",   hp: 3400, atk: 500, turn: 20 },
+        { slot: 2, id: "mosslin",    hp: 3000, atk: 470, turn: 14 } ],
+      [ { slot: 0, id: "treantlord", hp: 5600, atk: 680, turn: 18, bomb: 3 },
+        { slot: 2, id: "tsutamaru",  hp: 3000, atk: 480, turn: 15 } ],
+      [ { slot: 0, id: "yggdrasiln", hp: 6200, atk: 760, turn: 18, bomb: 2 },
+        { slot: 2, id: "dryad",      hp: 3600, atk: 520, turn: 15 } ],
+      [ { slot: 0, id: "treantlord", hp: 3800, atk: 540, turn: 15 },
+        { slot: 1, id: "yggdrasiln", hp: 9800, atk: 840, turn: 18, boss: true, bomb: 4, overgrowth: true },
+        { slot: 2, id: "kinoking",   hp: 3400, atk: 500, turn: 14 } ]
+    ]
+  },
+  /* ===== エリア6「黄金の砂漠神殿」（Ver.1.1 Phase2） =====
+     bomb＝呪いのスカラベ玉の投下総数、sandstorm＝上級最終
+     ボスのSANDSTORM!!。ボス目安：初級8000/460・中級9400/680・
+     上級11200/900 */
+  desert_beginner: {
+    label: "初級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.25,
+    waves: [
+      [ { slot: 0, id: "snatch",     hp: 1800, atk: 240, turn: 16 },
+        { slot: 2, id: "sabotenda",  hp: 2000, atk: 255, turn: 19 } ],
+      [ { slot: 0, id: "scarabeus",  hp: 2500, atk: 300, turn: 15 },
+        { slot: 2, id: "anubion",    hp: 2700, atk: 315, turn: 19 } ],
+      [ { slot: 1, id: "sphinxa",    hp: 8000, atk: 460, turn: 18, boss: true, bomb: 2 } ]
+    ]
+  },
+  desert_middle: {
+    label: "中級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.20,
+    waves: [
+      [ { slot: 0, id: "snatch",     hp: 2200, atk: 320, turn: 16 },
+        { slot: 1, id: "sabotenda",  hp: 2400, atk: 335, turn: 20 },
+        { slot: 2, id: "scarabeus",  hp: 2600, atk: 355, turn: 14 } ],
+      [ { slot: 0, id: "anubion",    hp: 3100, atk: 400, turn: 17 },
+        { slot: 2, id: "scarabeus",  hp: 3000, atk: 390, turn: 20 } ],
+      [ { slot: 0, id: "sphinxa",    hp: 4800, atk: 545, turn: 18, bomb: 2 },
+        { slot: 2, id: "anubion",    hp: 3100, atk: 400, turn: 15 } ],
+      [ { slot: 1, id: "pharaohdra", hp: 9400, atk: 680, turn: 18, boss: true, bomb: 3 },
+        { slot: 2, id: "scarabeus",  hp: 3000, atk: 390, turn: 15 } ]
+    ]
+  },
+  desert_upper: {
+    label: "上級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.15,
+    waves: [
+      [ { slot: 0, id: "scarabeus",  hp: 3500, atk: 525, turn: 15 },
+        { slot: 1, id: "anubion",    hp: 3700, atk: 545, turn: 19 },
+        { slot: 2, id: "sphinxa",    hp: 3900, atk: 565, turn: 17 } ],
+      [ { slot: 0, id: "anubion",    hp: 3700, atk: 545, turn: 16 },
+        { slot: 1, id: "scarabeus",  hp: 3500, atk: 525, turn: 20 },
+        { slot: 2, id: "snatch",     hp: 3100, atk: 490, turn: 14 } ],
+      [ { slot: 0, id: "sphinxa",    hp: 5800, atk: 705, turn: 18, bomb: 3 },
+        { slot: 2, id: "sabotenda",  hp: 3100, atk: 500, turn: 15 } ],
+      [ { slot: 0, id: "pharaohdra", hp: 6400, atk: 785, turn: 18, bomb: 2 },
+        { slot: 2, id: "anubion",    hp: 3700, atk: 545, turn: 15 } ],
+      [ { slot: 0, id: "sphinxa",    hp: 3900, atk: 565, turn: 15 },
+        { slot: 1, id: "pharaohdra", hp: 11200, atk: 900, turn: 18, boss: true, bomb: 4, sandstorm: true },
+        { slot: 2, id: "scarabeus",  hp: 3500, atk: 525, turn: 14 } ]
+    ]
+  },
+  /* ===== エリア7「雷鳴の天空城」（Ver.1.1 Phase3） =====
+     overdrive＝上級最終ボスのOVERDRIVE!!（2箇所同時落雷）。
+     ボス目安：初級8800/500・中級10400/740・上級12400/960 */
+  sky_beginner: {
+    label: "初級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.25,
+    waves: [
+      [ { slot: 0, id: "pikabot",      hp: 1900, atk: 255, turn: 16 },
+        { slot: 2, id: "kumoppi",      hp: 2100, atk: 270, turn: 19 } ],
+      [ { slot: 0, id: "valkyria",     hp: 2650, atk: 320, turn: 15 },
+        { slot: 2, id: "thunderdrake", hp: 2850, atk: 335, turn: 19 } ],
+      [ { slot: 1, id: "raijinger",    hp: 8800, atk: 500, turn: 18, boss: true } ]
+    ]
+  },
+  sky_middle: {
+    label: "中級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.20,
+    waves: [
+      [ { slot: 0, id: "pikabot",      hp: 2350, atk: 340, turn: 16 },
+        { slot: 1, id: "kumoppi",      hp: 2550, atk: 355, turn: 20 },
+        { slot: 2, id: "valkyria",     hp: 2750, atk: 375, turn: 14 } ],
+      [ { slot: 0, id: "thunderdrake", hp: 3250, atk: 425, turn: 17 },
+        { slot: 2, id: "valkyria",     hp: 3350, atk: 420, turn: 20 } ],
+      [ { slot: 0, id: "raijinger",    hp: 5200, atk: 580, turn: 18 },
+        { slot: 2, id: "thunderdrake", hp: 3250, atk: 425, turn: 15 } ],
+      [ { slot: 1, id: "zeusdrag",     hp: 10400, atk: 740, turn: 18, boss: true },
+        { slot: 2, id: "valkyria",     hp: 3350, atk: 420, turn: 15 } ]
+    ]
+  },
+  sky_upper: {
+    label: "上級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.15,
+    waves: [
+      [ { slot: 0, id: "valkyria",     hp: 3650, atk: 555, turn: 15 },
+        { slot: 1, id: "thunderdrake", hp: 3850, atk: 575, turn: 19 },
+        { slot: 2, id: "raijinger",    hp: 4050, atk: 595, turn: 17 } ],
+      [ { slot: 0, id: "thunderdrake", hp: 3850, atk: 575, turn: 16 },
+        { slot: 1, id: "valkyria",     hp: 3850, atk: 575, turn: 20 },
+        { slot: 2, id: "pikabot",      hp: 3250, atk: 520, turn: 14 } ],
+      [ { slot: 0, id: "raijinger",    hp: 6100, atk: 740, turn: 18 },
+        { slot: 2, id: "kumoppi",      hp: 3250, atk: 530, turn: 15 } ],
+      [ { slot: 0, id: "zeusdrag",     hp: 6800, atk: 825, turn: 18 },
+        { slot: 2, id: "thunderdrake", hp: 3850, atk: 575, turn: 15 } ],
+      [ { slot: 0, id: "raijinger",    hp: 4050, atk: 595, turn: 15 },
+        { slot: 1, id: "zeusdrag",     hp: 12400, atk: 960, turn: 18, boss: true, overdrive: true },
+        { slot: 2, id: "valkyria",     hp: 3650, atk: 555, turn: 14 } ]
+    ]
+  },
+  /* ===== エリア8「終焉の暗黒城」（Ver.1.1 Phase3） =====
+     bomb＝暗黒オーブの投下総数、eclipse＝ラスボスのECLIPSE!!
+     （オーブ2個同時）。ボス目安：初級9600/540・中級11800/800・
+     上級14500/1020 */
+  castle_beginner: {
+    label: "初級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.25,
+    waves: [
+      [ { slot: 0, id: "shadbit",     hp: 2000, atk: 270, turn: 16 },
+        { slot: 2, id: "gargoim",     hp: 2200, atk: 285, turn: 19 } ],
+      [ { slot: 0, id: "deathknight", hp: 2800, atk: 340, turn: 15 },
+        { slot: 2, id: "chaoswitch",  hp: 3000, atk: 355, turn: 19 } ],
+      [ { slot: 1, id: "eclipti",     hp: 9600, atk: 540, turn: 18, boss: true, bomb: 2 } ]
+    ]
+  },
+  castle_middle: {
+    label: "中級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.20,
+    waves: [
+      [ { slot: 0, id: "shadbit",     hp: 2500, atk: 360, turn: 16 },
+        { slot: 1, id: "gargoim",     hp: 2700, atk: 375, turn: 20 },
+        { slot: 2, id: "deathknight", hp: 2900, atk: 395, turn: 14 } ],
+      [ { slot: 0, id: "chaoswitch",  hp: 3400, atk: 450, turn: 17 },
+        { slot: 2, id: "deathknight", hp: 3500, atk: 445, turn: 20 } ],
+      [ { slot: 0, id: "eclipti",     hp: 5500, atk: 615, turn: 18, bomb: 2 },
+        { slot: 2, id: "chaoswitch",  hp: 3400, atk: 450, turn: 15 } ],
+      [ { slot: 1, id: "eclipsedrag", hp: 11800, atk: 800, turn: 18, boss: true, bomb: 3 },
+        { slot: 2, id: "deathknight", hp: 3500, atk: 445, turn: 15 } ]
+    ]
+  },
+  castle_upper: {
+    label: "上級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.15,
+    waves: [
+      [ { slot: 0, id: "deathknight", hp: 3800, atk: 585, turn: 15 },
+        { slot: 1, id: "chaoswitch",  hp: 4000, atk: 605, turn: 19 },
+        { slot: 2, id: "eclipti",     hp: 4200, atk: 625, turn: 17 } ],
+      [ { slot: 0, id: "chaoswitch",  hp: 4000, atk: 605, turn: 16 },
+        { slot: 1, id: "deathknight", hp: 4000, atk: 605, turn: 20 },
+        { slot: 2, id: "shadbit",     hp: 3400, atk: 550, turn: 14 } ],
+      [ { slot: 0, id: "eclipti",     hp: 6400, atk: 775, turn: 18, bomb: 3 },
+        { slot: 2, id: "gargoim",     hp: 3400, atk: 560, turn: 15 } ],
+      [ { slot: 0, id: "eclipsedrag", hp: 7200, atk: 865, turn: 18, bomb: 2 },
+        { slot: 2, id: "chaoswitch",  hp: 4000, atk: 605, turn: 15 } ],
+      [ { slot: 0, id: "eclipti",     hp: 4200, atk: 625, turn: 15 },
+        { slot: 1, id: "eclipsedrag", hp: 14500, atk: 1020, turn: 18, boss: true, bomb: 4, eclipse: true },
+        { slot: 2, id: "deathknight", hp: 3800, atk: 585, turn: 14 } ]
+    ]
   }
 };
 var BOMB_PARAMS = {
@@ -443,6 +715,27 @@ var MAGMA_PARAMS = {
   volcano_beginner: { fuse: 11.0, max: 1, burstDmg: 700, interval: 16 },
   volcano_middle:   { fuse: 9.0,  max: 1, burstDmg: 750, interval: 14 },
   volcano_upper:    { fuse: 7.5,  max: 2, burstDmg: 1380, interval: 4.5 }
+};
+/* エリア5 胞子ポッド（手前落下で敵全体固定ダメージ＋落下レーン
+   スキルストック+1、時間切れ破裂で生存敵カウント-2） */
+var SPORE_PARAMS = {
+  forest_beginner: { fuse: 11.0, max: 1, burstDmg: 750, interval: 16 },
+  forest_middle:   { fuse: 9.0,  max: 1, burstDmg: 850, interval: 14 },
+  forest_upper:    { fuse: 7.5,  max: 2, burstDmg: 1450, interval: 5 }
+};
+/* エリア6 呪いのスカラベ玉（手前落下で敵全体固定ダメージ＋
+   ボーナス銀コイン3〜5枚、時間切れで砂の渦） */
+var SCARAB_PARAMS = {
+  desert_beginner: { fuse: 11.0, max: 1, burstDmg: 800, interval: 16 },
+  desert_middle:   { fuse: 9.0,  max: 1, burstDmg: 900, interval: 14 },
+  desert_upper:    { fuse: 7.5,  max: 2, burstDmg: 1500, interval: 5 }
+};
+/* エリア8 暗黒オーブ（手前落下で敵全体大ダメージ＋落下レーン
+   スキルストック+1、時間切れ爆発で周囲のコインを吹き飛ばす） */
+var ORB_PARAMS = {
+  castle_beginner: { fuse: 11.0, max: 1, burstDmg: 850, interval: 16 },
+  castle_middle:   { fuse: 9.0,  max: 1, burstDmg: 950, interval: 14 },
+  castle_upper:    { fuse: 7.5,  max: 2, burstDmg: 1600, interval: 5 }
 };
 
 /* ===== UI・ガチャ・演出定数 ===== */
@@ -460,7 +753,11 @@ var GUIDE_TIPS = [
   "エリア3上級のボス・<b>ヴォルガドラ</b>はHP半分以下で<b>灼熱覚醒</b>するよ！エリア2の<b>水属性</b>モンスターを編成すると有利に戦えるのよ♪",
   "💎<b>覚醒の結晶</b>はソロPTM専用の育成素材よ！盤面の結晶を<b>手前に落として回収</b>（横落ちはロスト！）したり、門番を倒すとフロア確定でもらえるの。集めたらホームの結晶プレートから<b>＋覚醒</b>してね♪",
   "エリア4の<b>凍結</b>中は盤面がツルツル滑るよ！コインを<b>6枚投入</b>するか<b>台パン系スキル</b>で<b>氷結クラッシュ</b>、敵全体に固定ダメージよ♪",
-  "エリア4の<b>満月</b>中は敵の攻撃力が1.5倍で危険だけど、倒せば<b>撃破コイン1.3倍</b>！中級・上級の<b>雪崩</b>は予兆のあとに<b>両壁</b>を張ると大量回収できるのよ♪"
+  "エリア4の<b>満月</b>中は敵の攻撃力が1.5倍で危険だけど、倒せば<b>撃破コイン1.3倍</b>！中級・上級の<b>雪崩</b>は予兆のあとに<b>両壁</b>を張ると大量回収できるのよ♪",
+  "エリア5の<b>ツタの絡みつき</b>中は盤面が重くなって押しにくくなるよ！<b>モスリン</b>の<b>リーフヒール</b>で通常の滑りへ戻せるの。胞子ポッドは時間切れ前に手前へ落として弾けさせようね♪",
+  "エリア6の<b>砂嵐</b>は横風でコインを片側へ流すよ！<b>壁・幻影壁</b>が有効だから、砂煙が見えたら備えてね。スカラベ玉は手前に落とすとボーナスコインももらえるのよ♪",
+  "エリア7の<b>落雷</b>は予告マーカーのレーンに雷が落ちてコインを跳ね飛ばすよ！落雷直後の<b>帯電タイム</b>はスキルゲージが<b>2倍</b>溜まるから、どんどん落としてね♪",
+  "エリア8の<b>重力異変</b>中は押し出しが鈍るけど、解除の反動で盤面全体が手前へ跳ねるよ！<b>暗黒オーブ</b>は時間切れ前に手前へ落として浄化しようね♪"
 ];
 var GACHA_SR_SHOWCASE = ["light_sr", "water_sr", "dark_sr"]; // SRは三大ドラゴンのみ（Ver.-36）
 var GACHA_CHEST_IMAGES = {
@@ -550,6 +847,9 @@ window.CPC.DATA = {
   STAGE_DIFFICULTY: STAGE_DIFFICULTY,
   BOMB_PARAMS: BOMB_PARAMS,
   MAGMA_PARAMS: MAGMA_PARAMS,
+  SPORE_PARAMS: SPORE_PARAMS,
+  SCARAB_PARAMS: SCARAB_PARAMS,
+  ORB_PARAMS: ORB_PARAMS,
   GAME_TITLE: GAME_TITLE,
   GAME_SUBTITLE: GAME_SUBTITLE,
   GUIDE_NAME: GUIDE_NAME,

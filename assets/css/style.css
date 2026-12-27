@@ -438,6 +438,109 @@
     background-size:100% 220%; }
   /* 満月フェーズ：背景の月明かりが強くなる */
   body.fullmoon .battle-bg-snowfield { filter:brightness(1.28) saturate(1.15); }
+  /* エリア5「翠緑の古代樹海」専用バトル背景（bg_area5_forest.webp）。
+     画像はエリア5開始時／タブ選択時にだけ読み込む */
+  .battle-bg-forest {
+    position:absolute; inset:-7%; z-index:0; pointer-events:none;
+    opacity:0; visibility:hidden; transform:scale(1.12);
+    transform-origin:50% 55%; will-change:transform, filter;
+    transition:filter .4s ease;
+  }
+  body.area5 .battle-bg-forest { opacity:1; visibility:visible; }
+  .battle-bg-forest img { width:100%; height:100%; display:block;
+    object-fit:cover; object-position:center 42%; }
+  body.area5 .battle { background:#0c2b18; }
+  body.area5 .battle::before {
+    content:""; position:absolute; top:0; left:0; right:0; height:38%;
+    z-index:1; pointer-events:none;
+    background:linear-gradient(180deg, rgba(2,26,12,.5), rgba(2,26,12,.18) 55%, rgba(2,26,12,0));
+  }
+  body.area5 .battle::after { height:48px;
+    background:linear-gradient(180deg, rgba(10,44,24,0), rgba(10,44,24,.4) 70%, rgba(5,28,14,.62)); }
+  body.area5 .stage {
+    background:linear-gradient(180deg, #1d4a2c 0%, #12331e 16%, #0a2114 52%, #05150c 100%);
+  }
+  body.area5 .neon-strip {
+    background:linear-gradient(180deg,#b6ffd8,#2aff8a 30%,#00c853 55%,#2aff8a 80%,#b6ffd8);
+    background-size:100% 220%; }
+  body.vine-active .battle-bg-forest { filter:brightness(.82) saturate(1.25); }
+  body.vine-relief .battle-bg-forest { filter:brightness(1.08) saturate(1.1); }
+  /* エリア6「黄金の砂漠神殿」専用バトル背景（bg_area6_desert.webp） */
+  .battle-bg-desert {
+    position:absolute; inset:-7%; z-index:0; pointer-events:none;
+    opacity:0; visibility:hidden; transform:scale(1.12);
+    transform-origin:50% 55%; will-change:transform, filter;
+    transition:filter .4s ease;
+  }
+  body.area6 .battle-bg-desert { opacity:1; visibility:visible; }
+  .battle-bg-desert img { width:100%; height:100%; display:block;
+    object-fit:cover; object-position:center 42%; }
+  body.area6 .battle { background:#3a2a10; }
+  body.area6 .battle::before {
+    content:""; position:absolute; top:0; left:0; right:0; height:38%;
+    z-index:1; pointer-events:none;
+    background:linear-gradient(180deg, rgba(42,26,2,.48), rgba(42,26,2,.16) 55%, rgba(42,26,2,0));
+  }
+  body.area6 .battle::after { height:48px;
+    background:linear-gradient(180deg, rgba(84,60,20,0), rgba(84,60,20,.4) 70%, rgba(54,38,12,.62)); }
+  body.area6 .stage {
+    background:linear-gradient(180deg, #6b4e1e 0%, #4a3412 16%, #2c1e0a 52%, #1a1206 100%);
+  }
+  body.area6 .neon-strip {
+    background:linear-gradient(180deg,#fff3b0,#ffd75e 30%,#f0a81c 55%,#ffd75e 80%,#fff3b0);
+    background-size:100% 220%; }
+  body.sand-active .battle-bg-desert { filter:brightness(1.1) saturate(1.2) sepia(.25); }
+  /* エリア7「雷鳴の天空城」専用バトル背景（bg_area7_sky.webp） */
+  .battle-bg-sky {
+    position:absolute; inset:-7%; z-index:0; pointer-events:none;
+    opacity:0; visibility:hidden; transform:scale(1.12);
+    transform-origin:50% 55%; will-change:transform, filter;
+    transition:filter .4s ease;
+  }
+  body.area7 .battle-bg-sky { opacity:1; visibility:visible; }
+  .battle-bg-sky img { width:100%; height:100%; display:block;
+    object-fit:cover; object-position:center 42%; }
+  body.area7 .battle { background:#10264e; }
+  body.area7 .battle::before {
+    content:""; position:absolute; top:0; left:0; right:0; height:38%;
+    z-index:1; pointer-events:none;
+    background:linear-gradient(180deg, rgba(6,22,58,.5), rgba(6,22,58,.16) 55%, rgba(6,22,58,0));
+  }
+  body.area7 .battle::after { height:48px;
+    background:linear-gradient(180deg, rgba(28,52,96,0), rgba(28,52,96,.4) 70%, rgba(14,30,62,.62)); }
+  body.area7 .stage {
+    background:linear-gradient(180deg, #24457c 0%, #162e58 16%, #0c1d3c 52%, #060f24 100%);
+  }
+  body.area7 .neon-strip {
+    background:linear-gradient(180deg,#e8f7ff,#54c8ff 30%,#1488e8 55%,#54c8ff 80%,#e8f7ff);
+    background-size:100% 220%; }
+  body.lightning-warn .battle-bg-sky { filter:brightness(1.14) saturate(1.25); }
+  body.charge-active .battle-bg-sky { filter:brightness(1.18) saturate(1.35); }
+  /* エリア8「終焉の暗黒城」専用バトル背景（bg_area8_castle.webp） */
+  .battle-bg-castle {
+    position:absolute; inset:-7%; z-index:0; pointer-events:none;
+    opacity:0; visibility:hidden; transform:scale(1.12);
+    transform-origin:50% 55%; will-change:transform, filter;
+    transition:filter .4s ease;
+  }
+  body.area8 .battle-bg-castle { opacity:1; visibility:visible; }
+  .battle-bg-castle img { width:100%; height:100%; display:block;
+    object-fit:cover; object-position:center 42%; }
+  body.area8 .battle { background:#180638; }
+  body.area8 .battle::before {
+    content:""; position:absolute; top:0; left:0; right:0; height:38%;
+    z-index:1; pointer-events:none;
+    background:linear-gradient(180deg, rgba(16,2,38,.55), rgba(16,2,38,.2) 55%, rgba(16,2,38,0));
+  }
+  body.area8 .battle::after { height:48px;
+    background:linear-gradient(180deg, rgba(40,10,76,0), rgba(40,10,76,.42) 70%, rgba(20,4,44,.66)); }
+  body.area8 .stage {
+    background:linear-gradient(180deg, #38165e 0%, #240c44 16%, #15062c 52%, #0a0218 100%);
+  }
+  body.area8 .neon-strip {
+    background:linear-gradient(180deg,#f3e5f5,#ce7df0 30%,#8e24d8 55%,#ce7df0 80%,#f3e5f5);
+    background-size:100% 220%; }
+  body.gravity-active .battle-bg-castle { filter:brightness(.66) saturate(1.35); }
   /* 永続満月ボス：月光の青白い発光（怒りの赤とは別物） */
   .enemy.moonraged img {
     filter:drop-shadow(0 0 20px rgba(150,220,255,.95)) brightness(1.12)
@@ -531,6 +634,113 @@
       rgba(140,235,255,.4) 0 4px, rgba(140,235,255,0) 5px 34px); }
   body.swell-active #swellFx { opacity:1; animation:swellFlow 1.6s linear infinite; }
   @keyframes swellFlow { from { background-position:0 0; } to { background-position:120px 0; } }
+  /* エリア5ギミック：ツタ＝深緑／胞子ポッド＝黄緑、エリア6：砂嵐＝砂金／
+     スカラベ玉＝黄金。緊急時は既存と同じ警告赤 */
+  #gimmickSign.vine { background:linear-gradient(180deg, rgba(18,96,44,.95), rgba(6,52,24,.95));
+    border-color:#8dffb0; box-shadow:0 5px 16px rgba(0,0,0,.5), 0 0 16px rgba(46,204,113,.85); }
+  #gimmickSign.spore { background:linear-gradient(180deg, rgba(74,112,18,.95), rgba(40,64,6,.95));
+    border-color:#d8ff8a; box-shadow:0 5px 16px rgba(0,0,0,.5), 0 0 16px rgba(160,220,60,.8); }
+  #gimmickSign.spore.urgent, #gimmickSign.scarab.urgent {
+    background:linear-gradient(180deg, rgba(214,40,32,.96), rgba(140,14,10,.96));
+    border-color:#fff; animation:attackLockPulse .4s ease-in-out infinite alternate; }
+  #gimmickSign.sand { background:linear-gradient(180deg, rgba(150,104,24,.95), rgba(92,60,8,.95));
+    border-color:#ffe082; box-shadow:0 5px 16px rgba(0,0,0,.5), 0 0 16px rgba(255,193,7,.8); }
+  #gimmickSign.scarab { background:linear-gradient(180deg, rgba(170,122,10,.96), rgba(102,70,2,.96));
+    border-color:#fff3b0; box-shadow:0 5px 16px rgba(0,0,0,.5), 0 0 18px rgba(255,213,79,.9); }
+  /* エリア7：落雷＝雷青／帯電・予告緊急＝稲妻金、エリア8：重力・
+     暗黒オーブ＝紫黒、オーブ緊急＝深紅紫 */
+  #gimmickSign.lightning { background:linear-gradient(180deg, rgba(10,60,140,.95), rgba(6,32,86,.95));
+    border-color:#9adcff; box-shadow:0 5px 16px rgba(0,0,0,.5), 0 0 16px rgba(84,200,255,.85); }
+  #gimmickSign.lightning.urgent { background:linear-gradient(180deg, rgba(180,120,0,.96), rgba(120,72,0,.96));
+    border-color:#ffe082; animation:attackLockPulse .4s ease-in-out infinite alternate; }
+  #gimmickSign.gravity { background:linear-gradient(180deg, rgba(64,16,110,.95), rgba(34,6,66,.95));
+    border-color:#ce93d8; box-shadow:0 5px 16px rgba(0,0,0,.5), 0 0 16px rgba(168,60,240,.85); }
+  #gimmickSign.orb { background:linear-gradient(180deg, rgba(74,20,120,.95), rgba(40,8,78,.95));
+    border-color:#e1bee7; box-shadow:0 5px 16px rgba(0,0,0,.5), 0 0 18px rgba(186,104,200,.9); }
+  #gimmickSign.orb.urgent { background:linear-gradient(180deg, rgba(140,16,90,.96), rgba(84,6,58,.96));
+    border-color:#f8bbd0; animation:attackLockPulse .4s ease-in-out infinite alternate; }
+  /* 落雷予告マーカー＆雷撃・帯電オーラ・重力オーラ（盤面上の演出） */
+  #lightningFx, #chargeFx, #gravityFx { position:absolute; inset:0;
+    z-index:6; pointer-events:none; overflow:hidden; opacity:0;
+    transition:opacity .25s ease; }
+  #lightningFx.warn, #lightningFx.strike { opacity:1; }
+  .lt-marker { position:absolute; top:16%; width:64px; height:64px;
+    margin-left:-32px; border-radius:50%; opacity:0;
+    border:3px dashed rgba(255,213,79,.95);
+    background:radial-gradient(circle, rgba(255,235,150,.4) 0%,
+      rgba(255,180,40,.12) 55%, transparent 72%);
+    box-shadow:0 0 22px rgba(255,200,60,.8); }
+  .lt-marker::after { content:"⚡"; position:absolute; inset:0;
+    display:grid; place-items:center; font-size:30px;
+    filter:drop-shadow(0 0 8px rgba(255,220,90,.95)); }
+  #lightningFx.warn .lt-marker { opacity:1;
+    animation:ltMarkerPulse .45s ease-in-out infinite alternate; }
+  @keyframes ltMarkerPulse {
+    from { transform:scale(.88); } to { transform:scale(1.08); } }
+  .lt-bolt { position:absolute; top:0; width:14px; height:72%;
+    margin-left:-7px; opacity:0; border-radius:8px;
+    background:linear-gradient(180deg,#fffde7,#ffe082 45%,#ffb300);
+    box-shadow:0 0 26px 8px rgba(255,220,110,.9),
+      0 0 70px 22px rgba(120,190,255,.55);
+    clip-path:polygon(55% 0, 100% 0, 62% 38%, 92% 38%, 30% 100%,
+      42% 52%, 8% 52%); }
+  #lightningFx.strike .lt-bolt { opacity:1;
+    animation:ltBoltFlash .5s ease-out; }
+  @keyframes ltBoltFlash {
+    0% { opacity:0; filter:brightness(2.4); }
+    18% { opacity:1; } 55% { opacity:.85; } 100% { opacity:0; } }
+  body.charge-active #chargeFx { opacity:1;
+    background:radial-gradient(85% 60% at 50% 62%, transparent 52%,
+      rgba(90,180,255,.32) 82%, rgba(255,220,90,.4) 100%);
+    animation:chargeAura 1.1s ease-in-out infinite alternate; }
+  @keyframes chargeAura {
+    from { filter:brightness(.9); } to { filter:brightness(1.25); } }
+  body.gravity-active #gravityFx { opacity:1;
+    background:radial-gradient(90% 65% at 50% 58%, transparent 45%,
+      rgba(90,20,160,.42) 80%, rgba(30,0,60,.72) 100%);
+    animation:gravityAura 1.4s ease-in-out infinite alternate; }
+  @keyframes gravityAura {
+    from { filter:brightness(.92); } to { filter:brightness(1.18); } }
+  body.eco-mode #lightningFx.warn .lt-marker,
+  body.eco-mode #chargeFx, body.eco-mode #gravityFx { animation:none; }
+  @media (prefers-reduced-motion: reduce) {
+    #lightningFx.warn .lt-marker, #lightningFx.strike .lt-bolt,
+    body.charge-active #chargeFx, body.gravity-active #gravityFx {
+      animation:none; }
+  }
+  /* ツタ演出：画面左右端から深緑のツタ影が這い込む（モスリン軽減中は薄く） */
+  #vineFx { position:absolute; inset:0; z-index:6; pointer-events:none;
+    opacity:0; transition:opacity .5s ease; overflow:hidden;
+    background:
+      radial-gradient(ellipse 34% 62% at -6% 42%, rgba(10,72,32,.88) 0%, rgba(16,96,44,.5) 46%, rgba(16,96,44,0) 74%),
+      radial-gradient(ellipse 34% 62% at 106% 42%, rgba(10,72,32,.88) 0%, rgba(16,96,44,.5) 46%, rgba(16,96,44,0) 74%),
+      linear-gradient(180deg, rgba(8,56,26,.55), rgba(8,56,26,0) 22%, rgba(8,56,26,0) 82%, rgba(8,56,26,.4)); }
+  body.vine-active #vineFx { opacity:1; animation:vineCreep 2.6s ease-in-out infinite alternate; }
+  body.vine-active.vine-relief #vineFx { opacity:.32; animation:none; }
+  @keyframes vineCreep { from { filter:brightness(.92); } to { filter:brightness(1.14); } }
+  body.eco-mode #vineFx { display:none; }
+  /* 砂嵐演出：砂煙の粒が横へ流れる（向きで流れ方向を反転） */
+  #sandFx { position:absolute; inset:0; z-index:6; pointer-events:none;
+    opacity:0; transition:opacity .45s ease; overflow:hidden;
+    background-image:
+      radial-gradient(circle, rgba(255,224,150,.95) 1.7px, rgba(255,224,150,0) 2.6px),
+      radial-gradient(circle, rgba(240,196,110,.8) 1.2px, rgba(240,196,110,0) 2px),
+      linear-gradient(100deg, rgba(232,190,110,0) 30%, rgba(232,190,110,.34) 50%, rgba(232,190,110,0) 70%);
+    background-size:120px 84px, 76px 60px, 240px 100%;
+    background-position:0 0, 30px 24px, 0 0; }
+  body.sand-active #sandFx { opacity:.95; }
+  body.sand-active.sand-dir-right #sandFx { animation:sandBlowR 1.15s linear infinite; }
+  body.sand-active.sand-dir-left #sandFx { animation:sandBlowL 1.15s linear infinite; }
+  @keyframes sandBlowR {
+    from { background-position:-120px 0, -46px 24px, -240px 0; }
+    to { background-position:0 10px, 30px 34px, 0 0; } }
+  @keyframes sandBlowL {
+    from { background-position:0 0, 30px 24px, 0 0; }
+    to { background-position:-120px 10px, -46px 34px, -240px 0; } }
+  body.eco-mode #sandFx { display:none; }
+  @media (prefers-reduced-motion: reduce) {
+    body.vine-active #vineFx, body.sand-active #sandFx { animation:none; }
+  }
   @keyframes bob { from { transform:translateY(0) scale(var(--es,1)); } to { transform:translateY(-6px) scale(var(--es,1)); } }
   .enemy.hit img { animation:enemyHit .32s ease; }
   @keyframes enemyHit {
@@ -2204,6 +2414,34 @@
   .mission-card.area4 .m-ribbon {
     background:linear-gradient(180deg,#1d5a8a,#123c63 62%,#0a2c4c); }
   .mission-card.area4 .m-gimmick { color:#1565a8; }
+  #missionScreen.area5::before {
+    background:linear-gradient(180deg, rgba(4,36,18,.55), rgba(6,48,24,.72)),
+      url("../battle-bg.webp") center 38% / cover no-repeat #07240f;
+    filter:blur(3px) brightness(.58) saturate(1.35) hue-rotate(42deg); }
+  .mission-card.area5 .m-ribbon {
+    background:linear-gradient(180deg,#14663a,#0a4226 62%,#052c18); }
+  .mission-card.area5 .m-gimmick { color:#0d7a3c; }
+  #missionScreen.area6::before {
+    background:linear-gradient(180deg, rgba(52,36,4,.55), rgba(66,46,8,.72)),
+      url("../battle-bg.webp") center 38% / cover no-repeat #2e2004;
+    filter:blur(3px) brightness(.6) saturate(1.3) hue-rotate(-8deg); }
+  .mission-card.area6 .m-ribbon {
+    background:linear-gradient(180deg,#9a6c10,#6b4a06 62%,#453002); }
+  .mission-card.area6 .m-gimmick { color:#9a6c10; }
+  #missionScreen.area7::before {
+    background:linear-gradient(180deg, rgba(8,28,66,.55), rgba(10,40,92,.72)),
+      url("../battle-bg.webp") center 38% / cover no-repeat #0a224e;
+    filter:blur(3px) brightness(.62) saturate(1.3) hue-rotate(14deg); }
+  .mission-card.area7 .m-ribbon {
+    background:linear-gradient(180deg,#1565c0,#0d47a1 62%,#082f6b); }
+  .mission-card.area7 .m-gimmick { color:#1565c0; }
+  #missionScreen.area8::before {
+    background:linear-gradient(180deg, rgba(28,6,52,.6), rgba(20,4,44,.78)),
+      url("../battle-bg.webp") center 38% / cover no-repeat #180638;
+    filter:blur(3px) brightness(.5) saturate(1.35) hue-rotate(52deg); }
+  .mission-card.area8 .m-ribbon {
+    background:linear-gradient(180deg,#5e1a8a,#3d0f63 62%,#24063f); }
+  .mission-card.area8 .m-gimmick { color:#7b1fa2; }
   /* ===== クエスト2階層：第1層エリアバナー =====
      テーマ色はCSS変数で管理（将来エリア追加時は .area-theme-N を
      足すだけ。未定義エリアは既定の濃紺×金） */
@@ -2222,6 +2460,10 @@
   .area-card.area-theme-2 { --ac1:#0e6b84; --ac2:#062f4d; --ac-line:#4fc3e8; } /* 海賊船＝蒼海 */
   .area-card.area-theme-3 { --ac1:#a83a12; --ac2:#4d1406; --ac-line:#ff9a4d; } /* 溶岩神殿＝灼熱赤 */
   .area-card.area-theme-4 { --ac1:#2a6ea8; --ac2:#0d2c52; --ac-line:#a8dcff; } /* 雪原＝氷藍 */
+  .area-card.area-theme-5 { --ac1:#14663a; --ac2:#052c18; --ac-line:#4fe08a; } /* 樹海＝エメラルド */
+  .area-card.area-theme-6 { --ac1:#9a6c10; --ac2:#453002; --ac-line:#ffd75e; } /* 砂漠＝ゴールド */
+  .area-card.area-theme-7 { --ac1:#1565c0; --ac2:#082f6b; --ac-line:#7fd0ff; } /* 天空城＝ライトニングブルー */
+  .area-card.area-theme-8 { --ac1:#5e1a8a; --ac2:#1c0436; --ac-line:#ce93d8; } /* 暗黒城＝ダークパープル */
   .area-card .ac-no { flex:none; width:46px; height:46px; border-radius:50%;
     display:grid; place-items:center; font-size:21px; font-weight:900;
     color:#3a2402; font-variant-numeric:tabular-nums;
@@ -2481,6 +2723,54 @@
     color:#fff; background:rgba(198,40,40,.92);
     border-top:2px solid #fff3d0; border-bottom:2px solid #fff3d0;
     text-shadow:0 1.5px 0 rgba(90,0,0,.8); }
+  /* 虹コインコンプ枠（エリア5・6）：通貨枠なのでカーソルは通常、
+     虹色グラデーションのコイン＋×500を中央に置く */
+  .m-slot.comp-slot.rainbow-comp { cursor:default;
+    background:radial-gradient(95% 80% at 50% 30%, rgba(255,255,255,.95) 0%, rgba(255,224,130,.55) 42%, rgba(160,105,10,0) 80%),
+      linear-gradient(165deg,#ffe082 0%,#f0a81c 55%,#8a5600 100%); }
+  .m-slot.comp-slot.rainbow-comp:not(.claimed) .rainbow-coin {
+    filter:saturate(.8) brightness(.96); }
+  .rainbow-coin { position:absolute; left:50%; top:54%; z-index:2;
+    width:46%; aspect-ratio:1; transform:translate(-50%,-50%);
+    border-radius:50%; pointer-events:none;
+    background:
+      radial-gradient(circle at 34% 28%, rgba(255,255,255,.95) 0%, rgba(255,255,255,0) 42%),
+      conic-gradient(from 210deg, #ff5252, #ffb74d, #fff176, #69f0ae, #40c4ff, #7c4dff, #ff4081, #ff5252);
+    border:2px solid #fff3d0;
+    box-shadow:inset 0 0 0 3px rgba(255,255,255,.55), inset -4px -5px 9px rgba(90,40,0,.3),
+      0 4px 10px rgba(0,0,0,.45), 0 0 14px rgba(255,213,79,.75); }
+  .rainbow-coin::after { content:""; position:absolute; inset:22%;
+    border-radius:50%; border:2px solid rgba(255,255,255,.85);
+    box-shadow:inset 0 1px 3px rgba(90,40,0,.35); }
+  .m-slot .comp-rainbow-num { position:absolute; right:3px; bottom:3px; z-index:3;
+    padding:0 5px; border-radius:6px; text-align:center; pointer-events:none;
+    font-size:clamp(10px,3.2vw,13px); font-weight:900; color:#fff;
+    background:linear-gradient(90deg,#c2185b,#7b1fa2 55%,#1565c0);
+    border:1.5px solid #fff3d0; text-shadow:0 1px 0 rgba(0,0,0,.6);
+    font-variant-numeric:tabular-nums; }
+  /* エリア8上級W報酬枠：キャラ立ち絵＋左下に虹コイン×500バッジ */
+  .m-slot.comp-slot.w-comp { flex:1.18 1 0; }
+  .m-slot .w-comp-rainbow { position:absolute; left:3px; bottom:3px; z-index:3;
+    display:flex; align-items:center; gap:2px; padding:1px 5px 1px 2px;
+    border-radius:6px; pointer-events:none;
+    font-size:clamp(9.5px,3vw,12px); font-weight:900; color:#fff;
+    background:linear-gradient(90deg,#c2185b,#7b1fa2 55%,#1565c0);
+    border:1.5px solid #fff3d0; text-shadow:0 1px 0 rgba(0,0,0,.6);
+    font-variant-numeric:tabular-nums; }
+  .m-slot .w-comp-rainbow .rainbow-coin { position:relative; left:auto;
+    top:auto; transform:none; width:15px; height:15px; flex:none; }
+  #resultBoxRow .w-comp-rainbow { font-size:clamp(8.5px,2.7cqw,11px); }
+  #resultCompBanner.w-reward { flex-wrap:wrap; row-gap:2px; }
+  #resultCompBanner .w-banner { cursor:pointer; }
+  #resultCompBanner .w-banner-rainbow { display:inline-flex;
+    align-items:center; gap:3px; }
+  #resultCompBanner .w-banner-rainbow .rainbow-coin { position:relative;
+    left:auto; top:auto; transform:none; width:18px; height:18px; flex:none; }
+  #resultCompBanner .comp-banner-welcome { flex:1 1 100%; text-align:center;
+    font-size:clamp(10px,3cqw,12.5px); line-height:1.4; font-weight:800;
+    color:#6a3d10; white-space:normal; }
+  #resultCompBanner .rainbow-banner .rainbow-coin { position:relative;
+    left:auto; top:auto; transform:none; width:20px; height:20px; flex:none; }
   .m-slot.just-opened { animation:boxJustOpened .65s ease-out; }
   @keyframes boxJustOpened {
     0% { transform:scale(.82); filter:brightness(1.9); }
@@ -3352,11 +3642,19 @@
     line-height:1.25; }
   #partyRecommendModal .recommend-list small { margin-top:1px;
     font-size:11.5px; line-height:1.35; }
-  #partyRecommendModal .recommend-group { gap:5px; padding:7px 8px; }
-  #partyRecommendModal .recommend-group-title { font-size:12.5px;
-    line-height:1.3; }
-  #partyRecommendModal .recommend-group > button { padding:7px 10px; }
-  #partyRecommendModal .recommend-group > button b { font-size:14px; }
+  /* ギミック対策はエリア2〜8の7件を2列グリッドで収める
+     （375×667でもスクロールなしで閉じるボタンまで届く） */
+  #partyRecommendModal .recommend-group { display:grid;
+    grid-template-columns:1fr 1fr; gap:5px; padding:7px 8px; }
+  #partyRecommendModal .recommend-group-title { grid-column:1 / -1;
+    font-size:12.5px; line-height:1.3; }
+  #partyRecommendModal .recommend-group > button { padding:6px 8px;
+    min-width:0; }
+  #partyRecommendModal .recommend-group > button b { font-size:13.5px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #partyRecommendModal .recommend-group > button small { font-size:10.5px;
+    line-height:1.3; white-space:nowrap; overflow:hidden;
+    text-overflow:ellipsis; }
   #partyRecommendModal .hm-modal-btns { margin-top:8px; }
   #partyRecommendModal .hm-modal-btns button { min-height:44px;
     padding:7px 16px; }
@@ -3574,6 +3872,20 @@
   .gacha-lineup-btn:active { transform:translateY(3px) scale(.98); filter:brightness(1.1);
     box-shadow:0 1px 0 #075c2a, 0 5px 10px rgba(0,0,0,.5), inset 0 2px 3px rgba(255,255,255,.9); }
   #gachaScreen .pg-totals span { padding:4px 8px; font-size:11.5px; }
+  /* 虹コインガチャ用ウォレット（ヘッダー直下・消化後のみ表示） */
+  .gacha-wallet { flex:none; display:flex; gap:7px; margin-top:7px; }
+  .gacha-wallet[hidden] { display:none; }
+  .gacha-wallet span { flex:1; min-width:0; text-align:center;
+    padding:5px 6px; border-radius:99px; font-size:12.5px; font-weight:800;
+    color:#ffe9b0; white-space:nowrap; font-variant-numeric:tabular-nums;
+    text-shadow:0 1.5px 0 rgba(5,10,28,.9);
+    background:linear-gradient(180deg,rgba(38,52,92,.94),rgba(18,28,58,.96));
+    border:1.5px solid rgba(217,168,60,.8);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.28), 0 5px 12px rgba(0,0,0,.42); }
+  .gacha-wallet b { color:#fff; font-size:15px; }
+  .gacha-wallet .gw-rainbow {
+    background:linear-gradient(90deg,rgba(120,30,60,.95),rgba(30,60,130,.95) 55%,rgba(20,90,70,.95));
+    border-color:rgba(255,233,176,.9); }
   .gacha-banner { position:relative; flex:none; text-align:center; padding:9px 34px 8px;
     margin-top:6px; /* リボンの張り出し分を確保し上部ヘッダーへ近づけない */
     border-radius:16px; overflow:visible;
@@ -3601,7 +3913,10 @@
     text-shadow:0 2px 0 rgba(90,10,0,.9);
     box-shadow:0 6px 14px rgba(0,0,0,.55), inset 0 2px 3px rgba(255,255,255,.75); }
   .gacha-ribbon.claimed { background:linear-gradient(180deg,#90a4c4,#546e9e 50%,#33486e);
-    border-color:#c9d4e2; }
+    border-color:#c9d4e2; font-size:12px; padding:3px 10px 4px; }
+  .gacha-ribbon.rainbow {
+    background:linear-gradient(90deg,#e53935,#fb8c00 28%,#43a047 55%,#1e88e5 80%,#8e24aa);
+    border-color:#ffe9b0; }
   .gacha-stage-box { flex:1; min-height:0; display:flex; flex-direction:column; gap:9px; }
   .gacha-showcase { position:relative; flex:1; min-height:0; overflow:hidden; border-radius:18px;
     border:2.5px solid rgba(217,168,60,.85);
@@ -3672,6 +3987,7 @@
   .gacha-locked-notice[hidden] { display:none; }
   #gachaPullBtn { flex:none; width:100%; font-size:22px; min-height:64px; letter-spacing:.05em;
     animation:gachaPulse 1.6s ease-in-out infinite; }
+  #gachaPullBtn.claimed { font-size:17.5px; letter-spacing:0; }
   #gachaPullBtn.claimed, #gachaPullBtn:disabled { animation:none;
     filter:grayscale(.82) brightness(.72); cursor:not-allowed; opacity:.78; }
   #gachaPullBtn:disabled:active { transform:none; }
@@ -3683,6 +3999,31 @@
   .gacha-test-row button:disabled { color:#8d99ad; cursor:not-allowed;
     text-decoration:none; opacity:.72; }
   .gacha-test-row button[hidden] { display:none; }
+  /* 虹コイン単発／引換券交換ボタン（消化後のみピル表示） */
+  .gacha-test-row { gap:9px; }
+  .gacha-test-row button.rainbow-single, #gachaExchangeBtn {
+    flex:1; min-width:0; min-height:48px; padding:6px 8px;
+    border-radius:13px; font-size:14.5px; font-weight:800; color:#fff;
+    text-decoration:none; white-space:nowrap;
+    border:2.5px solid #e8c766; text-shadow:0 2px 0 rgba(6,40,60,.85);
+    background:linear-gradient(180deg,#7fd4ff,#2196d6 42%,#1565a8 78%,#0d4a7d);
+    box-shadow:0 4px 0 #083a63, 0 9px 18px rgba(0,0,0,.5),
+      inset 0 2px 3px rgba(255,255,255,.9), inset 0 -7px 11px rgba(4,40,80,.5); }
+  #gachaExchangeBtn {
+    background:linear-gradient(180deg,#ffb3d9,#e85d9e 42%,#c2186b 78%,#8e0f4c);
+    box-shadow:0 4px 0 #5c0a31, 0 9px 18px rgba(0,0,0,.5),
+      inset 0 2px 3px rgba(255,255,255,.9), inset 0 -7px 11px rgba(90,4,45,.5); }
+  .gacha-test-row button.rainbow-single:active, #gachaExchangeBtn:active {
+    transform:translateY(3px) scale(.98); filter:brightness(1.1); }
+  .gacha-test-row button.rainbow-single:disabled {
+    filter:grayscale(.82) brightness(.72); cursor:not-allowed; opacity:.78;
+    text-decoration:none; }
+  @media (max-width:380px) {
+    .gacha-test-row button.rainbow-single, #gachaExchangeBtn {
+      font-size:12.5px; padding:6px 4px; }
+    .gacha-wallet span { font-size:11.5px; }
+    #gachaPullBtn { font-size:19px; }
+  }
   /* 結果一覧：羊皮紙パネルいっぱいにカードをひと回り大きく */
   .gacha-result-panel { flex:1; min-height:0; display:none; flex-direction:column; border-radius:16px;
     padding:12px 5px 11px; color:#4a2f10;
@@ -4149,6 +4490,24 @@
     background:linear-gradient(180deg,#a8f29a,#3fd968 40%,#12a54e 75%,#0b7d3a);
     box-shadow:0 4px 0 #075c2a, 0 9px 18px rgba(0,0,0,.45), inset 0 2px 3px rgba(255,255,255,.9); }
   .gacha-lineup-close:active { transform:translateY(3px) scale(.98); filter:brightness(1.12); }
+  /* 引換券交換所：所持バッジと交換ボタン */
+  .lu-row .lu-main .lu-owned { display:inline-block; margin-top:3px; }
+  .lu-exchange-btn { flex:none; cursor:pointer; font-family:inherit;
+    min-height:46px; padding:6px 10px; border-radius:11px;
+    font-size:13px; font-weight:800; color:#fff; white-space:nowrap;
+    border:2px solid #e8c766; text-shadow:0 2px 0 rgba(90,10,40,.85);
+    background:linear-gradient(180deg,#ffb3d9,#e85d9e 42%,#c2186b 78%,#8e0f4c);
+    box-shadow:0 3px 0 #5c0a31, 0 7px 14px rgba(0,0,0,.4),
+      inset 0 2px 3px rgba(255,255,255,.9); }
+  .lu-exchange-btn:active { transform:translateY(2px) scale(.97); filter:brightness(1.1); }
+  #gachaExchangeList .lu-sub { word-break:keep-all; }
+  .lu-exchange-btn { min-width:96px; }
+  .lu-exchange-btn:disabled { filter:grayscale(.85) brightness(.78);
+    cursor:not-allowed; opacity:.75; }
+  @media (max-width:380px) {
+    .lu-exchange-btn { font-size:11.5px; padding:6px 7px; }
+    .lu-row .lu-name { font-size:13.5px; }
+  }
 
   /* ===== ホーム画面（クラシック筐体：黒茶×アンティークゴールド×深紅） =====
      添付8枚（bg_home／銀コインエンブレム／下部ナビ6アイコン）は
@@ -5669,6 +6028,17 @@
   .pfr-state.get { color:#fff; text-shadow:0 1.5px 0 rgba(6,60,30,.85);
     background:linear-gradient(180deg,#3fd968,#0b7d3a);
     border-color:#e8c766; }
+  .pfr-rainbow { margin-top:8px; padding:6px 9px; border-radius:10px;
+    text-align:center; font-size:12px; font-weight:800; line-height:1.5;
+    color:#ffe9b0; font-variant-numeric:tabular-nums;
+    text-shadow:0 1.5px 0 rgba(0,0,0,.85);
+    background:linear-gradient(90deg,rgba(120,30,60,.85),rgba(30,60,130,.85) 55%,rgba(20,90,70,.85));
+    border:1.5px solid rgba(255,233,176,.75); }
+  .pfr-rainbow b { color:#fff; }
+  .pfr-rainbow .pfr-rainbow-new { display:inline-block; margin-left:6px;
+    padding:1px 8px; border-radius:99px; color:#5c3a02; text-shadow:none;
+    background:linear-gradient(180deg,#fff9c4,#ffd54f 60%,#f2a81c);
+    border:1.5px solid #fff3d0; }
   .pfr-state.new { color:#5c3a02; font-size:12px;
     background:linear-gradient(180deg,#fff9c4,#ffd54f 60%,#f2a81c);
     border-color:#fff3d0; box-shadow:0 0 12px rgba(255,213,79,.9); }

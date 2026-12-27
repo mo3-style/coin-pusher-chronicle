@@ -19,38 +19,18 @@
    Museスペース等でSWが効かない環境でも、ページ側のオンデマンド
    取得（メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-27-66";
+var VERSION = "2026-12-28-69";
 var APP_CACHE = "koin-pwa-" + VERSION;
-/* メディア差替時のみ上げる。-59では透過WebP 19件とPNGアイコン3件を
-   同名・同形式で圧縮差し替えしたため上げる。差し替え分は
-   MEDIA_REPLACED に挙げて旧キャッシュから移行せず、他は移行される */
-var MEDIA_VERSION = "2026-12-27-59";
+/* メディア追加・差替時のみ上げる。-67（Ver.1.1 Phase 1）では
+   エリア5〜8の新規28ファイル（立ち絵24体＋背景4枚）を追加登録
+   するため上げる。既存メディアの差し替えはないので
+   MEDIA_REPLACED は空にし、既存の -59 キャッシュはそのまま
+   移行して無駄な再ダウンロードを防ぐ */
+var MEDIA_VERSION = "2026-12-28-69";
 var MEDIA_CACHE = "koin-media-" + MEDIA_VERSION;
-/* 今回のメディア差替で旧キャッシュから移行してはいけないファイル */
-var MEDIA_REPLACED = [
-  "icon-180.png",
-  "icon-192.png",
-  "icon-512.png",
-  "monsters/dark_n.webp",
-  "monsters/dark_r.webp",
-  "monsters/dark_sr.webp",
-  "monsters/fire_n.webp",
-  "monsters/fire_r.webp",
-  "monsters/fire_sr.webp",
-  "monsters/light_n.webp",
-  "monsters/light_r.webp",
-  "monsters/light_sr.webp",
-  "monsters/n_coinie.webp",
-  "monsters/n_jewelurn.webp",
-  "monsters/n_kinpikaryu.webp",
-  "monsters/n_pakabock.webp",
-  "monsters/water_n.webp",
-  "monsters/water_r.webp",
-  "monsters/water_sr.webp",
-  "monsters/wood_n.webp",
-  "monsters/wood_r.webp",
-  "monsters/wood_sr.webp"
-]; // -59で圧縮差し替え（旧メディアから移行しない）
+/* 今回のメディア差替で旧キャッシュから移行してはいけないファイル。
+   -67は新規追加のみ（差し替えなし）のため空配列 */
+var MEDIA_REPLACED = [];
 /* 本体シェル。CSS/JSはページと同じ ?v= 付きURLで保存し、
    起動直後の取得をHTTPキャッシュでまかなえるようにする */
 var SHELL_ASSETS = [
@@ -70,6 +50,10 @@ var MEDIA_ASSETS = [
   "bg/bg_area2_pirate.webp",
   "bg/bg_area3_volcano.webp",
   "bg/bg_area4_snowfield.webp",
+  "bg/bg_area5_forest.webp",
+  "bg/bg_area6_desert.webp",
+  "bg/bg_area7_sky.webp",
+  "bg/bg_area8_castle.webp",
   "bg/bg_ptm_dungeon.webp",
   "ptm/ptm_box_boss.webp",
   "ptm/ptm_box_closed.webp",
@@ -83,6 +67,7 @@ var MEDIA_ASSETS = [
   "bgm_10_battle3_through_the_molten_gate_loop.m4a",
   "bgm_11_ptm_gilded_vault_standoff_loop.m4a",
   "bgm_12_battle4_steel_beneath_the_aurora_loop.m4a",
+  "bgm_13_boss_eclipse_throne_loop.m4a",
   "coin-gold.webp",
   "coin-silver.webp",
   "gacha/chest_closed.webp",
@@ -151,6 +136,31 @@ var MEDIA_ASSETS = [
   "monsters/n_jewelurn.webp",
   "monsters/n_kinpikaryu.webp",
   "monsters/n_pakabock.webp",
+  /* Ver.1.1 エリア5〜8の新規立ち絵24体（Phase 2以降でマスタ登録） */
+  "monsters/mosslin.webp",
+  "monsters/tsutamaru.webp",
+  "monsters/kinoking.webp",
+  "monsters/dryad.webp",
+  "monsters/treantlord.webp",
+  "monsters/yggdrasiln.webp",
+  "monsters/snatch.webp",
+  "monsters/sabotenda.webp",
+  "monsters/scarabeus.webp",
+  "monsters/anubion.webp",
+  "monsters/sphinxa.webp",
+  "monsters/pharaohdra.webp",
+  "monsters/pikabot.webp",
+  "monsters/kumoppi.webp",
+  "monsters/valkyria.webp",
+  "monsters/thunderdrake.webp",
+  "monsters/raijinger.webp",
+  "monsters/zeusdrag.webp",
+  "monsters/shadbit.webp",
+  "monsters/gargoim.webp",
+  "monsters/deathknight.webp",
+  "monsters/chaoswitch.webp",
+  "monsters/eclipti.webp",
+  "monsters/eclipsedrag.webp",
   "three.min.js",
   "ui-dragon-banner.webp",
   "ui-result-scroll.webp",

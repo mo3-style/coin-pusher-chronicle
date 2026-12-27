@@ -891,8 +891,30 @@ ctx.battle.magmaParams = function magmaParams() {
   return ctx.battle.MAGMA_PARAMS[key] || ctx.battle.MAGMA_PARAMS.volcano_middle;
 };
 
+/* エリア5 胞子ポッド／エリア6 スカラベ玉の難易度別数値 */
+ctx.battle.sporeParams = function sporeParams() {
+  var key = ctx.save.MISSIONS[ctx.state.currentMissionIndex] &&
+    ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty;
+  return ctx.battle.SPORE_PARAMS[key] || ctx.battle.SPORE_PARAMS.forest_middle;
+};
+ctx.battle.scarabParams = function scarabParams() {
+  var key = ctx.save.MISSIONS[ctx.state.currentMissionIndex] &&
+    ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty;
+  return ctx.battle.SCARAB_PARAMS[key] || ctx.battle.SCARAB_PARAMS.desert_middle;
+};
+ctx.battle.orbParams = function orbParams() {
+  var key = ctx.save.MISSIONS[ctx.state.currentMissionIndex] &&
+    ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty;
+  return ctx.battle.ORB_PARAMS[key] || ctx.battle.ORB_PARAMS.castle_middle;
+};
+
 /* 投下ギミック（エリア2ボム／エリア3マグマ玉）の共通パラメータ */
-ctx.battle.throwParams = function throwParams() { return ctx.ptm.gimmickMagmaActive() ? ctx.battle.magmaParams() : ctx.battle.bombParams(); };
+ctx.battle.throwParams = function throwParams() {
+  if (ctx.save.isArea5()) return ctx.battle.sporeParams();
+  if (ctx.save.isArea6()) return ctx.battle.scarabParams();
+  if (ctx.save.isArea8()) return ctx.battle.orbParams();
+  return ctx.ptm.gimmickMagmaActive() ? ctx.battle.magmaParams() : ctx.battle.bombParams();
+};
  // 背景レイヤーの傾き（船のローリング、最大±3°）
 ctx.battle.setSwellRot = function setSwellRot(deg) {
   if (Math.abs(deg - ctx.state.swellRotDeg) < 0.01) return;
@@ -945,6 +967,8 @@ ctx.battle.clearBombs = function clearBombs() {
   ctx.battle.hideGimmickSign();
   document.body.classList.remove("swell-active", "tremor-warn");
   ctx.battle.setSwellRot(0);
+  ctx.battle.endArea56Fx(); // ツタ摩擦・砂嵐演出もWAVE／クリアを跨がない
+  ctx.battle.endArea78Fx(); // 落雷予告・帯電・重力異変も跨がない（重力倍率は1へ）
   /* エリア4凍結もWAVE／クリアを跨がない。
      摩擦倍率はここで必ず通常（1）へ戻し、確定物理値へ正確に復帰 */
   ctx.battle.endFreezeFx();
@@ -957,6 +981,8 @@ ctx.battle.resetGimmicks = function resetGimmicks() {
   ctx.state.gimmickLastClock = (typeof ctx.state.enemyAtkClock === "number") ? ctx.state.enemyAtkClock : null;
   ctx.state.battleInserted = false; ctx.state.swellCamX = 0;
   ctx.battle.resetSnowState();
+  ctx.battle.resetArea56State();
+  ctx.battle.resetArea78State();
 };
 
 ctx.battle.snowGimmickActive = function snowGimmickActive() {
@@ -1015,6 +1041,375 @@ ctx.battle.resetSnowForWave = function resetSnowForWave() {
   document.body.classList.remove("fullmoon", "avalanche-warn");
   document.body.classList.toggle("snow-gimmick",
     ctx.battle.snowGimmickActive() && ctx.state.screen === "battle");
+};
+
+/* ===== エリア5「翠緑の古代樹海」／エリア6「黄金の砂漠神殿」
+   ギミック（Ver.1.1 Phase2）=====
+   確定物理（friction=1.10等）は一切書き換えず、ツタは摩擦一時
+   倍率（phys.state.vineMuScale 約1.45）、砂嵐は波のうねり応用の
+   横速度目標、胞子ポッド／スカラベ玉はボム／マグマ玉と同じ
+   isBomb 障害物機構で実装する。進行は updateGimmicks の gdt
+   （enemyAtkClock差分・敵攻撃ロック中0）で進めるため、歯車
+   メニュー完全一時停止・敵攻撃ロック・スリープ保存復元の
+   3点セットへ完全連動する。最初の投入前は発動させず、開幕
+   無操作0枚を守る */
+ctx.battle.freshArea56State = function freshArea56State() {
+  return {
+    vineNext: 12, vineRemain: 0, vineGap: 14, overgrowth: false,
+    sandNext: 9, sandRemain: 0, sandDur: 4.5, sandDir: 1,
+    sandGap: 9.5, sandstorm: false,
+    toastText: "", toastCls: "", toastUntil: 0
+  };
+};
+ctx.battle.resetArea56State = function resetArea56State() {
+  ctx.state.area56State = ctx.battle.freshArea56State();
+  ctx.battle.endArea56Fx();
+};
+ctx.battle.resetArea56ForWave = function resetArea56ForWave() {
+  ctx.state.area56State = ctx.battle.freshArea56State();
+  ctx.battle.endArea56Fx();
+};
+ctx.battle.endArea56Fx = function endArea56Fx() {
+  ctx.phys.state.vineMuScale = 1; // 確定物理の摩擦へ正確に復帰
+  document.body.classList.remove("vine-active", "vine-relief",
+    "sand-active", "sand-dir-left", "sand-dir-right");
+};
+ctx.battle.area56Toast = function area56Toast(text, cls, ms) {
+  if (!ctx.state.area56State) ctx.state.area56State = ctx.battle.freshArea56State();
+  ctx.state.area56State.toastText = text;
+  ctx.state.area56State.toastCls = cls || "vine";
+  ctx.state.area56State.toastUntil = performance.now() + (ms || 2200);
+  ctx.battle.showGimmickSign(text, ctx.state.area56State.toastCls, ms || 2200);
+};
+/* ツタ摩擦の実効倍率と画面端演出を同期する。モスリンの
+   リーフヒール中（vineReliefUntil）は相殺して通常摩擦へ戻す */
+ctx.battle.syncVineFx = function syncVineFx() {
+  var st = ctx.state.area56State;
+  var active = !!(st && st.vineRemain > 0);
+  var relief = ctx.phys.state.simTime < ctx.phys.state.vineReliefUntil;
+  ctx.phys.state.vineMuScale = (active && !relief) ? 1.45 : 1;
+  document.body.classList.toggle("vine-active", active);
+  document.body.classList.toggle("vine-relief", active && relief);
+  return { active: active, relief: relief };
+};
+ctx.battle.updateVineGimmick = function updateVineGimmick(gdt) {
+  if (!ctx.state.area56State) ctx.state.area56State = ctx.battle.freshArea56State();
+  var st = ctx.state.area56State;
+  if (!ctx.state.battleInserted) { ctx.battle.syncVineFx(); return; }
+  if (st.vineRemain > 0) {
+    st.vineRemain -= gdt;
+    if (st.vineRemain <= 0) {
+      st.vineRemain = 0;
+      st.vineNext = st.vineGap;
+      ctx.battle.area56Toast("🌿 ツタがほどけた", "vine", 1600);
+    }
+  } else {
+    st.vineNext -= gdt;
+    if (st.vineNext <= 0) {
+      st.vineRemain = st.overgrowth ? 7 : 6;
+      ctx.battle.wakeBoardBodies(); // 眠った山も重さの変化へ反応させる
+      ctx.battle.area56Toast("🌿 ツタの絡みつき！盤面が重くなった", "vine", 2600);
+      if (typeof ctx.audio.barrierSound === "function") ctx.audio.barrierSound();
+    }
+  }
+  var fx = ctx.battle.syncVineFx();
+  if (ctx.battle.activeBombs().length) return; // 胞子ポッドの残り表示を優先
+  var now = performance.now();
+  if (now < st.toastUntil) {
+    ctx.battle.showGimmickSign(st.toastText, st.toastCls, 400);
+  } else if (fx.active) {
+    ctx.battle.showGimmickSign(fx.relief
+      ? "🌿ツタ軽減中 残" + Math.ceil(st.vineRemain) + "秒（通常の滑り）"
+      : "🌿ツタ絡みつき 残" + Math.ceil(st.vineRemain) + "秒（摩擦UP）",
+      "vine", 400);
+  } else {
+    ctx.battle.showGimmickSign(
+      "🌿ツタまで" + Math.max(1, Math.ceil(st.vineNext)) + "秒", "vine", 400);
+  }
+};
+ctx.battle.updateSandGimmick = function updateSandGimmick(gdt, attackLocked) {
+  if (!ctx.state.area56State) ctx.state.area56State = ctx.battle.freshArea56State();
+  var st = ctx.state.area56State;
+  if (!ctx.state.battleInserted) {
+    document.body.classList.remove("sand-active");
+    return;
+  }
+  if (st.sandRemain > 0) {
+    st.sandRemain -= gdt;
+    if (st.sandRemain <= 0) {
+      st.sandRemain = 0;
+      st.sandDir = -st.sandDir; // 向きは交互
+      st.sandNext = st.sandGap;
+      ctx.state.swellCamX *= 0.5;
+      ctx.battle.area56Toast("🏜 砂嵐が止んだ", "sand", 1600);
+    }
+  } else {
+    st.sandNext -= gdt;
+    if (st.sandNext <= 0) {
+      st.sandDur = st.sandstorm ? 5 : 4.5;
+      st.sandRemain = st.sandDur;
+      ctx.battle.area56Toast("🏜 砂嵐！横風で" +
+        (st.sandDir > 0 ? "右" : "左") + "へ流れる", "sand", 2600);
+      if (typeof ctx.audio.curseSound === "function") ctx.audio.curseSound();
+    }
+  }
+  var active = st.sandRemain > 0;
+  document.body.classList.toggle("sand-active", active);
+  document.body.classList.toggle("sand-dir-right", active && st.sandDir > 0);
+  document.body.classList.toggle("sand-dir-left", active && st.sandDir < 0);
+  if (active && !attackLocked) { // 攻撃ロック中は横風も一時停止
+    var prog = 1 - st.sandRemain / st.sandDur;
+    var env = Math.sin(Math.max(0, Math.min(1, prog)) * Math.PI);
+    var targetVx = st.sandDir * env * 0.62; // うねり(0.50)よりメリハリ強め
+    ctx.state.swellCamX = st.sandDir * env * 0.08;
+    ctx.phys.bodies.forEach(function (b) {
+      if (b.kind !== "coin") return; // BOX・ボール・スカラベ玉は流さない
+      if (b.counted || b.sideFallen || b.dropping || b.shelfDrop) return;
+      if (b.p[1] < -0.1 || b.p[2] > 1.05) return;
+      if (b.asleep && b.p[1] < 0.20) return; // 最下層は土台として残す
+      if (b.p[0] * st.sandDir > 2.05) return; // 端暴走ガード（壁・幻影壁も有効）
+      if (b.asleep) { b.asleep = false; b.sleepT = 0; }
+      if (b.v[0] * st.sandDir < Math.abs(targetVx)) b.v[0] = targetVx;
+    });
+  } else if (!active) {
+    ctx.state.swellCamX *= 0.92;
+  }
+  if (ctx.battle.activeBombs().length) return; // スカラベ玉の残り表示を優先
+  var now = performance.now();
+  if (now < st.toastUntil) {
+    ctx.battle.showGimmickSign(st.toastText, st.toastCls, 400);
+  } else if (active) {
+    ctx.battle.showGimmickSign("🏜砂嵐 " +
+      (st.sandDir > 0 ? "右" : "左") + "向き 残" +
+      Math.ceil(st.sandRemain) + "秒", "sand", 400);
+  } else {
+    ctx.battle.showGimmickSign(
+      "🏜砂嵐まで" + Math.max(1, Math.ceil(st.sandNext)) + "秒", "sand", 400);
+  }
+};
+
+/* ===== エリア7「雷鳴の天空城」／エリア8「終焉の暗黒城」
+   ギミック（Ver.1.1 Phase3）=====
+   確定物理は一切書き換えず、落雷は一時的な速度付与（異常飛び
+   出しガード付き）、帯電タイムはスキルゲージ加算2倍、重力異変
+   は phys.state.gravityScale 一時倍率（解除で必ず1へ復帰）、
+   暗黒オーブは isBomb 障害物機構で実装する。進行は
+   updateGimmicks の gdt（enemyAtkClock差分・敵攻撃ロック中0）
+   で進めるため3点セットへ完全連動。最初の投入前は発動させず
+   開幕無操作0枚を守る */
+ctx.battle.freshArea78State = function freshArea78State() {
+  return {
+    boltNext: 11, boltWarn: 0, boltLanes: [], boltGap: 13,
+    chargeRemain: 0, overdrive: false,
+    gravNext: 12, gravRemain: 0, gravGap: 15, eclipse: false,
+    toastText: "", toastCls: "", toastUntil: 0
+  };
+};
+ctx.battle.resetArea78State = function resetArea78State() {
+  ctx.state.area78State = ctx.battle.freshArea78State();
+  ctx.battle.endArea78Fx();
+};
+ctx.battle.resetArea78ForWave = function resetArea78ForWave() {
+  ctx.state.area78State = ctx.battle.freshArea78State();
+  ctx.battle.endArea78Fx();
+};
+ctx.battle.endArea78Fx = function endArea78Fx() {
+  ctx.phys.state.gravityScale = 1; // 確定重力へ正確に復帰
+  document.body.classList.remove("lightning-warn", "charge-active",
+    "gravity-active");
+  var fx = document.getElementById("lightningFx");
+  if (fx) fx.classList.remove("warn", "strike");
+};
+ctx.battle.area78Toast = function area78Toast(text, cls, ms) {
+  if (!ctx.state.area78State) ctx.state.area78State = ctx.battle.freshArea78State();
+  ctx.state.area78State.toastText = text;
+  ctx.state.area78State.toastCls = cls || "lightning";
+  ctx.state.area78State.toastUntil = performance.now() + (ms || 2200);
+  ctx.battle.showGimmickSign(text, ctx.state.area78State.toastCls, ms || 2200);
+};
+ctx.battle.chargeTimeActive = function chargeTimeActive() {
+  return !!(ctx.save.isArea7() && ctx.state.area78State &&
+    ctx.state.area78State.chargeRemain > 0);
+};
+ctx.battle.syncLightningFx = function syncLightningFx() {
+  var st = ctx.state.area78State;
+  var warn = !!(st && st.boltWarn > 0 && st.boltLanes.length);
+  document.body.classList.toggle("lightning-warn", warn);
+  document.body.classList.toggle("charge-active",
+    !!(st && st.chargeRemain > 0));
+  var fx = document.getElementById("lightningFx");
+  if (fx) {
+    fx.classList.toggle("warn", warn);
+    var centers = [-2.04, -1.02, 0, 1.02, 2.04];
+    var markers = fx.querySelectorAll(".lt-marker");
+    markers.forEach(function (m, i) {
+      var lane = warn ? st.boltLanes[i] : null;
+      m.style.display = (lane == null) ? "none" : "";
+      if (lane != null) {
+        m.style.left = (50 + centers[lane] * 17) + "%";
+      }
+    });
+    fx.querySelectorAll(".lt-bolt").forEach(function (bolt, i) {
+      var lane = warn ? st.boltLanes[i] : null;
+      bolt.style.display = (lane == null) ? "none" : "";
+      if (lane != null) {
+        bolt.style.left = (50 + centers[lane] * 17) + "%";
+      }
+    });
+  }
+};
+ctx.battle.strikeLightning = function strikeLightning(lanes) {
+  var centers = [-2.04, -1.02, 0, 1.02, 2.04];
+  lanes.forEach(function (lane) {
+    var cx = centers[lane];
+    ctx.phys.bodies.forEach(function (b) {
+      if (b.counted || b.sideFallen || b.dropping || b.shelfDrop) return;
+      if (b.isBomb || b.isCrystal) return; // 障害物・結晶は跳ね飛ばさない
+      if (b.kind !== "coin" && b.kind !== "box" && b.kind !== "ball") return;
+      var dx = b.p[0] - cx;
+      if (Math.abs(dx) > 0.95 || b.p[1] > 1.8 || b.p[2] > 1.30) return;
+      var k = Math.max(0, 1 - Math.abs(dx) / 0.95);
+      b.asleep = false; b.sleepT = 0;
+      /* 異常飛び出しガード：端では内向きへ、速度は上限で抑える */
+      var out = (dx >= 0 ? 1 : -1) * (0.55 + 0.85 * k);
+      if (Math.abs(b.p[0]) > 2.0) out = -Math.sign(b.p[0]) * 0.55;
+      b.v[0] = Math.max(-2.2, Math.min(2.2, b.v[0] + out));
+      b.v[1] = Math.min(4.2, b.v[1] + 1.7 + 1.5 * k);
+      b.v[2] = Math.min(3.2, b.v[2] + 0.55 + 0.75 * k);
+      b.w = [(Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2,
+             (Math.random() - 0.5) * 3];
+    });
+  });
+  var fx = document.getElementById("lightningFx");
+  if (fx && !ctx.state.prefersReduced) {
+    fx.classList.remove("strike"); void fx.offsetWidth;
+    fx.classList.add("strike");
+  }
+  var bFlash = document.getElementById("bombFlash");
+  if (bFlash && bFlash.animate && !ctx.state.prefersReduced) {
+    bFlash.animate([{ opacity: 0 }, { opacity: 0.9, offset: 0.12 },
+                    { opacity: 0 }], { duration: 460, easing: "ease-out" });
+  }
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+    ctx.state.prefersReduced ? 0.03 : 0.11);
+  ctx.phys.state.shakeUntil = performance.now() + 480;
+  if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+  if (typeof ctx.audio.taipanSound === "function") ctx.audio.taipanSound();
+};
+ctx.battle.updateLightningGimmick = function updateLightningGimmick(gdt) {
+  if (!ctx.state.area78State) ctx.state.area78State = ctx.battle.freshArea78State();
+  var st = ctx.state.area78State;
+  if (!ctx.state.battleInserted) { ctx.battle.syncLightningFx(); return; }
+  if (st.chargeRemain > 0) {
+    st.chargeRemain = Math.max(0, st.chargeRemain - gdt);
+  }
+  if (st.boltWarn > 0) {
+    st.boltWarn -= gdt;
+    if (st.boltWarn <= 0) {
+      st.boltWarn = 0;
+      var lanes = st.boltLanes.slice();
+      st.boltLanes = [];
+      st.boltNext = st.overdrive ? 8.5 : st.boltGap;
+      st.chargeRemain = 5; // 帯電タイム約5秒
+      ctx.battle.strikeLightning(lanes);
+      ctx.battle.area78Toast("⚡落雷！帯電タイム（ゲージ2倍）5秒",
+        "lightning", 2400);
+    }
+  } else {
+    st.boltNext -= gdt;
+    if (st.boltNext <= 0) {
+      var first = Math.floor(Math.random() * 5);
+      st.boltLanes = [first];
+      if (st.overdrive) { // OVERDRIVE!! は2箇所同時
+        var second = (first + 2 + Math.floor(Math.random() * 2)) % 5;
+        st.boltLanes.push(second);
+      }
+      st.boltWarn = 2.4;
+      ctx.battle.area78Toast("⚡落雷予告！マーカーのレーンに雷が落ちる",
+        "lightning urgent", 2400);
+      if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
+    }
+  }
+  ctx.battle.syncLightningFx();
+  var now = performance.now();
+  if (now < st.toastUntil) {
+    ctx.battle.showGimmickSign(st.toastText, st.toastCls, 400);
+  } else if (st.boltWarn > 0) {
+    ctx.battle.showGimmickSign("⚡落雷まで" +
+      Math.max(1, Math.ceil(st.boltWarn)) + "秒！", "lightning urgent", 400);
+  } else if (st.chargeRemain > 0) {
+    ctx.battle.showGimmickSign("⚡帯電タイム 残" +
+      Math.ceil(st.chargeRemain) + "秒（ゲージ2倍）", "lightning", 400);
+  } else {
+    ctx.battle.showGimmickSign("⚡落雷まで" +
+      Math.max(1, Math.ceil(st.boltNext)) + "秒", "lightning", 400);
+  }
+};
+ctx.battle.syncGravityFx = function syncGravityFx() {
+  var st = ctx.state.area78State;
+  var active = !!(st && st.gravRemain > 0);
+  ctx.phys.state.gravityScale = active ? 1.55 : 1;
+  document.body.classList.toggle("gravity-active", active);
+  return active;
+};
+ctx.battle.updateGravityGimmick = function updateGravityGimmick(gdt, attackLocked) {
+  if (!ctx.state.area78State) ctx.state.area78State = ctx.battle.freshArea78State();
+  var st = ctx.state.area78State;
+  if (!ctx.state.battleInserted) { ctx.battle.syncGravityFx(); return; }
+  if (st.gravRemain > 0) {
+    st.gravRemain -= gdt;
+    if (st.gravRemain <= 0) {
+      st.gravRemain = 0;
+      st.gravNext = st.eclipse ? 10.5 : st.gravGap;
+      ctx.battle.syncGravityFx(); // 重力倍率を1へ戻してから反動
+      /* 解除の反動：盤面全体が手前へ軽く跳ねる（速度上限ガード付き） */
+      ctx.phys.bodies.forEach(function (b) {
+        if (b.counted || b.sideFallen || b.dropping || b.shelfDrop) return;
+        if (b.p[1] > 1.6 || b.p[2] > 1.30) return;
+        b.asleep = false; b.sleepT = 0;
+        b.v[1] = Math.min(2.6, b.v[1] + 0.85);
+        b.v[2] = Math.min(2.4, b.v[2] + 0.75);
+        b.v[0] = Math.max(-1.6, Math.min(1.6, b.v[0] - b.p[0] * 0.12));
+      });
+      ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+        ctx.state.prefersReduced ? 0.03 : 0.08);
+      ctx.phys.state.shakeUntil = performance.now() + 420;
+      if (typeof ctx.audio.barrierSound === "function") ctx.audio.barrierSound();
+      ctx.battle.area78Toast("🌌重力解放！盤面が手前へ跳ねた",
+        "gravity", 2200);
+    }
+  } else {
+    st.gravNext -= gdt;
+    if (st.gravNext <= 0) {
+      st.gravRemain = st.eclipse ? 5.5 : 5;
+      ctx.battle.wakeBoardBodies();
+      ctx.battle.area78Toast("🌌重力異変！押し出しが鈍くなった",
+        "gravity", 2600);
+      if (typeof ctx.audio.curseSound === "function") ctx.audio.curseSound();
+    }
+  }
+  var active = ctx.battle.syncGravityFx();
+  if (active && !attackLocked && gdt > 0) {
+    /* 重い重力で手前への滑りが鈍る（一時補正のみ・確定物理不変） */
+    var damp = Math.max(0, 1 - 0.85 * gdt);
+    ctx.phys.bodies.forEach(function (b) {
+      if (b.kind !== "coin" || b.counted || b.sideFallen ||
+          b.dropping || b.shelfDrop) return;
+      if (b.p[1] < -0.1 || b.p[2] > 1.05) return;
+      if (b.v[2] > 0.55) b.v[2] = 0.55 + (b.v[2] - 0.55) * damp;
+    });
+  }
+  if (ctx.battle.activeBombs().length) return; // 暗黒オーブ表示を優先
+  var now = performance.now();
+  if (now < st.toastUntil) {
+    ctx.battle.showGimmickSign(st.toastText, st.toastCls, 400);
+  } else if (active) {
+    ctx.battle.showGimmickSign("🌌重力異変 残" +
+      Math.ceil(st.gravRemain) + "秒（押し出し鈍化）", "gravity", 400);
+  } else {
+    ctx.battle.showGimmickSign("🌌重力異変まで" +
+      Math.max(1, Math.ceil(st.gravNext)) + "秒", "gravity", 400);
+  }
 };
 
 ctx.battle.endFreezeFx = function endFreezeFx() {
@@ -1423,11 +1818,343 @@ ctx.battle.obsidianShatter = function obsidianShatter(b) {
   ctx.battle.updateHud();
 };
 
+/* 胞子ポッド（エリア5）：緑の胞子玉。手前落下で弾けて敵全体
+   固定ダメージ＋落下レーンスキルストック+1、時間切れ破裂で
+   生存敵全員の攻撃カウント-2（味方HP直接ダメージなし） */
+ctx.battle.spawnSporePod = function spawnSporePod(x) {
+  if (!ctx.state.sporeGeo) {
+    ctx.state.sporeGeo = new THREE.SphereGeometry(0.42, 26, 18);
+    ctx.state.sporeSpotGeo = new THREE.SphereGeometry(0.10, 12, 10);
+    ctx.state.sporeStemGeo = new THREE.CylinderGeometry(0.09, 0.14, 0.22, 10);
+  }
+  var group = new THREE.Group();
+  var shell = new THREE.Mesh(ctx.state.sporeGeo, new THREE.MeshStandardMaterial({
+    color: 0x2e7d46, roughness: 0.55, metalness: 0.05,
+    emissive: 0x1d7a3a, emissiveIntensity: 0.55 }));
+  shell.castShadow = true;
+  group.add(shell);
+  var spotMat = new THREE.MeshStandardMaterial({
+    color: 0xd8ffb0, roughness: 0.6, emissive: 0x7ac74f, emissiveIntensity: 0.5 });
+  [[0.24, 0.26, 0.24], [-0.28, 0.18, 0.20], [0.05, -0.30, 0.28],
+   [-0.18, -0.22, -0.26], [0.30, -0.10, -0.22]].forEach(function (pt) {
+    var spot = new THREE.Mesh(ctx.state.sporeSpotGeo, spotMat);
+    spot.position.set(pt[0], pt[1], pt[2]);
+    group.add(spot);
+  });
+  var stem = new THREE.Mesh(ctx.state.sporeStemGeo, new THREE.MeshStandardMaterial({
+    color: 0x8a6a3a, roughness: 0.7 }));
+  stem.position.y = 0.46;
+  group.add(stem);
+  var spark = new THREE.Mesh(ctx.state.bombFuseGeo ||
+    new THREE.SphereGeometry(0.11, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xb6ff7a }));
+  spark.position.set(0.08, 0.62, 0);
+  group.add(spark);
+  ctx.phys.scene.add(group);
+  var b = ctx.phys.makeBody("box", x, 3.30, -0.95, [0, 0, 0, 1], group, "bomb");
+  b.half = [0.42, 0.42, 0.42];
+  ctx.phys.refreshShape(b);
+  b.invMass = 1 / 2.4;
+  b.isBomb = true; b.isSporePod = true;
+  b.bombRemain = ctx.battle.sporeParams().fuse;
+  b.bombSpark = spark;
+  b.bombShell = shell;
+  b.v = [0, -1.2, 0]; b.w = [0, 0, 0];
+  b.dropping = true; b.dropX = x; b.dropZ = -0.95; b.dropQ = b.q.slice();
+  ctx.battle.updateHud();
+  return b;
+};
+ctx.battle.sporeBurst = function sporeBurst(b, lane) {
+  var dmg = ctx.battle.sporeParams().burstDmg;
+  ctx.battle.showGimmickSign("胞子ポッド破裂！敵全体に" + dmg +
+    "ダメージ＆ストック+1", "vine", 2600);
+  var ring = document.getElementById("shockRing");
+  if (ring && !ctx.state.prefersReduced) {
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+    ctx.state.prefersReduced ? 0.03 : 0.09);
+  ctx.phys.state.shakeUntil = performance.now() + 420;
+  for (var di = 0; di < 3; di++) {
+    if (ctx.state.enemies[di] && ctx.state.enemies[di].alive) {
+      ctx.battle.hitEnemy(di, (lane != null && lane >= 0) ? lane : 2, dmg, {});
+    }
+  }
+  if (typeof ctx.audio.barrierSound === "function") ctx.audio.barrierSound();
+  if (lane != null && lane >= 0) {
+    ctx.battle.addStock(lane);
+    ctx.battle.flashLane(lane, true);
+    ctx.phys.laneFlashUntil[lane] = performance.now() + 650;
+  }
+  ctx.battle.updateHud();
+};
+ctx.battle.sporeExplode = function sporeExplode(b) {
+  var idx = ctx.phys.bodies.indexOf(b);
+  if (idx >= 0) ctx.phys.bodies.splice(idx, 1);
+  ctx.phys.scene.remove(b.mesh);
+  /* 時間切れ破裂：生存敵全員の攻撃カウント-2（0未満にしない。
+     0到達時は次処理で攻撃へ。時間凍結中・カウント停止区間では
+     0のまま保持し、次回投入で攻撃へ入る。味方HPダメージなし） */
+  var attackers = [];
+  ctx.state.enemies.forEach(function (e, ei) {
+    if (!e || !e.alive || e.absent || e.isAttacking) return;
+    e.turn = Math.max(0, e.turn - 2);
+    if (e.turn <= 0) attackers.push(ei);
+    ctx.battle.updateEnemyUi(ei);
+    ctx.battle.floatOverEnemy(ei, "カウント-2", "#a5d6a7");
+  });
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+    ctx.state.prefersReduced ? 0.03 : 0.10);
+  ctx.phys.state.shakeUntil = performance.now() + 500;
+  if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+  ctx.battle.showGimmickSign("胞子ポッド破裂！敵の攻撃が早まった！",
+    "vine urgent", 2400);
+  if (attackers.length && !ctx.phys.stopActive() &&
+      ctx.battle.roundCountingActive() && !ctx.state.battleOver &&
+      !ctx.state.waveTransition && !ctx.state.openingActive) {
+    attackers.forEach(function (ei, n) { ctx.battle.startEnemyAttack(ei, n); });
+  }
+  ctx.battle.updateHud();
+};
+
+/* 呪いのスカラベ玉（エリア6）：黄金の玉。手前落下で敵全体
+   固定ダメージ＋ボーナス銀コイン3〜5枚、時間切れで砂の渦が
+   周囲のコインを吹き飛ばす */
+ctx.battle.spawnScarab = function spawnScarab(x) {
+  if (!ctx.state.scarabGeo) {
+    ctx.state.scarabGeo = new THREE.SphereGeometry(0.42, 26, 18);
+    ctx.state.scarabWingGeo = new THREE.BoxGeometry(0.34, 0.06, 0.52);
+  }
+  var group = new THREE.Group();
+  var shell = new THREE.Mesh(ctx.state.scarabGeo, new THREE.MeshStandardMaterial({
+    color: 0xd9a527, roughness: 0.28, metalness: 0.85,
+    emissive: 0x8a5a00, emissiveIntensity: 0.55 }));
+  shell.scale.y = 0.80;
+  shell.castShadow = true;
+  group.add(shell);
+  var wingMat = new THREE.MeshStandardMaterial({
+    color: 0x2a7a8c, roughness: 0.35, metalness: 0.6,
+    emissive: 0x0e4a5c, emissiveIntensity: 0.6 });
+  [-1, 1].forEach(function (side) {
+    var wing = new THREE.Mesh(ctx.state.scarabWingGeo, wingMat);
+    wing.position.set(side * 0.30, 0.16, -0.05);
+    wing.rotation.z = side * -0.35;
+    group.add(wing);
+  });
+  var spark = new THREE.Mesh(ctx.state.bombFuseGeo ||
+    new THREE.SphereGeometry(0.11, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xffe082 }));
+  spark.position.set(0, 0.52, 0.18);
+  group.add(spark);
+  ctx.phys.scene.add(group);
+  var b = ctx.phys.makeBody("box", x, 3.30, -0.95, [0, 0, 0, 1], group, "bomb");
+  b.half = [0.42, 0.42, 0.42];
+  ctx.phys.refreshShape(b);
+  b.invMass = 1 / 2.6;
+  b.isBomb = true; b.isScarab = true;
+  b.bombRemain = ctx.battle.scarabParams().fuse;
+  b.bombSpark = spark;
+  b.bombShell = shell;
+  b.v = [0, -1.2, 0]; b.w = [0, 0, 0];
+  b.dropping = true; b.dropX = x; b.dropZ = -0.95; b.dropQ = b.q.slice();
+  ctx.battle.updateHud();
+  return b;
+};
+ctx.battle.scarabBurst = function scarabBurst(b, lane) {
+  var dmg = ctx.battle.scarabParams().burstDmg;
+  var bonus = 3 + Math.floor(Math.random() * 3); // 3〜5枚
+  ctx.battle.showGimmickSign("スカラベ玉解除！敵全体に" + dmg +
+    "ダメージ＆ボーナス" + bonus + "枚", "sand", 2600);
+  var ring = document.getElementById("shockRing");
+  if (ring && !ctx.state.prefersReduced) {
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+    ctx.state.prefersReduced ? 0.03 : 0.09);
+  ctx.phys.state.shakeUntil = performance.now() + 420;
+  for (var di = 0; di < 3; di++) {
+    if (ctx.state.enemies[di] && ctx.state.enemies[di].alive) {
+      ctx.battle.hitEnemy(di, (lane != null && lane >= 0) ? lane : 2, dmg, {});
+    }
+  }
+  if (typeof ctx.audio.barrierSound === "function") ctx.audio.barrierSound();
+  if (lane != null && lane >= 0) {
+    ctx.battle.rainSkillCoins(lane, bonus);
+    ctx.battle.flashLane(lane, true);
+    ctx.phys.laneFlashUntil[lane] = performance.now() + 650;
+  }
+  ctx.battle.updateHud();
+};
+ctx.battle.scarabVortex = function scarabVortex(b) {
+  var idx = ctx.phys.bodies.indexOf(b);
+  if (idx >= 0) ctx.phys.bodies.splice(idx, 1);
+  ctx.phys.scene.remove(b.mesh);
+  /* 砂の渦：中心から渦巻き状に周囲のコインを吹き飛ばす */
+  ctx.phys.bodies.forEach(function (o) {
+    if (o.counted || o.sideFallen || o.dropping || o.shelfDrop) return;
+    var dx = o.p[0] - b.p[0], dz = o.p[2] - b.p[2];
+    var d = Math.hypot(dx, dz);
+    if (d > 2.3 || o.p[1] > 1.7) return;
+    var k = Math.max(0, 1 - d / 2.3);
+    var inv = d > 0.05 ? 1 / d : 0;
+    o.asleep = false; o.sleepT = 0;
+    o.v[0] += (-dz * inv * 2.6 + dx * inv * 1.2) * (0.35 + 0.65 * k);
+    o.v[2] += (dx * inv * 2.6 + dz * inv * 1.2) * (0.35 + 0.65 * k);
+    o.v[1] += 1.0 + 1.4 * k;
+    o.w = [(Math.random() - 0.5) * 3, 2 + Math.random() * 2,
+           (Math.random() - 0.5) * 3];
+  });
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+    ctx.state.prefersReduced ? 0.04 : 0.12);
+  ctx.phys.state.shakeUntil = performance.now() + 560;
+  var ring = document.getElementById("shockRing");
+  if (ring && !ctx.state.prefersReduced) {
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+  if (typeof ctx.audio.taipanSound === "function") ctx.audio.taipanSound();
+  ctx.battle.showGimmickSign("砂の渦！コインが吹き飛んだ！", "sand urgent", 2400);
+  ctx.battle.updateHud();
+};
+
+/* 暗黒オーブ（エリア8）：紫黒の魔力球。手前落下で浄化され
+   敵全体大ダメージ＋落下レーンスキルストック+1、時間切れ爆発で
+   周囲のコインを吹き飛ばす（味方HP直接ダメージなし） */
+ctx.battle.spawnDarkOrb = function spawnDarkOrb(x) {
+  if (!ctx.state.orbGeo) {
+    ctx.state.orbGeo = new THREE.SphereGeometry(0.42, 26, 18);
+    ctx.state.orbRingGeo = new THREE.TorusGeometry(0.46, 0.055, 10, 36);
+    ctx.state.orbCoreGeo = new THREE.SphereGeometry(0.17, 16, 12);
+  }
+  var group = new THREE.Group();
+  var shell = new THREE.Mesh(ctx.state.orbGeo, new THREE.MeshStandardMaterial({
+    color: 0x2a1450, roughness: 0.32, metalness: 0.25,
+    emissive: 0x6a1fd0, emissiveIntensity: 0.65,
+    transparent: true, opacity: 0.94 }));
+  shell.castShadow = true;
+  group.add(shell);
+  var core = new THREE.Mesh(ctx.state.orbCoreGeo,
+    new THREE.MeshBasicMaterial({ color: 0xe6ccff }));
+  group.add(core);
+  var ringMat = new THREE.MeshStandardMaterial({
+    color: 0xb388ff, roughness: 0.3, metalness: 0.4,
+    emissive: 0x8a3ffc, emissiveIntensity: 0.9 });
+  [0.7, -0.55].forEach(function (tilt) {
+    var ring = new THREE.Mesh(ctx.state.orbRingGeo, ringMat);
+    ring.rotation.x = Math.PI / 2 + tilt;
+    ring.rotation.y = tilt * 0.8;
+    group.add(ring);
+  });
+  var spark = new THREE.Mesh(ctx.state.bombFuseGeo ||
+    new THREE.SphereGeometry(0.11, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xd8b4ff }));
+  spark.position.set(0, 0.55, 0.12);
+  group.add(spark);
+  ctx.phys.scene.add(group);
+  var b = ctx.phys.makeBody("box", x, 3.30, -0.95, [0, 0, 0, 1], group, "bomb");
+  b.half = [0.42, 0.42, 0.42];
+  ctx.phys.refreshShape(b);
+  b.invMass = 1 / 2.5;
+  b.isBomb = true; b.isDarkOrb = true;
+  b.bombRemain = ctx.battle.orbParams().fuse;
+  b.bombSpark = spark;
+  b.bombShell = shell;
+  b.v = [0, -1.2, 0]; b.w = [0, 0, 0];
+  b.dropping = true; b.dropX = x; b.dropZ = -0.95; b.dropQ = b.q.slice();
+  ctx.battle.updateHud();
+  return b;
+};
+ctx.battle.orbBurst = function orbBurst(b, lane) {
+  var dmg = ctx.battle.orbParams().burstDmg;
+  ctx.battle.showGimmickSign("暗黒オーブ浄化！敵全体に" + dmg +
+    "ダメージ＆ストック+1", "orb", 2600);
+  var ring = document.getElementById("shockRing");
+  if (ring && !ctx.state.prefersReduced) {
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+    ctx.state.prefersReduced ? 0.03 : 0.09);
+  ctx.phys.state.shakeUntil = performance.now() + 420;
+  for (var di = 0; di < 3; di++) {
+    if (ctx.state.enemies[di] && ctx.state.enemies[di].alive) {
+      ctx.battle.hitEnemy(di, (lane != null && lane >= 0) ? lane : 2, dmg, {});
+    }
+  }
+  if (typeof ctx.audio.barrierSound === "function") ctx.audio.barrierSound();
+  if (lane != null && lane >= 0) {
+    ctx.battle.addStock(lane);
+    ctx.battle.flashLane(lane, true);
+    ctx.phys.laneFlashUntil[lane] = performance.now() + 650;
+  }
+  ctx.battle.updateHud();
+};
+ctx.battle.orbExplode = function orbExplode(b) {
+  var idx = ctx.phys.bodies.indexOf(b);
+  if (idx >= 0) ctx.phys.bodies.splice(idx, 1);
+  ctx.phys.scene.remove(b.mesh);
+  /* 爆発：周囲のコインを放射状に吹き飛ばす（速度上限ガード付き。
+     端では内向き成分を強めて異常飛び出しを防ぐ） */
+  ctx.phys.bodies.forEach(function (o) {
+    if (o.counted || o.sideFallen || o.dropping || o.shelfDrop) return;
+    if (o.isBomb || o.isCrystal) return;
+    var dx = o.p[0] - b.p[0], dz = o.p[2] - b.p[2];
+    var d = Math.hypot(dx, dz);
+    if (d > 2.4 || o.p[1] > 1.7) return;
+    var k = Math.max(0, 1 - d / 2.4);
+    var inv = d > 0.05 ? 1 / d : 0;
+    o.asleep = false; o.sleepT = 0;
+    var vx = o.v[0] + dx * inv * (1.1 + 1.7 * k);
+    if (Math.abs(o.p[0]) > 2.0) vx = -Math.sign(o.p[0]) * 0.8;
+    o.v[0] = Math.max(-2.4, Math.min(2.4, vx));
+    o.v[2] = Math.max(-1.8, Math.min(3.0,
+      o.v[2] + dz * inv * (0.7 + 1.1 * k)));
+    o.v[1] = Math.min(3.8, o.v[1] + 1.0 + 1.5 * k);
+    o.w = [(Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2,
+           (Math.random() - 0.5) * 3];
+  });
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+    ctx.state.prefersReduced ? 0.04 : 0.12);
+  ctx.phys.state.shakeUntil = performance.now() + 560;
+  var ring = document.getElementById("shockRing");
+  if (ring && !ctx.state.prefersReduced) {
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+  if (typeof ctx.audio.taipanSound === "function") ctx.audio.taipanSound();
+  ctx.battle.showGimmickSign("暗黒オーブ爆発！コインが吹き飛んだ！",
+    "orb urgent", 2400);
+  ctx.battle.updateHud();
+};
+
 ctx.battle.throwBomb = function throwBomb(idx) {
   var e = ctx.state.enemies[idx];
   if (!e || !e.alive || ctx.battle.activeBombs().length >= ctx.battle.throwParams().max) return;
   var x = [-1.55, 0, 1.55][idx] || 0;
-  if (ctx.ptm.gimmickMagmaActive()) { // ヘルベロス／ヴォルガドラ（PTM B6系含む）がマグマ玉を投下
+  if (ctx.save.isArea5()) {
+    ctx.battle.spawnSporePod(x);
+    if (!ctx.state.sporeSeen) {
+      ctx.state.sporeSeen = true;
+      ctx.battle.showGimmickSign("胞子ポッド！手前に落とせば弾けて大ダメージ！", "vine", 4200);
+    } else {
+      ctx.battle.showGimmickSign(e.name + "が胞子ポッドを投げた！", "vine", 2600);
+    }
+  } else if (ctx.save.isArea6()) {
+    ctx.battle.spawnScarab(x);
+    if (!ctx.state.scarabSeen) {
+      ctx.state.scarabSeen = true;
+      ctx.battle.showGimmickSign("呪いのスカラベ玉！手前に落とせばボーナス！", "sand", 4200);
+    } else {
+      ctx.battle.showGimmickSign(e.name + "がスカラベ玉を投げた！", "sand", 2600);
+    }
+  } else if (ctx.save.isArea8()) {
+    ctx.battle.spawnDarkOrb(x);
+    if (!ctx.state.orbSeen) {
+      ctx.state.orbSeen = true;
+      ctx.battle.showGimmickSign("暗黒オーブ！手前に落とせば浄化大ダメージ！", "orb", 4200);
+    } else {
+      ctx.battle.showGimmickSign(e.name + "が暗黒オーブを投げた！", "orb", 2600);
+    }
+  } else if (ctx.ptm.gimmickMagmaActive()) { // ヘルベロス／ヴォルガドラ（PTM B6系含む）がマグマ玉を投下
     ctx.battle.spawnMagma(x);
     if (!ctx.state.magmaSeen) {
       ctx.state.magmaSeen = true;
@@ -1538,8 +2265,13 @@ ctx.battle.triggerEnrage = function triggerEnrage(idx) {
     return;
   }
   var overheat = !!e.overheatCapable; // 上級ヴォルガドラの灼熱覚醒
-  e.atk = overheat ? Math.round(e.atk * 1.3 / 10) * 10 // 1008→1310（係数適用後）
-                   : Math.round(e.atk * 1.3); // レヴィアード怒り
+  var overgrowth = !!e.overgrowthCapable; // エリア5上級 OVERGROWTH!!
+  var sandstorm = !!e.sandstormCapable;   // エリア6上級 SANDSTORM!!
+  var overdrive = !!e.overdriveCapable;   // エリア7上級 OVERDRIVE!!
+  var eclipse = !!e.eclipseCapable;       // エリア8ラスボス ECLIPSE!!
+  e.atk = (overheat || overgrowth || sandstorm || overdrive || eclipse)
+    ? Math.round(e.atk * 1.3 / 10) * 10
+    : Math.round(e.atk * 1.3); // レヴィアード怒り
   if (!e.isAttacking && e.turn > 14) e.turn = 14; // カウント18→14
   e.turnMax = Math.min(e.turnMax, 14);
   var el = document.getElementById("enemy" + idx);
@@ -1548,7 +2280,60 @@ ctx.battle.triggerEnrage = function triggerEnrage(idx) {
   ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, 0.08);
   ctx.phys.state.shakeUntil = performance.now() + 600;
   if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
-  if (overheat) {
+  if (overgrowth) {
+    if (!ctx.state.area56State) ctx.state.area56State = ctx.battle.freshArea56State();
+    ctx.state.area56State.overgrowth = true;
+    ctx.state.area56State.vineGap = 7; // ツタ周期短縮
+    if (ctx.state.area56State.vineRemain <= 0) {
+      ctx.state.area56State.vineNext =
+        Math.min(ctx.state.area56State.vineNext, 3.5);
+    }
+    e.bombLeft = (e.bombLeft || 0) + 2; // 胞子ポッド追加投下
+    ctx.battle.showBattleBanner("OVERGROWTH!!",
+      e.name + "が大繁茂！攻撃力アップ＆ツタ加速＆胞子ポッド追加！",
+      false, "bb-final");
+    var room5 = ctx.battle.sporeParams().max - ctx.battle.activeBombs().length;
+    for (var pi = 0; pi < Math.min(2, room5); pi++) {
+      ctx.battle.spawnSporePod(pi === 0 ? -1.35 : 1.35);
+    }
+  } else if (overdrive) {
+    if (!ctx.state.area78State) ctx.state.area78State = ctx.battle.freshArea78State();
+    ctx.state.area78State.overdrive = true; // 2箇所同時落雷
+    if (ctx.state.area78State.boltWarn <= 0) {
+      ctx.state.area78State.boltNext =
+        Math.min(ctx.state.area78State.boltNext, 3.5);
+    }
+    ctx.battle.showBattleBanner("OVERDRIVE!!",
+      e.name + "が雷を纏った！攻撃力アップ＆2箇所同時落雷！",
+      false, "bb-final");
+  } else if (eclipse) {
+    if (!ctx.state.area78State) ctx.state.area78State = ctx.battle.freshArea78State();
+    ctx.state.area78State.eclipse = true;
+    ctx.state.area78State.gravGap = 10.5;
+    if (ctx.state.area78State.gravRemain <= 0) {
+      ctx.state.area78State.gravNext =
+        Math.min(ctx.state.area78State.gravNext, 4);
+    }
+    e.bombLeft = (e.bombLeft || 0) + 2; // 暗黒オーブ追加投下
+    ctx.battle.showBattleBanner("ECLIPSE!!",
+      e.name + "が蝕を纏った！攻撃力アップ＆暗黒オーブ2個同時！",
+      false, "bb-final");
+    var room8 = ctx.battle.orbParams().max - ctx.battle.activeBombs().length;
+    for (var oi = 0; oi < Math.min(2, room8); oi++) {
+      ctx.battle.spawnDarkOrb(oi === 0 ? -1.35 : 1.35);
+    }
+  } else if (sandstorm) {
+    if (!ctx.state.area56State) ctx.state.area56State = ctx.battle.freshArea56State();
+    ctx.state.area56State.sandstorm = true;
+    ctx.state.area56State.sandGap = 4.5; // 砂嵐頻度UP
+    if (ctx.state.area56State.sandRemain <= 0) {
+      ctx.state.area56State.sandNext =
+        Math.min(ctx.state.area56State.sandNext, 2.5);
+    }
+    ctx.battle.showBattleBanner("SANDSTORM!!",
+      e.name + "が砂嵐を呼んだ！攻撃力アップ＆カウント上限14！",
+      false, "bb-final");
+  } else if (overheat) {
     var bFlash = document.getElementById("bombFlash");
     if (bFlash && bFlash.animate && !ctx.state.prefersReduced) {
       bFlash.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 0 }],
@@ -1570,7 +2355,7 @@ ctx.battle.triggerEnrage = function triggerEnrage(idx) {
     if (token === ctx.state.enrageBannerToken && !ctx.state.battleOver && ctx.state.finishPhase === 0) {
       ctx.battle.hideBattleBanner();
     }
-  }, overheat ? 1200 : 1500);
+  }, (overheat || overgrowth || sandstorm || overdrive || eclipse) ? 1200 : 1500);
 };
 
 /* 噴火の吹っ飛び1回分。scale=1が本震、余震は0.5。
@@ -1668,12 +2453,31 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
   var bombs = ctx.battle.activeBombs(); // 上級は同時2個まで
   var inBattle = ctx.state.screen === "battle" && !ctx.state.battleOver && ctx.state.finishPhase === 0 &&
     !ctx.state.waveTransition && !ctx.state.warnSeqActive && !ctx.state.openingActive;
+  /* クモッピ「追い風」：期限内は盤面コインの手前速度を穏やかに
+     補助する（敵攻撃ロック中・バトル外は停止。期限はsimTime基準で
+     メニュー・カットイン・スリープ中も止まる） */
+  if (inBattle && !attackLocked &&
+      ctx.phys.state.simTime < ctx.phys.state.tailwindUntil) {
+    var twTarget = ctx.state.tailwindPower || 0.55;
+    ctx.phys.bodies.forEach(function (b) {
+      if (b.kind !== "coin" || b.counted || b.sideFallen ||
+          b.dropping || b.shelfDrop) return;
+      if (b.p[1] < -0.1 || b.p[2] > 1.05) return;
+      if (b.asleep && b.p[1] < 0.20) return; // 最下層は土台として残す
+      if (b.asleep) { b.asleep = false; b.sleepT = 0; }
+      if (b.v[2] < twTarget) b.v[2] = twTarget;
+    });
+  }
   /* 時限ボムの導火線（WAVE移行・クリア中は止まる。移行時は除去済み）。
      表示は一番残り時間が短いボムに合わせる */
   if (bombs.length && inBattle) {
-    var shortest = Infinity, exploded = [], anyMagma = false;
+    var shortest = Infinity, exploded = [], anyMagma = false,
+        anySpore = false, anyScarab = false, anyOrb = false;
     bombs.forEach(function (bomb) {
       if (bomb.isMagma) anyMagma = true;
+      if (bomb.isSporePod) anySpore = true;
+      if (bomb.isScarab) anyScarab = true;
+      if (bomb.isDarkOrb) anyOrb = true;
       bomb.bombRemain -= gdt; // ボム・マグマ玉とも攻撃ロック中は停止（gdt=0）
       shortest = Math.min(shortest, bomb.bombRemain);
       var urgent = bomb.bombRemain <= 3;
@@ -1692,7 +2496,19 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
       }
       if (bomb.bombRemain <= 0) exploded.push(bomb);
     });
-    if (anyMagma) {
+    if (anyOrb) {
+      ctx.battle.showGimmickSign("暗黒オーブ あと" + Math.max(0, Math.ceil(shortest)) +
+        "秒！手前に落として浄化！",
+        "orb" + (shortest <= 3 ? " urgent" : ""), 400);
+    } else if (anySpore) {
+      ctx.battle.showGimmickSign("胞子ポッド あと" + Math.max(0, Math.ceil(shortest)) +
+        "秒！手前に落として弾けさせろ！",
+        "vine" + (shortest <= 3 ? " urgent" : ""), 400);
+    } else if (anyScarab) {
+      ctx.battle.showGimmickSign("スカラベ玉 あと" + Math.max(0, Math.ceil(shortest)) +
+        "秒！手前に落として解除！",
+        "sand" + (shortest <= 3 ? " urgent" : ""), 400);
+    } else if (anyMagma) {
       ctx.battle.showGimmickSign("マグマ玉 あと" + Math.max(0, Math.ceil(shortest)) +
         "秒！熱いうちに手前へ落とせ！",
         "magma" + (shortest <= 3 ? " urgent" : ""), 400);
@@ -1702,16 +2518,27 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
         "bomb" + (shortest <= 3 ? " urgent" : ""), 400);
     }
     exploded.forEach(function (bomb) {
-      if (bomb.isMagma) ctx.battle.petrifyMagma(bomb); // 時間切れは黒曜石化（HPダメージなし）
+      if (bomb.isDarkOrb) ctx.battle.orbExplode(bomb); // 爆発で周囲吹き飛ばし
+      else if (bomb.isSporePod) ctx.battle.sporeExplode(bomb); // 破裂で敵カウント-2
+      else if (bomb.isScarab) ctx.battle.scarabVortex(bomb); // 砂の渦
+      else if (bomb.isMagma) ctx.battle.petrifyMagma(bomb); // 時間切れは黒曜石化（HPダメージなし）
       else ctx.battle.explodeBomb(bomb);
     });
   } else if (!bombs.length && ctx.state.gimmickSignUntil && now > ctx.state.gimmickSignUntil) {
     ctx.battle.hideGimmickSign();
   }
-  if (!inBattle || !(ctx.save.isArea2() || ctx.save.isArea3() || ctx.ptm.ptmGimmickKind() ||
+  if (!inBattle || !(ctx.save.isArea2() || ctx.save.isArea3() ||
+        ctx.save.isArea5() || ctx.save.isArea6() ||
+        ctx.save.isArea7() || ctx.save.isArea8() ||
+        ctx.ptm.ptmGimmickKind() ||
         ctx.battle.snowGimmickActive())) {
     document.body.classList.remove("swell-active", "tremor-warn",
-      "avalanche-warn");
+      "avalanche-warn", "vine-active", "vine-relief", "sand-active",
+      "lightning-warn", "charge-active", "gravity-active");
+    if (!inBattle) {
+      ctx.phys.state.vineMuScale = 1;
+      ctx.phys.state.gravityScale = 1;
+    }
     ctx.state.swellCamX *= 0.9;
     ctx.battle.setSwellRot(0); // 背景の傾きを水平へ戻す
     return;
@@ -1720,6 +2547,7 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
      止める。上級は1個目が残っている間に2個目を投げられる。
      エリア4／PTM雪ギミックではボム・マグマ玉を投げない） */
   if ((ctx.save.isArea2() || ctx.save.isArea3() ||
+        ctx.save.isArea5() || ctx.save.isArea6() || ctx.save.isArea8() ||
         ["bomb", "magma", "wave"].indexOf(ctx.ptm.ptmGimmickKind()) >= 0) &&
       ctx.battle.activeBombs().length < ctx.battle.throwParams().max) {
     for (var i = 0; i < 3; i++) {
@@ -1820,6 +2648,29 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
     ctx.battle.updateSnowGimmicks();
     return;
   }
+  if (ctx.save.isArea5()) { // ツタの絡みつき（胞子ポッドは上の共通処理）
+    ctx.state.swellCamX *= 0.9;
+    ctx.battle.setSwellRot(0);
+    ctx.battle.updateVineGimmick(gdt);
+    return;
+  }
+  if (ctx.save.isArea6()) { // 砂嵐（スカラベ玉は上の共通処理）
+    ctx.battle.setSwellRot(0);
+    ctx.battle.updateSandGimmick(gdt, attackLocked);
+    return;
+  }
+  if (ctx.save.isArea7()) { // 落雷・帯電タイム
+    ctx.state.swellCamX *= 0.9;
+    ctx.battle.setSwellRot(0);
+    ctx.battle.updateLightningGimmick(gdt);
+    return;
+  }
+  if (ctx.save.isArea8()) { // 重力異変（暗黒オーブは上の共通処理）
+    ctx.state.swellCamX *= 0.9;
+    ctx.battle.setSwellRot(0);
+    ctx.battle.updateGravityGimmick(gdt, attackLocked);
+    return;
+  }
   if (!ctx.ptm.gimmickSwellActive()) { // PTM時限ボムのみのフロアではうねりなし
     ctx.state.swellCamX *= 0.9;
     ctx.battle.setSwellRot(0);
@@ -1886,7 +2737,10 @@ ctx.battle.battleBgmId = function battleBgmId() {
   // PTM通常部屋は専用曲 Gilded Vault Standoff（bgm_11・64kbps AAC）。
   // 門番部屋は initWave の bossEntry 判定でボス曲 final になる
   if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) return "ptm";
-  return ctx.save.isArea4() ? "battle4" : ctx.save.isArea3() ? "battle3"
+  // エリア5＝エリア1曲／6＝エリア2曲／7＝エリア3曲／8＝エリア4曲流用
+  return ctx.save.isArea8() ? "battle4" : ctx.save.isArea7() ? "battle3"
+    : ctx.save.isArea6() ? "battle2" : ctx.save.isArea5() ? "battle"
+    : ctx.save.isArea4() ? "battle4" : ctx.save.isArea3() ? "battle3"
     : ctx.save.isArea2() ? "battle2" : "battle";
 };
 
@@ -1897,7 +2751,22 @@ ctx.battle.currentBattleBgmId = function currentBattleBgmId() {
     var cell = ctx.state.ptmRun.cells[ctx.state.ptmRun.currentRoom];
     return cell && cell.type === "boss" ? "final" : "ptm";
   }
-  return ctx.save.isFinalWave() ? "final" : ctx.battle.battleBgmId();
+  return ctx.save.isFinalWave() ? ctx.battle.finalWaveBgmId()
+    : ctx.battle.battleBgmId();
+};
+/* 最終WAVE曲：エリア8中級・上級のエクリプスドラグ戦のみ
+   ラスボス専用曲 eclipseBoss（bgm_13）。他は共通 final */
+ctx.battle.finalWaveBgmId = function finalWaveBgmId() {
+  var m = ctx.save.MISSIONS[ctx.state.currentMissionIndex];
+  if (m && (m.difficulty === "castle_middle" ||
+            m.difficulty === "castle_upper")) {
+    var boss = null;
+    (ctx.state.enemies || []).forEach(function (e) {
+      if (e && e.boss) boss = e;
+    });
+    if (!boss || boss.id === "eclipsedrag") return "eclipseBoss";
+  }
+  return "final";
 };
 
 ctx.battle.chargeNeedForLane = function chargeNeedForLane(lane) {
@@ -2008,6 +2877,7 @@ ctx.battle.resetBattleSystems = function resetBattleSystems() {
   ctx.phys.state.comboBoostUntil = 0; ctx.phys.state.doubleCountUntil = 0;
   ctx.phys.state.allLaneUntil = 0;
   ctx.state.atkBuffRemain = 0; ctx.state.takenDebuffRemain = 0; ctx.state.barrierActive = false; ctx.state.guardRemain = 0;
+  ctx.state.atkBuffMult = 1.3; ctx.state.takenDebuffMult = 1.5; ctx.state.guardRate = 0.65;
   ctx.state.moonVeilRemain = 0;
   ctx.state.laneAtkCount = [0,0,0,0,0];
   ctx.battle.hideHitCombo();
@@ -2150,7 +3020,8 @@ ctx.battle.chargeLane = function chargeLane(lane) {
   if (mon && mon.noSkill) return; // スキルなしはチャージしない
   if (!ctx.battle.roundCountingActive()) return; // 移行・DANGER・開幕・クリア中は加算しない
   if (ctx.state.laneStock[lane] >= ctx.battle.STOCK_MAX) return;
-  ctx.state.laneCharge[lane]++;
+  /* 帯電タイム（エリア7落雷直後約5秒）はゲージ蓄積2倍 */
+  ctx.state.laneCharge[lane] += ctx.battle.chargeTimeActive() ? 2 : 1;
   if (ctx.state.laneCharge[lane] < ctx.battle.chargeNeedForLane(lane)) return;
   ctx.state.laneCharge[lane] = 0;
   if (!ctx.battle.addStock(lane)) return;
@@ -2476,8 +3347,13 @@ ctx.battle.initWave = function initWave(w, spawnAnim, keepBgm, holdTransition) {
                ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty ===
                  "volcano_beginner") ? 3.5 : 7),
              enrageCapable: !!(entry.enrage || entry.overheat ||
-               entry.moonrage),
+               entry.moonrage || entry.overgrowth || entry.sandstorm ||
+               entry.overdrive || entry.eclipse),
              overheatCapable: !!entry.overheat,
+             overgrowthCapable: !!entry.overgrowth,
+             sandstormCapable: !!entry.sandstorm,
+             overdriveCapable: !!entry.overdrive,
+             eclipseCapable: !!entry.eclipse,
              moonrageCapable: !!entry.moonrage, enraged: false };
   });
   ctx.state.waveTransition = !!holdTransition;
@@ -2561,8 +3437,10 @@ ctx.battle.initWave = function initWave(w, spawnAnim, keepBgm, holdTransition) {
   ctx.battle.updateTargetMarker(-1);
   // ROUND 1〜2は通常バトル曲、3/3突入で最終ラウンド曲へ切り替え。
   // ROUND 1→2は同じ曲なのでマネージャーがスキップして鳴らし続ける
-  if (!keepBgm) ctx.audio.setBgm(bossEntry ? "final" : ctx.battle.battleBgmId());
+  if (!keepBgm) ctx.audio.setBgm(bossEntry ? ctx.battle.finalWaveBgmId() : ctx.battle.battleBgmId());
   ctx.battle.resetSnowForWave(); // エリア4ギミック周期はWAVEごとに最初から
+  ctx.battle.resetArea56ForWave(); // エリア5・6ギミック周期もWAVEごとに最初から
+  ctx.battle.resetArea78ForWave(); // エリア7・8ギミック周期もWAVEごとに最初から
   /* チュートリアル（Ver.-48／HPはVer.-51でSR5体火力向けに引上げ）：
      敵構成は通常初級のまま、HP・攻撃カウントだけ教材用に上書きする。
      WAVE1は現行550/700の約2.27/2.29倍＝1250/1600（コイン十数枚の
@@ -2629,9 +3507,17 @@ ctx.battle.resetBattle = function resetBattle(keepBgm) {
   document.body.classList.toggle("area2", ctx.save.isArea2()); // 海賊船の背景・配色
   document.body.classList.toggle("area3", ctx.save.isArea3()); // 溶岩神殿の背景・配色
   document.body.classList.toggle("area4", ctx.save.isArea4()); // 月夜の雪原の背景・配色
+  document.body.classList.toggle("area5", ctx.save.isArea5()); // 翠緑の古代樹海の背景・配色
+  document.body.classList.toggle("area6", ctx.save.isArea6());
+  document.body.classList.toggle("area7", ctx.save.isArea7());
+  document.body.classList.toggle("area8", ctx.save.isArea8()); // 黄金の砂漠神殿の背景・配色
   if (ctx.save.isArea2()) ctx.battle.preloadPirateBg(); // エリア2開始時に専用背景を読み込む
   if (ctx.save.isArea3()) ctx.battle.preloadVolcanoBg(); // エリア3開始時に専用背景を読み込む
   if (ctx.save.isArea4()) ctx.battle.preloadSnowBg(); // エリア4開始時に専用背景を読み込む
+  if (ctx.save.isArea5()) ctx.battle.preloadForestBg();
+  if (ctx.save.isArea6()) ctx.battle.preloadDesertBg();
+  if (ctx.save.isArea7()) ctx.battle.preloadSkyBg();
+  if (ctx.save.isArea8()) ctx.battle.preloadCastleBg();
   ctx.phys.applyAreaBoardTheme(ctx.save.currentMission().area); // 盤面をエリア別配色へ切替
   if (typeof ctx.battle.resetGimmicks === "function") ctx.battle.resetGimmicks();
   ctx.battle.initWave(1, false, keepBgm);
@@ -2723,6 +3609,42 @@ ctx.battle.preloadSnowBg = function preloadSnowBg() {
   var img = document.getElementById("battleBgSnowfieldImg");
   if (img && !img.getAttribute("src")) {
     img.src = "assets/bg/bg_area4_snowfield.webp";
+  }
+};
+
+ctx.battle.preloadForestBg = function preloadForestBg() {
+  if (ctx.state.forestBgLoaded) return;
+  ctx.state.forestBgLoaded = true;
+  var img = document.getElementById("battleBgForestImg");
+  if (img && !img.getAttribute("src")) {
+    img.src = "assets/bg/bg_area5_forest.webp";
+  }
+};
+
+ctx.battle.preloadDesertBg = function preloadDesertBg() {
+  if (ctx.state.desertBgLoaded) return;
+  ctx.state.desertBgLoaded = true;
+  var img = document.getElementById("battleBgDesertImg");
+  if (img && !img.getAttribute("src")) {
+    img.src = "assets/bg/bg_area6_desert.webp";
+  }
+};
+
+ctx.battle.preloadSkyBg = function preloadSkyBg() {
+  if (ctx.state.skyBgLoaded) return;
+  ctx.state.skyBgLoaded = true;
+  var img = document.getElementById("battleBgSkyImg");
+  if (img && !img.getAttribute("src")) {
+    img.src = "assets/bg/bg_area7_sky.webp";
+  }
+};
+
+ctx.battle.preloadCastleBg = function preloadCastleBg() {
+  if (ctx.state.castleBgLoaded) return;
+  ctx.state.castleBgLoaded = true;
+  var img = document.getElementById("battleBgCastleImg");
+  if (img && !img.getAttribute("src")) {
+    img.src = "assets/bg/bg_area8_castle.webp";
   }
 };
 
@@ -3065,8 +3987,8 @@ ctx.battle.dealDamage = function dealDamage(idx, lane, skillMult, roundSeq) {
     elemMult *
     ctx.battle.comboMultiplier() *
     (isCrit ? 1.8 : 1.0) *
-    (ctx.state.atkBuffRemain > 0 ? 1.3 : 1.0) *
-    (ctx.state.takenDebuffRemain > 0 ? 1.5 : 1.0) *
+    (ctx.state.atkBuffRemain > 0 ? (ctx.state.atkBuffMult || 1.3) : 1.0) *
+    (ctx.state.takenDebuffRemain > 0 ? (ctx.state.takenDebuffMult || 1.5) : 1.0) *
     (0.95 + Math.random() * 0.10);
   var finalDamage = Math.max(1, Math.floor(rawDamage));
   ctx.battle.hitEnemy(idx, lane, finalDamage,
@@ -3087,6 +4009,7 @@ ctx.battle.stopAllSkills = function stopAllSkills() {
   ctx.phys.state.sweepState = null; // 盤面一掃制御も止める（クリア確定時は開始前）
   ctx.phys.state.pusherGlowUntil = 0; ctx.phys.state.shakeUntil = 0;
   ctx.state.atkBuffRemain = 0; ctx.state.takenDebuffRemain = 0; ctx.state.barrierActive = false; ctx.state.guardRemain = 0;
+  ctx.state.atkBuffMult = 1.3; ctx.state.takenDebuffMult = 1.5; ctx.state.guardRate = 0.65;
   ctx.state.moonVeilRemain = 0;
   if (typeof ctx.state.pendingSkillTimers !== "undefined") {
     ctx.state.pendingSkillTimers.forEach(function (t) { clearTimeout(t); });
@@ -3271,7 +4194,7 @@ ctx.battle.startWaveTransition = function startWaveTransition(next) {
       ctx.state.enemies.forEach(function (e) { if (e.boss) boss = e; });
       ctx.battle.showBattleBanner("FINAL ROUND",
         boss ? boss.name + "が立ちはだかる！" : "", false, "bb-final");
-      ctx.audio.setBgm("final"); // Steel Against The Throne（無音から頭出し）
+      ctx.audio.setBgm(ctx.battle.finalWaveBgmId()); // ボス曲（無音から頭出し。エリア8中・上級はラスボス専用曲）
     }, 4300, true);
     ctx.battle.battleLater(function () { // ロゴが消えると同時にバトル再開
       if (!alive()) return;
@@ -4082,9 +5005,9 @@ ctx.battle.enemyAttackImpact = function enemyAttackImpact(idx) {
     blocked = true; // ムーンベール：被ダメージ40%軽減（消費しない）
     dmgTaken = Math.floor(dmgTaken * 0.6);
   }
-  if (ctx.state.guardRemain > 0) { // トレジャーガード：8秒間35%軽減（消費しない）
+  if (ctx.state.guardRemain > 0) { // ガード系：残り秒間軽減（消費しない）
     blocked = true;
-    dmgTaken = Math.floor(dmgTaken * 0.65);
+    dmgTaken = Math.floor(dmgTaken * (ctx.state.guardRate || 0.65));
   }
   if (ctx.state.barrierActive) { // リーフバリア：次の一撃を軽減して消費
     ctx.state.barrierActive = false;
@@ -4447,6 +5370,7 @@ ctx.battle.clearBoardSkillTimers = function clearBoardSkillTimers() {
   ctx.phys.state.critBuffUntil = 0; ctx.phys.state.critBuffBonus = 0;
   ctx.phys.state.comboBoostUntil = 0; ctx.phys.state.doubleCountUntil = 0;
   ctx.phys.state.allLaneUntil = 0;
+  ctx.phys.state.vineReliefUntil = 0; ctx.phys.state.tailwindUntil = 0;
   ctx.phys.state.leftWallAnim = 0; ctx.phys.state.rightWallAnim = 0;
   ctx.phys.state.phantomAnim = 0;
   ctx.phys.state.leftWallOffCur = ctx.phys.WALL_DOWN_OFF;
@@ -4539,7 +5463,7 @@ ctx.battle.shiftSkillDeadlines = function shiftSkillDeadlines(d) {
   // 残り時間を凍結する
   ["leftWallUntil", "rightWallUntil", "phantomWallUntil", "slipUntil",
    "critBuffUntil", "comboBoostUntil", "doubleCountUntil",
-   "allLaneUntil"].forEach(function (k) {
+   "allLaneUntil", "vineReliefUntil", "tailwindUntil"].forEach(function (k) {
     if (ctx.phys.state[k] > ctx.phys.state.simTime) ctx.phys.state[k] += d;
   });
   ctx.phys.shiftMagnetDeadlines(d); // 磁力塊の吸着・持続も凍結する
@@ -4579,6 +5503,21 @@ ctx.battle.skillRemain = function skillRemain(lane) {
   if (fx === "stop") return ctx.phys.state.simTime < ctx.phys.state.stopUntil ? ctx.phys.state.stopUntil - ctx.phys.state.simTime : -1;
   if (fx === "moonVeil") return ctx.state.moonVeilRemain > 0 ? ctx.state.moonVeilRemain : -1;
   if (fx === "magnet") return ctx.phys.magnetRemain();
+  if (fx === "leafHeal") return ctx.phys.state.simTime < ctx.phys.state.vineReliefUntil ? ctx.phys.state.vineReliefUntil - ctx.phys.state.simTime : -1;
+  if (fx === "tailwind") return ctx.phys.state.simTime < ctx.phys.state.tailwindUntil ? ctx.phys.state.tailwindUntil - ctx.phys.state.simTime : -1;
+  if (fx === "rootWall") {
+    var rl = ctx.phys.state.leftWallUntil - ctx.phys.state.simTime;
+    var rr = ctx.phys.state.rightWallUntil - ctx.phys.state.simTime;
+    return (rl > 0 && rr > 0) ? Math.min(rl, rr) : -1;
+  }
+  if (fx === "worldTree") return ctx.phys.state.simTime < ctx.phys.state.allLaneUntil ? ctx.phys.state.allLaneUntil - ctx.phys.state.simTime : -1;
+  if (fx === "sunRegalia" || fx === "eclipseEnd") return ctx.phys.state.simTime < ctx.phys.state.doubleCountUntil ? ctx.phys.state.doubleCountUntil - ctx.phys.state.simTime : -1;
+  if (fx === "spark") return ctx.phys.state.simTime < ctx.phys.state.critBuffUntil ? ctx.phys.state.critBuffUntil - ctx.phys.state.simTime : -1;
+  if (fx === "thunderHeart") return ctx.phys.state.simTime < ctx.phys.state.comboBoostUntil ? ctx.phys.state.comboBoostUntil - ctx.phys.state.simTime : -1;
+  if (fx === "heavenThunder") return ctx.phys.state.simTime < ctx.phys.state.godUntil ? ctx.phys.state.godUntil - ctx.phys.state.simTime : -1;
+  if (fx === "forestBreath" || fx === "lightningCheer") return ctx.state.atkBuffRemain > 0 ? ctx.state.atkBuffRemain : -1;
+  if (fx === "hourglassCurse" || fx === "darkOrder") return ctx.state.takenDebuffRemain > 0 ? ctx.state.takenDebuffRemain : -1;
+  if (fx === "sporeGuard" || fx === "stoneGuard") return ctx.state.guardRemain > 0 ? ctx.state.guardRemain : -1;
   if (fx === "seaQuake") return -1; // 単発扱い：ピル・カード「発動中！」なし
   return -1; // 即時効果・バフ系はステータスピル側で表示する
 };
@@ -4594,7 +5533,10 @@ ctx.battle.refreshSkillDisplay = function refreshSkillDisplay() {
   var boardPillEffects = { wall: 1, leftWall: 1, rightWall: 1,
     phantomWall: 1, slip: 1, frostBreak: 1, moonlightHowl: 1,
     critBuff: 1, comboBoost: 1, abyssDouble: 1, infernoAll: 1,
-    moonVeil: 1, magnet: 1 };
+    moonVeil: 1, magnet: 1, rootWall: 1, worldTree: 1,
+    sunRegalia: 1, eclipseEnd: 1, spark: 1, thunderHeart: 1,
+    forestBreath: 1, lightningCheer: 1, hourglassCurse: 1,
+    darkOrder: 1, sporeGuard: 1, stoneGuard: 1 };
   var lanePillSeen = {};
   for (var i = 0; i < ctx.phys.LANE_COUNT; i++) {
     /* 残り秒数は1回だけ計算し、カード表示と左上バッジで
@@ -4622,6 +5564,13 @@ ctx.battle.refreshSkillDisplay = function refreshSkillDisplay() {
       !lanePillSeen[laneFx];
     if (showLanePill) lanePillSeen[laneFx] = 1;
     ctx.state.skillPillEls[i].classList.toggle("show", showLanePill);
+    if (showLanePill) { // 編成変更後もピルのスキル名を現行パーティへ同期
+      var pillLabel = ctx.state.skillPillEls[i].querySelector("span:nth-child(2)");
+      var pillShort = ctx.save.partyMonster(i).short;
+      if (pillLabel && pillLabel.textContent !== pillShort) {
+        pillLabel.textContent = pillShort;
+      }
+    }
     if (showLanePill && ctx.state.skillPillSecEls[i].textContent !== secText) {
       ctx.state.skillPillSecEls[i].textContent = secText;
     }
@@ -4629,6 +5578,12 @@ ctx.battle.refreshSkillDisplay = function refreshSkillDisplay() {
   if (ctx.state.atkBuffPillEl) {
     ctx.state.atkBuffPillEl.classList.toggle("show", ctx.state.atkBuffRemain > 0);
     if (ctx.state.atkBuffRemain > 0) {
+      if (ctx.state.atkBuffPillLabelEl) {
+        var bLabel = "攻撃UP×" + (ctx.state.atkBuffMult || 1.3);
+        if (ctx.state.atkBuffPillLabelEl.textContent !== bLabel) {
+          ctx.state.atkBuffPillLabelEl.textContent = bLabel;
+        }
+      }
       var bsec = ctx.state.atkBuffRemain.toFixed(1) + "秒";
       if (ctx.state.atkBuffPillSecEl.textContent !== bsec) ctx.state.atkBuffPillSecEl.textContent = bsec;
     }
@@ -4636,6 +5591,12 @@ ctx.battle.refreshSkillDisplay = function refreshSkillDisplay() {
   if (ctx.state.takenPillEl) {
     ctx.state.takenPillEl.classList.toggle("show", ctx.state.takenDebuffRemain > 0);
     if (ctx.state.takenDebuffRemain > 0) {
+      if (ctx.state.takenPillLabelEl) {
+        var tLabel = "被ダメUP×" + (ctx.state.takenDebuffMult || 1.5);
+        if (ctx.state.takenPillLabelEl.textContent !== tLabel) {
+          ctx.state.takenPillLabelEl.textContent = tLabel;
+        }
+      }
       var tsec = ctx.state.takenDebuffRemain.toFixed(1) + "秒";
       if (ctx.state.takenPillSecEl.textContent !== tsec) ctx.state.takenPillSecEl.textContent = tsec;
     }
@@ -4653,6 +5614,13 @@ ctx.battle.refreshSkillDisplay = function refreshSkillDisplay() {
   if (ctx.state.guardPillEl) {
     ctx.state.guardPillEl.classList.toggle("show", ctx.state.guardRemain > 0);
     if (ctx.state.guardRemain > 0) {
+      if (ctx.state.guardPillLabelEl) {
+        var gLabel = "ガード" +
+          Math.round((1 - (ctx.state.guardRate || 0.65)) * 100) + "%軽減";
+        if (ctx.state.guardPillLabelEl.textContent !== gLabel) {
+          ctx.state.guardPillLabelEl.textContent = gLabel;
+        }
+      }
       var gsec = ctx.state.guardRemain.toFixed(1) + "秒";
       if (ctx.state.guardPillSecEl.textContent !== gsec) ctx.state.guardPillSecEl.textContent = gsec;
     }
@@ -5096,7 +6064,8 @@ ctx.battle.treasurePon = function treasurePon(awk) {
    上限を守る */
 ctx.battle.convertGimmickInPlace = function convertGimmickInPlace(lane, magma, per) {
   var targets = ctx.battle.activeBombs().filter(function (x) {
-    return (magma ? !!x.isMagma : !x.isMagma) && !x.magnetMember;
+    return (magma ? !!x.isMagma
+      : (!x.isMagma && !x.isSporePod && !x.isScarab && !x.isDarkOrb)) && !x.magnetMember;
   });
   var born = [];
   var coinCount = ctx.phys.bodies.filter(function (x) {
@@ -5139,7 +6108,8 @@ ctx.battle.magnetPull = function magnetPull(awk, lane) {
    ステージでもエラーにせず0を返し、通常効果だけが発動する */
 ctx.battle.convertGimmickToCoins = function convertGimmickToCoins(lane, magma, per) {
   var targets = ctx.battle.activeBombs().filter(function (b) {
-    return magma ? !!b.isMagma : !b.isMagma;
+    return magma ? !!b.isMagma
+      : (!b.isMagma && !b.isSporePod && !b.isScarab && !b.isDarkOrb);
   });
   if (!targets.length) return 0;
   targets.forEach(function (b) {
@@ -5173,13 +6143,77 @@ ctx.battle.startCritBuff = function startCritBuff(dur, bonus) {
    導火線を指定秒数延ばす。ボムが無いステージでは0を返す */
 ctx.battle.extendBombFuses = function extendBombFuses(lane, sec) {
   var targets = ctx.battle.activeBombs().filter(function (b) {
-    return !b.isMagma;
+    return !b.isMagma && !b.isSporePod && !b.isScarab;
   });
   targets.forEach(function (b) { b.bombRemain += sec; });
   if (targets.length) {
     ctx.battle.floatOverCard(lane, "導火線+" + sec + "秒", "#7df9ff");
   }
   return targets.length;
+};
+/* 胞子ポッド破裂タイマー延長（ツタマル専用） */
+ctx.battle.extendPodFuses = function extendPodFuses(lane, sec) {
+  var targets = ctx.battle.activeBombs().filter(function (b) {
+    return !!b.isSporePod;
+  });
+  targets.forEach(function (b) { b.bombRemain += sec; });
+  if (targets.length) {
+    ctx.battle.floatOverCard(lane, "破裂+" + sec + "秒", "#a5d6a7");
+  }
+  return targets.length;
+};
+/* 種別指定のギミック解除コイン化（スカラベ玉／暗黒オーブ系）。
+   1個につき per 枚を盤面へ降らせる。対象なしでも0を返す */
+ctx.battle.convertGimmickKind = function convertGimmickKind(lane, kind, per) {
+  var targets = ctx.battle.activeBombs().filter(function (b) {
+    if (kind === "scarab") return !!b.isScarab;
+    if (kind === "orb") return !!b.isDarkOrb;
+    if (kind === "orbScarab") return !!b.isDarkOrb || !!b.isScarab;
+    return !!b.isSporePod;
+  });
+  if (!targets.length) return 0;
+  targets.forEach(function (b) {
+    var idx = ctx.phys.bodies.indexOf(b);
+    if (idx >= 0) ctx.phys.bodies.splice(idx, 1);
+    ctx.phys.scene.remove(b.mesh);
+  });
+  if (!ctx.battle.activeBombs().length) ctx.battle.hideGimmickSign();
+  ctx.battle.rainSkillCoins(lane, targets.length * per);
+  ctx.battle.floatOverCard(lane,
+    (kind === "scarab" ? "スカラベ解除×"
+      : kind === "orb" ? "オーブ解除×"
+      : kind === "orbScarab" ? "ギミック解除×" : "ポッド解除×") +
+      targets.length,
+    "#ffe95e");
+  return targets.length;
+};
+/* 穏やかな前方寄せ衝撃（スナッチ「砂かき」） */
+ctx.battle.gentleForwardPush = function gentleForwardPush(scale) {
+  ctx.battle.weakTableShake(0.8 * scale);
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.dropping || b.shelfDrop || b.counted || b.sideFallen) return;
+    if (b.p[1] < -0.15 || b.p[2] > 1.35) return;
+    b.asleep = false; b.sleepT = 0;
+    var targetVz = 0.85 * scale;
+    if (b.v[2] < targetVz) b.v[2] = targetVz;
+    b.v[0] += -b.p[0] * 0.10; // わずかな中央寄せ
+  });
+};
+/* 中央寄せ（スフィンクスァ「王の砂嵐」） */
+ctx.battle.centerPull = function centerPull(scale) {
+  ctx.battle.weakTableShake(0.7 * scale);
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.kind !== "coin" || b.dropping || b.shelfDrop ||
+        b.counted || b.sideFallen) return;
+    if (b.p[1] < -0.15 || b.p[2] > 1.35) return;
+    b.asleep = false; b.sleepT = 0;
+    var targetVx = -Math.sign(b.p[0]) * 0.70 * scale;
+    if (Math.abs(b.p[0]) > 0.25 &&
+        b.v[0] * Math.sign(targetVx) < Math.abs(targetVx)) {
+      b.v[0] = targetVx;
+    }
+    b.v[2] += 0.30 * scale;
+  });
 };
 /* 凍結クラッシュ進捗加算：凍結中のみ進捗を指定枚数加算し、必要
    枚数（6枚）に到達したら即座に氷結クラッシュを発動する */
@@ -5217,6 +6251,8 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
   var durB = ctx.save.awakenDurBonus(mon), delayB = ctx.save.awakenDelayBonus(mon);
   var sCoins = ctx.save.effSkillCoins(mon);
   var sHeal = ctx.save.effHealRate(mon);
+  var sDur = (awk && mon.awakenDuration) ? mon.awakenDuration
+    : (mon.duration || 0);
   if (fx === "wall") {            // 両壁：左右両方の期限を更新（10秒、覚醒11.5秒）
     ctx.battle.extendBoardTimer("leftWallUntil", 10 + durB);
     ctx.battle.extendBoardTimer("rightWallUntil", 10 + durB);
@@ -5275,9 +6311,11 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
     ctx.battle.floatOverCard(lane, "バリア！", "#69f0ae");
   } else if (fx === "atkBuff") {   // クラッシュエール（ココガニ）
     ctx.state.atkBuffRemain = 10 + durB;
+    ctx.state.atkBuffMult = 1.3;
     ctx.battle.floatOverCard(lane, "クラッシュエール！", "#a5d6a7");
   } else if (fx === "takenDebuff") { // シャドウカース
     ctx.state.takenDebuffRemain = 10 + durB;
+    ctx.state.takenDebuffMult = 1.5;
     ctx.battle.floatOverCard(lane, "被ダメージUP!", "#ce93d8");
   } else if (fx === "treasurePon") { // お宝ポン！：珠・BOX・結晶を跳ね上げ＋コイン3枚（覚醒は跳ね強化＋5枚）
     ctx.battle.treasurePon(awk);
@@ -5372,6 +6410,144 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
     if (typeof ctx.battle.iceCrash === "function") ctx.battle.iceCrash(lane); // 凍結中は即クラッシュ
     ctx.battle.startSlip(awk ? mon.awakenDuration : mon.duration);
     ctx.battle.floatOverCard(lane, "ムーンライト・ハウル！", "#ffe95e");
+  } else if (fx === "leafHeal") { // モスリン：回復＋ツタ摩擦軽減
+    ctx.battle.healParty(sHeal);
+    ctx.battle.extendBoardTimer("vineReliefUntil", sDur);
+    ctx.battle.syncVineFx();
+    ctx.battle.floatOverCard(lane, "リーフヒール！", "#a5d6a7");
+  } else if (fx === "podPeck") { // ツタマル：コイン＋胞子ポッド延長
+    ctx.battle.rainSkillCoins(lane, sCoins);
+    ctx.battle.extendPodFuses(lane, awk ? 6 : 4);
+  } else if (fx === "sandDig") { // スナッチ：前方寄せ＋コイン
+    ctx.battle.gentleForwardPush(awk ? 1.25 : 1);
+    ctx.battle.floatOverCard(lane, "砂かき！", "#ffe082");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "thornGuard") { // サボテンダ：次の攻撃45%軽減＋コイン
+    ctx.state.barrierActive = true;
+    ctx.state.barrierRate = awk ? 0.40 : 0.55;
+    ctx.battle.floatOverCard(lane, "とげガード！", "#69f0ae");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "sporeGuard") { // キノキング：35%軽減＋コイン
+    ctx.state.guardRemain = sDur;
+    ctx.state.guardRate = 0.65;
+    ctx.battle.floatOverCard(lane, "胞子ガード！", "#a5d6a7");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "forestBreath") { // ドリアード：回復＋攻撃1.2倍
+    ctx.battle.healParty(sHeal);
+    ctx.state.atkBuffRemain = sDur;
+    ctx.state.atkBuffMult = 1.2;
+    ctx.battle.floatOverCard(lane, "フォレストブレス！", "#a5d6a7");
+  } else if (fx === "rootWall") { // トレントロード：両壁＋コイン＋ツタ解除
+    ctx.battle.extendBoardTimer("leftWallUntil", sDur);
+    ctx.battle.extendBoardTimer("rightWallUntil", sDur);
+    ctx.battle.wakeEdgeBodies(0);
+    if (ctx.state.area56State && ctx.state.area56State.vineRemain > 0) {
+      ctx.state.area56State.vineRemain = 0;
+      ctx.state.area56State.vineNext = ctx.state.area56State.vineGap;
+      ctx.battle.syncVineFx();
+    }
+    ctx.battle.floatOverCard(lane, "大樹の根張り！", "#69f0ae");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "worldTree") { // ユグドラシルン：回復＋全レーン連動＋コイン
+    ctx.battle.healParty(sHeal);
+    ctx.battle.extendBoardTimer("allLaneUntil", sDur);
+    ctx.battle.floatOverCard(lane, "世界樹の恵み！", "#a5d6a7");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "goldenRoll") { // スカラベウス：スカラベ解除＋お宝寄せ
+    ctx.battle.convertGimmickKind(lane, "scarab",
+      awk ? mon.awakenConvertCoins : mon.convertCoins);
+    ctx.battle.treasurePon(awk);
+    ctx.battle.floatOverCard(lane, "黄金転がし！", "#ffe082");
+  } else if (fx === "hourglassCurse") { // アヌビオン：カウント+3＋被ダメ1.3倍
+    ctx.battle.delayAllEnemies(3 + delayB);
+    ctx.state.takenDebuffRemain = sDur;
+    ctx.state.takenDebuffMult = 1.3;
+    ctx.battle.floatOverCard(lane, "砂時計の呪い！", "#ce93d8");
+  } else if (fx === "kingSandstorm") { // スフィンクスァ：カウント+2＋中央寄せ＋コイン
+    ctx.battle.delayAllEnemies(2 + delayB);
+    ctx.battle.centerPull(awk ? 1.25 : 1);
+    ctx.battle.floatOverCard(lane, "王の砂嵐！", "#ffe082");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "sunRegalia") { // ファラオドラ：2倍カウント＋コイン
+    ctx.battle.extendBoardTimer("doubleCountUntil", sDur);
+    ctx.battle.floatOverCard(lane, "サン・レガリア！", "#ffe082");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "spark") { // ピカボット：コイン＋クリ率UP
+    ctx.battle.rainSkillCoins(lane, sCoins);
+    ctx.battle.startCritBuff(sDur, awk ? 0.25 : 0.20);
+    ctx.battle.floatOverCard(lane,
+      "クリ率UP+" + (awk ? 25 : 20) + "%", "#ff8a65");
+  } else if (fx === "tailwind") { // クモッピ：押し出し補助＋コイン
+    ctx.battle.extendBoardTimer("tailwindUntil", sDur);
+    ctx.state.tailwindPower = awk ? 0.70 : 0.55;
+    ctx.battle.floatOverCard(lane, "追い風！", "#bffcff");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "lightningCheer") { // ヴァルキリア：攻撃1.3倍＋クリ率UP
+    ctx.state.atkBuffRemain = sDur;
+    ctx.state.atkBuffMult = 1.3;
+    ctx.battle.startCritBuff(sDur, awk ? 0.25 : 0.20);
+    ctx.battle.floatOverCard(lane, "ライトニングエール！", "#ffe082");
+  } else if (fx === "thunderShock") { // サンダードレイク：中規模台パン＋コイン
+    ctx.battle.taipanShock(awk ? 1.19 : 0.95);
+    ctx.battle.floatOverCard(lane, "サンダーショック!!", "#ffe082");
+    if (typeof ctx.battle.iceCrash === "function") ctx.battle.iceCrash(lane);
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "thunderHeart") { // ライジンガー：弾き出し＋コンボ維持延長
+    ctx.battle.avalanchePush(awk ? 1.30 : 1.05, true);
+    ctx.battle.extendBoardTimer("comboBoostUntil", sDur);
+    ctx.battle.floatOverCard(lane, "雷神の鼓動！", "#ffe082");
+  } else if (fx === "heavenThunder") { // ゼウスドラグ：プッシャー加速＋カウント+2
+    ctx.phys.state.godUntil = ctx.phys.state.simTime + sDur;
+    ctx.phys.state.pusherGlowUntil = performance.now() + sDur * 1000;
+    ctx.battle.delayAllEnemies(2 + delayB);
+    ctx.battle.floatOverCard(lane, "天雷降臨！", "#ffe082");
+  } else if (fx === "shadowStitch") { // シャドビット：ターゲット+4＋コイン
+    var st2 = ctx.battle.currentTarget();
+    if (st2 >= 0) {
+      if (ctx.state.enemies[st2].isAttacking && ctx.state.enemies[st2].attack) {
+        ctx.state.enemies[st2].attack.extraTurn += 4 + delayB;
+      } else {
+        ctx.state.enemies[st2].turn += 4 + delayB;
+      }
+      ctx.battle.updateEnemyUi(st2);
+      ctx.battle.floatOverEnemy(st2, "カウント+" + (4 + delayB), "#ce93d8");
+    }
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "stoneGuard") { // ガーゴイム：30%軽減（覚醒40%）＋コイン
+    ctx.state.guardRemain = sDur;
+    ctx.state.guardRate = awk ? 0.60 : 0.70;
+    ctx.battle.floatOverCard(lane, "石の守り！", "#b0bec5");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "darkOrder") { // デスナイト：被ダメ1.5倍＋コイン
+    ctx.state.takenDebuffRemain = sDur;
+    ctx.state.takenDebuffMult = 1.5;
+    ctx.battle.floatOverCard(lane, "ダークオーダー！", "#ce93d8");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "chaosShower") { // カオスウィッチ：オーブ・スカラベ解除＋コイン
+    ctx.battle.convertGimmickKind(lane, "orbScarab",
+      awk ? mon.awakenConvertCoins : mon.convertCoins);
+    ctx.battle.floatOverCard(lane, "カオスシャワー！", "#ff8a80");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "miniEclipse") { // エクリプティ：オーブ解除＋浄化ダメージ＋大波動＋コイン
+    var orbN = ctx.battle.convertGimmickKind(lane, "orbScarab",
+      awk ? mon.awakenConvertCoins : mon.convertCoins);
+    if (orbN > 0) { // 解除した分だけ敵全体へ浄化ダメージ（固定値）
+      var purifyDmg = (awk ? 900 : 650) * orbN;
+      for (var pdi = 0; pdi < 3; pdi++) {
+        if (ctx.state.enemies[pdi] && ctx.state.enemies[pdi].alive) {
+          ctx.battle.hitEnemy(pdi, lane, purifyDmg, {});
+        }
+      }
+      ctx.battle.floatOverCard(lane, "浄化" + purifyDmg + "ダメージ", "#d8b4ff");
+    }
+    ctx.battle.anchorWave(awk ? 1.45 : 1.15);
+    ctx.battle.floatOverCard(lane, "ミニ・エクリプス！", "#b388ff");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "eclipseEnd") { // エクリプスドラグ：大押し出し＋カウント+3＋2倍
+    ctx.battle.avalanchePush(awk ? 1.60 : 1.35, true);
+    ctx.battle.delayAllEnemies(3 + delayB);
+    ctx.battle.extendBoardTimer("doubleCountUntil", sDur);
+    ctx.battle.floatOverCard(lane, "終焉の蝕！", "#b388ff");
   } else if (fx === "slowTurn") {  // ダークスロウ：ターゲットの攻撃ターン+5
     var t = ctx.battle.currentTarget();
     if (t >= 0) {
@@ -5583,6 +6759,9 @@ ctx.battle.collectFallen = function collectFallen() {
       b.removeAt = b.countedAt + 1280;
       var lane = ctx.phys.laneIndexAt(b.p[0]); // 落ちた横位置でレーンを判定
       if (b.isCrystal) ctx.battle.onCrystalFallen(lane); // 結晶を手前へ＝獲得+1（PTM専用）
+      else if (b.isSporePod) ctx.battle.sporeBurst(b, lane); // 胞子ポッド破裂（ストック+1）
+      else if (b.isDarkOrb) ctx.battle.orbBurst(b, lane); // 暗黒オーブ浄化（ストック+1）
+      else if (b.isScarab) ctx.battle.scarabBurst(b, lane); // スカラベ解除（ボーナスコイン）
       else if (b.isMagma) ctx.battle.magmaBurst(b, lane); // 熱いうちに手前へ＝MAGMA BURST!!
       else if (b.isBomb) ctx.battle.defuseBomb(b, lane); // 手前に落として解除（ストック+1）
       else if (b.isObsidian) ctx.battle.obsidianShatter(b); // 砕けて消滅（報酬なし）
@@ -5597,7 +6776,10 @@ ctx.battle.collectFallen = function collectFallen() {
         (Math.abs(b.p[0]) > 3.1 || b.p[1] < -0.6) && b.p[2] < ctx.phys.FLOOR_FRONT + 0.4) {
       b.sideFallen = true; // 横へ落としても無効化できる
       b.removeAt = performance.now() + 800;
-      if (b.isMagma) ctx.battle.showGimmickSign("マグマ玉が横へ落ちて不発…", "magma", 2200);
+      if (b.isSporePod) ctx.battle.showGimmickSign("胞子ポッドが横へ落ちて不発…", "vine", 2200);
+      else if (b.isDarkOrb) ctx.battle.showGimmickSign("暗黒オーブが横へ落ちて不発…", "orb", 2200);
+      else if (b.isScarab) ctx.battle.showGimmickSign("スカラベ玉が横へ落ちて不発…", "sand", 2200);
+      else if (b.isMagma) ctx.battle.showGimmickSign("マグマ玉が横へ落ちて不発…", "magma", 2200);
       else ctx.battle.showGimmickSign("ボムを横へ落として無効化！", "", 2200);
     }
     if (b.isObsidian && !b.counted && !b.sideFallen &&
@@ -5729,6 +6911,40 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
     barrierActive: !!ctx.state.barrierActive, barrierRate: ctx.battle.sleepRound(ctx.state.barrierRate),
     guardRemain: ctx.battle.sleepRound(ctx.state.guardRemain),
     moonVeilRemain: ctx.battle.sleepRound(ctx.state.moonVeilRemain),
+    atkBuffMult: ctx.battle.sleepRound(ctx.state.atkBuffMult || 1.3),
+    takenDebuffMult: ctx.battle.sleepRound(ctx.state.takenDebuffMult || 1.5),
+    guardRate: ctx.battle.sleepRound(ctx.state.guardRate || 0.65),
+    /* エリア5・6ギミック状態（ツタ周期・砂嵐周期・ボス覚醒フラグ）。
+       旧保存に無い場合は復元側で初期状態として扱う */
+    area56: ctx.state.area56State ? {
+      vineNext: ctx.battle.sleepRound(ctx.state.area56State.vineNext),
+      vineRemain: ctx.battle.sleepRound(ctx.state.area56State.vineRemain),
+      vineGap: ctx.battle.sleepRound(ctx.state.area56State.vineGap),
+      overgrowth: !!ctx.state.area56State.overgrowth,
+      sandNext: ctx.battle.sleepRound(ctx.state.area56State.sandNext),
+      sandRemain: ctx.battle.sleepRound(ctx.state.area56State.sandRemain),
+      sandDur: ctx.battle.sleepRound(ctx.state.area56State.sandDur),
+      sandDir: ctx.state.area56State.sandDir < 0 ? -1 : 1,
+      sandGap: ctx.battle.sleepRound(ctx.state.area56State.sandGap),
+      sandstorm: !!ctx.state.area56State.sandstorm
+    } : null,
+    /* エリア7・8ギミック状態（落雷予告・帯電・重力周期・ボス覚醒）。
+       旧保存に無い場合は復元側で初期状態として扱う */
+    area78: ctx.state.area78State ? {
+      boltNext: ctx.battle.sleepRound(ctx.state.area78State.boltNext),
+      boltWarn: ctx.battle.sleepRound(ctx.state.area78State.boltWarn),
+      boltLanes: (ctx.state.area78State.boltLanes || []).slice(0, 2),
+      boltGap: ctx.battle.sleepRound(ctx.state.area78State.boltGap),
+      chargeRemain: ctx.battle.sleepRound(ctx.state.area78State.chargeRemain),
+      overdrive: !!ctx.state.area78State.overdrive,
+      gravNext: ctx.battle.sleepRound(ctx.state.area78State.gravNext),
+      gravRemain: ctx.battle.sleepRound(ctx.state.area78State.gravRemain),
+      gravGap: ctx.battle.sleepRound(ctx.state.area78State.gravGap),
+      eclipse: !!ctx.state.area78State.eclipse
+    } : null,
+    vineReliefRemain: ctx.phys.state.vineReliefUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.vineReliefUntil - ctx.phys.state.simTime) : -1,
+    tailwindRemain: ctx.phys.state.tailwindUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.tailwindUntil - ctx.phys.state.simTime) : -1,
+    tailwindPower: ctx.battle.sleepRound(ctx.state.tailwindPower || 0.55),
     snow: ctx.state.snowState ? {
       freezeNext: ctx.battle.sleepRound(ctx.state.snowState.freezeNext),
       freezeRemain: ctx.battle.sleepRound(ctx.state.snowState.freezeRemain),
@@ -5775,7 +6991,10 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
     battleInserted: !!ctx.state.battleInserted,
     upperGuardReleased: !!ctx.phys.state.upperGuardReleased,
     bombSeen: !!ctx.state.bombSeen,
-    magmaSeen: !!ctx.state.magmaSeen, tremorT: ctx.battle.sleepRound(ctx.state.tremorT),
+    magmaSeen: !!ctx.state.magmaSeen,
+    sporeSeen: !!ctx.state.sporeSeen,
+    scarabSeen: !!ctx.state.scarabSeen,
+    orbSeen: !!ctx.state.orbSeen, tremorT: ctx.battle.sleepRound(ctx.state.tremorT),
     battleElapsedMs: (ctx.state.battleStartAt > 0 && !ctx.state.clearTimeFrozen)
       ? Math.round(now - ctx.state.battleStartAt) : -1,
     P: { thick: ctx.phys.P.thick, coinWeight: ctx.phys.P.coinWeight, friction: ctx.phys.P.friction,
@@ -5795,6 +7014,8 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
         k: b.kind, c: b.kind === "ball" ? b.ballColor : b.color,
         bomb: b.isBomb ? 1 : 0,
         magma: b.isMagma ? 1 : 0, obsidian: b.isObsidian ? 1 : 0,
+        spore: b.isSporePod ? 1 : 0, scarab: b.isScarab ? 1 : 0,
+        orb: b.isDarkOrb ? 1 : 0,
         bombRemain: b.isBomb ? ctx.battle.sleepRound(b.bombRemain || 0) : 0,
         p: ctx.battle.sleepVec(mp ? mp.p : b.p), v: ctx.battle.sleepVec(mp ? mp.v : b.v),
         q: ctx.battle.sleepVec(mp ? mp.q : b.q), w: ctx.battle.sleepVec(mp ? [0, 0, 0] : b.w),
@@ -6049,6 +7270,15 @@ ctx.battle.spawnRestoredBody = function spawnRestoredBody(sb) {
     b = ctx.battle.spawnMagma(sb.p[0]);
     ctx.battle.petrifyMagma(b); // 黒曜石ブロックとして復元
     ctx.battle.hideGimmickSign();
+  } else if (sb.spore) {
+    b = ctx.battle.spawnSporePod(sb.p[0]);
+    b.bombRemain = Math.max(0.1, ctx.battle.sleepNum(sb.bombRemain, 1));
+  } else if (sb.scarab) {
+    b = ctx.battle.spawnScarab(sb.p[0]);
+    b.bombRemain = Math.max(0.1, ctx.battle.sleepNum(sb.bombRemain, 1));
+  } else if (sb.orb) {
+    b = ctx.battle.spawnDarkOrb(sb.p[0]);
+    b.bombRemain = Math.max(0.1, ctx.battle.sleepNum(sb.bombRemain, 1));
   } else if (sb.bomb) {
     b = ctx.battle.spawnBomb(sb.p[0]);
     b.bombRemain = Math.max(0.1, ctx.battle.sleepNum(sb.bombRemain, 1));
@@ -6160,9 +7390,17 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
   document.body.classList.toggle("area2", ctx.save.isArea2());
   document.body.classList.toggle("area3", ctx.save.isArea3());
   document.body.classList.toggle("area4", ctx.save.isArea4());
+  document.body.classList.toggle("area5", ctx.save.isArea5());
+  document.body.classList.toggle("area6", ctx.save.isArea6());
+  document.body.classList.toggle("area7", ctx.save.isArea7());
+  document.body.classList.toggle("area8", ctx.save.isArea8());
   if (ctx.save.isArea2()) ctx.battle.preloadPirateBg();
   if (ctx.save.isArea3()) ctx.battle.preloadVolcanoBg();
   if (ctx.save.isArea4()) ctx.battle.preloadSnowBg();
+  if (ctx.save.isArea5()) ctx.battle.preloadForestBg();
+  if (ctx.save.isArea6()) ctx.battle.preloadDesertBg();
+  if (ctx.save.isArea7()) ctx.battle.preloadSkyBg();
+  if (ctx.save.isArea8()) ctx.battle.preloadCastleBg();
   ctx.phys.applyAreaBoardTheme(ctx.save.currentMission().area);
   ctx.battle.preloadBossWarning();
   ctx.ui.prefetchPartyCutinImages();
@@ -6177,6 +7415,9 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
       ? snap.upperGuardReleased : !!snap.battleInserted;
   ctx.state.bombSeen = !!snap.bombSeen;
   ctx.state.magmaSeen = !!snap.magmaSeen;
+  ctx.state.sporeSeen = !!snap.sporeSeen;
+  ctx.state.scarabSeen = !!snap.scarabSeen;
+  ctx.state.orbSeen = !!snap.orbSeen;
   ctx.state.tremorT = ctx.battle.sleepNum(snap.tremorT, 0); ctx.state.tremorWarned = false;
   ctx.phys.state.simTime = ctx.battle.sleepNum(snap.simTime, 0);
   ctx.state.fallenCount = ctx.battle.sleepNum(snap.fallenCount, 0);
@@ -6210,6 +7451,10 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
   ctx.state.barrierRate = ctx.battle.sleepNum(snap.barrierRate, 0.5);
   ctx.state.guardRemain = ctx.battle.sleepNum(snap.guardRemain, 0);
   ctx.state.moonVeilRemain = ctx.battle.sleepNum(snap.moonVeilRemain, 0);
+  ctx.state.atkBuffMult = ctx.battle.sleepNum(snap.atkBuffMult, 1.3);
+  ctx.state.takenDebuffMult = ctx.battle.sleepNum(snap.takenDebuffMult, 1.5);
+  ctx.state.guardRate = ctx.battle.sleepNum(snap.guardRate, 0.65);
+  ctx.state.tailwindPower = ctx.battle.sleepNum(snap.tailwindPower, 0.55);
   ctx.state.combo = ctx.battle.sleepNum(snap.combo, 0);
   document.body.classList.toggle("fever", ctx.state.combo >= 10);
   ctx.state.playerHp = Math.min(ctx.battle.sleepNum(snap.playerHp, ctx.save.PLAYER_MAX_HP), ctx.save.PLAYER_MAX_HP);
@@ -6244,6 +7489,10 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
   ctx.phys.state.doubleCountUntil = doubleCountRemain >= 0 ? ctx.phys.state.simTime + doubleCountRemain : -1;
   var allLaneRemain = ctx.battle.sleepNum(snap.allLaneRemain, -1);
   ctx.phys.state.allLaneUntil = allLaneRemain >= 0 ? ctx.phys.state.simTime + allLaneRemain : -1;
+  var vineReliefRemain = ctx.battle.sleepNum(snap.vineReliefRemain, -1);
+  ctx.phys.state.vineReliefUntil = vineReliefRemain >= 0 ? ctx.phys.state.simTime + vineReliefRemain : -1;
+  var tailwindRemain = ctx.battle.sleepNum(snap.tailwindRemain, -1);
+  ctx.phys.state.tailwindUntil = tailwindRemain >= 0 ? ctx.phys.state.simTime + tailwindRemain : -1;
   var legacyWallAnim = ctx.battle.sleepNum(snap.wallAnim, 0);
   ctx.phys.state.leftWallAnim = ctx.battle.sleepNum(snap.leftWallAnim, legacyWallAnim);
   ctx.phys.state.rightWallAnim = ctx.battle.sleepNum(snap.rightWallAnim, legacyWallAnim);
@@ -6283,6 +7532,53 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
     document.body.classList.toggle("avalanche-warn",
       ctx.state.snowState.avalancheWarn > 0);
   }
+  /* エリア5・6ギミック状態の復元（次WAVE開始時点へ正規化された
+     保存では周期を最初からにし、旧WAVEの状態を持ち込まない） */
+  if (!snap.pendingNextWave && snap.area56 &&
+      typeof snap.area56 === "object") {
+    if (!ctx.state.area56State) ctx.state.area56State = ctx.battle.freshArea56State();
+    var a56 = ctx.state.area56State;
+    a56.vineNext = Math.max(0, ctx.battle.sleepNum(snap.area56.vineNext, 12));
+    a56.vineRemain = Math.max(0, ctx.battle.sleepNum(snap.area56.vineRemain, 0));
+    a56.vineGap = Math.max(1, ctx.battle.sleepNum(snap.area56.vineGap, 14));
+    a56.overgrowth = !!snap.area56.overgrowth;
+    a56.sandNext = Math.max(0, ctx.battle.sleepNum(snap.area56.sandNext, 9));
+    a56.sandRemain = Math.max(0, ctx.battle.sleepNum(snap.area56.sandRemain, 0));
+    a56.sandDur = Math.max(0.5, ctx.battle.sleepNum(snap.area56.sandDur, 4.5));
+    a56.sandDir = snap.area56.sandDir < 0 ? -1 : 1;
+    a56.sandGap = Math.max(1, ctx.battle.sleepNum(snap.area56.sandGap, 9.5));
+    a56.sandstorm = !!snap.area56.sandstorm;
+    ctx.battle.syncVineFx();
+    document.body.classList.toggle("sand-active", a56.sandRemain > 0);
+    document.body.classList.toggle("sand-dir-right",
+      a56.sandRemain > 0 && a56.sandDir > 0);
+    document.body.classList.toggle("sand-dir-left",
+      a56.sandRemain > 0 && a56.sandDir < 0);
+  }
+  /* エリア7・8ギミック状態の復元（次WAVE正規化保存では持ち込まない） */
+  if (!snap.pendingNextWave && snap.area78 &&
+      typeof snap.area78 === "object") {
+    if (!ctx.state.area78State) ctx.state.area78State = ctx.battle.freshArea78State();
+    var a78 = ctx.state.area78State;
+    a78.boltNext = Math.max(0, ctx.battle.sleepNum(snap.area78.boltNext, 11));
+    a78.boltWarn = Math.max(0, ctx.battle.sleepNum(snap.area78.boltWarn, 0));
+    a78.boltLanes = (Array.isArray(snap.area78.boltLanes)
+      ? snap.area78.boltLanes.filter(function (l) {
+          return l >= 0 && l <= 4;
+        }).slice(0, 2) : []);
+    if (a78.boltWarn > 0 && !a78.boltLanes.length) a78.boltWarn = 0;
+    a78.boltGap = Math.max(1, ctx.battle.sleepNum(snap.area78.boltGap, 13));
+    a78.chargeRemain = Math.max(0,
+      ctx.battle.sleepNum(snap.area78.chargeRemain, 0));
+    a78.overdrive = !!snap.area78.overdrive;
+    a78.gravNext = Math.max(0, ctx.battle.sleepNum(snap.area78.gravNext, 12));
+    a78.gravRemain = Math.max(0,
+      ctx.battle.sleepNum(snap.area78.gravRemain, 0));
+    a78.gravGap = Math.max(1, ctx.battle.sleepNum(snap.area78.gravGap, 15));
+    a78.eclipse = !!snap.area78.eclipse;
+    ctx.battle.syncLightningFx();
+    ctx.battle.syncGravityFx();
+  }
   if (!snap.pendingNextWave) {
     for (var i = 0; i < 3; i++) {
       var se = snap.enemies[i], e = ctx.state.enemies[i];
@@ -6302,6 +7598,26 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
       if (e.enraged && e.moonrageCapable && ctx.state.snowState) {
         ctx.state.snowState.permMoon = true; // 永続満月を復元（ATK二重掛けなし）
         document.body.classList.add("fullmoon");
+      }
+      if (e.enraged && (e.overdriveCapable || e.eclipseCapable)) {
+        if (!ctx.state.area78State) ctx.state.area78State = ctx.battle.freshArea78State();
+        if (e.overdriveCapable) ctx.state.area78State.overdrive = true;
+        if (e.eclipseCapable) {
+          ctx.state.area78State.eclipse = true;
+          ctx.state.area78State.gravGap =
+            Math.min(ctx.state.area78State.gravGap, 10.5);
+        }
+      }
+      if (e.enraged && (e.overgrowthCapable || e.sandstormCapable)) {
+        if (!ctx.state.area56State) ctx.state.area56State = ctx.battle.freshArea56State();
+        if (e.overgrowthCapable) {
+          ctx.state.area56State.overgrowth = true;
+          ctx.state.area56State.vineGap = Math.min(ctx.state.area56State.vineGap, 7);
+        }
+        if (e.sandstormCapable) {
+          ctx.state.area56State.sandstorm = true;
+          ctx.state.area56State.sandGap = Math.min(ctx.state.area56State.sandGap, 4.5);
+        }
       }
       ctx.battle.updateEnemyUi(i);
       if (e.alive && se.attack) {
@@ -6394,7 +7710,7 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
     }
     ctx.battle.battleLater(function () { ctx.battle.hideBattleBanner(); }, 1100, true);
   }
-  ctx.audio.setBgm(targetWave >= ctx.save.totalWaves() ? "final" : ctx.battle.battleBgmId());
+  ctx.audio.setBgm(targetWave >= ctx.save.totalWaves() ? ctx.battle.finalWaveBgmId() : ctx.battle.battleBgmId());
   ctx.state.lastSleepSaveAt = performance.now();
   ctx.state.lastT = performance.now();
   ctx.battle.syncBattleLoop();
@@ -6616,6 +7932,18 @@ ctx.battle.renderBattleFrame = function renderBattleFrame(now) {
       var hue = (fxNow / 1400) % 1;
       ctx.phys.matNeon.emissive.setHSL(hue, 1, 0.62);
       ctx.phys.matNeonPink.emissive.setHSL((hue + 0.5) % 1, 1, 0.62);
+    } else if (document.body.classList.contains("area8")) {
+      ctx.phys.matNeon.emissive.setHex(0x9a4dff);     // ダークパープル
+      ctx.phys.matNeonPink.emissive.setHex(0xd04dff); // マゼンタ紫
+    } else if (document.body.classList.contains("area7")) {
+      ctx.phys.matNeon.emissive.setHex(0x35c8ff);     // ライトニングブルー
+      ctx.phys.matNeonPink.emissive.setHex(0xffe95e); // 稲妻イエロー
+    } else if (document.body.classList.contains("area6")) {
+      ctx.phys.matNeon.emissive.setHex(0xffc93a);     // ゴールド
+      ctx.phys.matNeonPink.emissive.setHex(0xff8a2a); // アンバー
+    } else if (document.body.classList.contains("area5")) {
+      ctx.phys.matNeon.emissive.setHex(0x2affa8);     // エメラルド
+      ctx.phys.matNeonPink.emissive.setHex(0x9dff57); // ライム
     } else if (document.body.classList.contains("area4")) {
       ctx.phys.matNeon.emissive.setHex(0x54d8ff);     // 氷晶シアン
       ctx.phys.matNeonPink.emissive.setHex(0x2affc4); // オーロラグリーン
@@ -6724,10 +8052,18 @@ ctx.battle.BOMB_PARAMS = D.BOMB_PARAMS;
 /* burstDmg は敵強化係数（初級×1.45／中級×1.3／上級×1.2）に合わせ
    指示書値480／580／1150から底上げし、敵HPに対する割合を保つ */
 ctx.battle.MAGMA_PARAMS = D.MAGMA_PARAMS;
+ctx.battle.SPORE_PARAMS = D.SPORE_PARAMS;
+ctx.battle.SCARAB_PARAMS = D.SCARAB_PARAMS;
+ctx.battle.ORB_PARAMS = D.ORB_PARAMS;
 
 ctx.state.bombSeen = false;
       // 初回だけ解除方法を長めに説明する
 ctx.state.magmaSeen = false;
+ctx.state.sporeSeen = false;
+ctx.state.scarabSeen = false;
+ctx.state.orbSeen = false;
+ctx.state.area56State = null;
+ctx.state.area78State = null;
 
 ctx.state.tremorT = 0;
 ctx.state.tremorWarned = false;
@@ -6849,6 +8185,10 @@ ctx.state.barrierRate = 0.5;
  // 被ダメージ倍率（通常0.5＝50%軽減／＋覚醒0.35＝65%軽減）
 ctx.state.guardRemain = 0;
  // トレジャーガード：残り秒間、被ダメージ35%軽減
+ctx.state.atkBuffMult = 1.3;    // 攻撃UP倍率（ドリアード1.2等）
+ctx.state.takenDebuffMult = 1.5; // 被ダメUP倍率（アヌビオン1.3等）
+ctx.state.guardRate = 0.65;      // ガード被ダメ倍率（ガーゴイム0.70等）
+ctx.state.tailwindPower = 0.55;  // 追い風の手前速度目標
 ctx.state.moonVeilRemain = 0;
  // ムーンベール：残り秒間、被ダメージ40%軽減
 ctx.state.comboPctEl = document.getElementById("comboPct");
@@ -7134,13 +8474,19 @@ ctx.state.magnetPillEl = null; ctx.state.magnetPillSecEl = null;
   }
   ctx.state.atkBuffPillEl = statusPill("#2ecc71", "攻撃UP×1.3");
   ctx.state.atkBuffPillSecEl = ctx.state.atkBuffPillEl.querySelector(".sec");
+  ctx.state.atkBuffPillLabelEl =
+    ctx.state.atkBuffPillEl.querySelector("span:nth-child(2)");
   ctx.state.takenPillEl = statusPill("#ab47bc", "被ダメUP×1.5");
   ctx.state.takenPillSecEl = ctx.state.takenPillEl.querySelector(".sec");
+  ctx.state.takenPillLabelEl =
+    ctx.state.takenPillEl.querySelector("span:nth-child(2)");
   ctx.state.barrierPillEl = statusPill("#69f0ae", "バリア");
   ctx.state.barrierPillSecEl = ctx.state.barrierPillEl.querySelector(".sec");
   ctx.state.barrierPillSecEl.textContent = "50%軽減";
   ctx.state.guardPillEl = statusPill("#2ecc71", "ガード35%軽減");
   ctx.state.guardPillSecEl = ctx.state.guardPillEl.querySelector(".sec");
+  ctx.state.guardPillLabelEl =
+    ctx.state.guardPillEl.querySelector("span:nth-child(2)");
   ctx.state.moonVeilPillEl = statusPill("#ffca28", "ムーンベール40%軽減");
   ctx.state.moonVeilPillSecEl = ctx.state.moonVeilPillEl.querySelector(".sec");
   // 盤面系持続（Ver.2026-12-26-31）：左壁・右壁・両壁・幻影壁・スリップ

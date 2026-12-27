@@ -14,6 +14,13 @@ window.CPC.createAudio = function (hooks) {
 var D = window.CPC.DATA;
 
 /* ================= 音 =================
+   BGMトラック表は data.js の BGM_URLS／BGM_ASSET／BGM_VOL が正本。
+   Ver.1.1 Phase 3でラスボス専用曲 eclipseBoss
+   （bgm_13_boss_eclipse_throne_loop.m4a、基準音量0.67）を追加。
+   エリア8中級・上級の最終WAVEでのみ battle.js の
+   finalWaveBgmId() が選び、既存の完全排他マネージャー
+   （最大1曲・オンデマンド取得・150msフェードアウト／180ms
+   フェードイン・メニュー中ダッキング78%）でそのまま鳴らす。
    BGM・SEはアップロード素材（軽量AAC版）を再生する。素材が読み込めていない
    間だけ従来の合成音で代用する。衝突のチャリン等、素材のない音は
    金属の澄んだ合成音（非整数倍音＋短いノイズ、残響を少し）。 */

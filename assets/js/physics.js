@@ -54,7 +54,9 @@ var SKILL_BOX_SIZE = D.SKILL_BOX_SIZE, SKILL_BOX_HALF = D.SKILL_BOX_HALF;
    カットイン・スリープ中は simTime が止まるため残り時間も止まる。
    アニメ進行度・上下ずれ・発動中フラグも左右別に持つ */
 var state = {
-  simTime: 0, freezeMuScale: 1,
+  simTime: 0, freezeMuScale: 1, vineMuScale: 1, // エリア5ツタ中のみ約1.45（確定摩擦は不変）
+  vineReliefUntil: 0, tailwindUntil: 0, // モスリン軽減／クモッピ追い風（simTime期限）
+  gravityScale: 1, // エリア8重力異変中のみ約1.55（確定重力GRAVは不変）
   pusherPhase: -Math.PI / 2, pusherOff: -0.30, pusherVelCur: 0,
   godUntil: -1, godBlend: 0, stopUntil: -1,
   endState: null, endQueued: 0, endQueuedPower: 1, sweepState: null,
@@ -1017,6 +1019,8 @@ function clearPusherSkills() {
   state.critBuffUntil = 0; state.critBuffBonus = 0;
   state.comboBoostUntil = 0; state.doubleCountUntil = 0;
   state.allLaneUntil = 0;
+  state.vineMuScale = 1; state.vineReliefUntil = 0; state.tailwindUntil = 0;
+  state.gravityScale = 1;
   state.leftWallAnim = 0; state.rightWallAnim = 0; state.phantomAnim = 0;
   state.leftWallOffCur = WALL_DOWN_OFF; state.rightWallOffCur = WALL_DOWN_OFF;
   state.leftWallWasActive = false; state.rightWallWasActive = false;
@@ -1258,8 +1262,12 @@ function contactMu(a, b, env, ny, tx, ty, tz) {
   var seaScale = (state.seaQuake &&
     state.simTime >= state.seaQuake.waveUntil &&
     state.simTime < state.seaQuake.until) ? 0.35 : 1;
+  /* エリア5ツタ中は摩擦一時倍率約1.45倍（vineMuScale。モスリン
+     軽減中は battle 側で1へ戻す）。プッシャー上面は凍結・スリップと
+     同じく除外し、コイン供給を崩さない。確定摩擦1.10自体は不変 */
   var fz = (env && env.pusherTop) ? seaScale
-    : Math.max(0.20, state.freezeMuScale * slipScale * seaScale);
+    : Math.max(0.20, state.freezeMuScale * slipScale * seaScale *
+        (state.vineMuScale || 1));
   /* スキルBOX単体の低摩擦化：コイン・床との摩擦を大幅に下げ、
      押し出し圧でズルズル前へ滑るようにする（防波堤化の解消。
      銀コイン同士・ボム等の摩擦は従来通り） */
@@ -2451,7 +2459,7 @@ function stepPhysics(dt) {
     updateInvIWorld(b);
     // 重力だけ。手前へ常時押すような力は入れない（入れると無操作でも
     // 山とBoxがじわじわ手前へ流れて勝手に落ちてしまう）
-    b.v[1] += GRAV * dt * (b.kind === "ball" ? 1 : weightG);
+    b.v[1] += GRAV * (state.gravityScale || 1) * dt * (b.kind === "ball" ? 1 : weightG);
     // 台パンで跳ね上がったコインは、放物線を描いている間だけ回転を抑えて
     // ほぼ平らな姿勢を保つ（一回転せず、着地後は通常の物理に戻る）。
     // 引き寄せる力は入れない。飛ぶ向きと高さは発動時の初速だけで決まる。
@@ -2939,6 +2947,250 @@ var snowWallTex = snowTex.clone(); // 奥壁用（レンガの大きさを床と
 snowWallTex.wrapS = snowWallTex.wrapT = THREE.RepeatWrapping;
 snowWallTex.repeat.set(2, 0.55);
 snowWallTex.needsUpdate = true;
+/* エリア5用：苔むした石板床。深緑の石板＋苔のパッチ＋エメラルドの
+   きらめき。銀コイン・珠・胞子ポッドが埋もれないよう中暗色に抑える */
+var mossTex = canvasTex(512, 512, function (g, w, h) {
+  g.fillStyle = "#10231a"; g.fillRect(0, 0, w, h);
+  var bw = 128, bh = 64;
+  function rnd(seed) {
+    var x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+  for (var r = 0; r < h / bh; r++) {
+    for (var c = -1; c <= w / bw; c++) {
+      var cc = ((c % 4) + 4) % 4;
+      var seed = r * 29 + cc * 41;
+      var x = c * bw + (r % 2 ? bw / 2 : 0), y = r * bh;
+      var hue = 138 + rnd(seed) * 22;
+      var li = 30 + rnd(seed + 1) * 10;
+      var grad = g.createLinearGradient(x, y, x + bw * 0.3, y + bh);
+      grad.addColorStop(0, "hsl(" + hue + ",34%," + (li + 7) + "%)");
+      grad.addColorStop(0.55, "hsl(" + hue + ",30%," + li + "%)");
+      grad.addColorStop(1, "hsl(" + hue + ",32%," + (li - 6) + "%)");
+      g.fillStyle = grad;
+      g.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+      g.fillStyle = "rgba(220,255,225,0.22)"; g.fillRect(x + 3, y + 3, bw - 6, 4);
+      g.fillStyle = "rgba(2,18,10,0.45)"; g.fillRect(x + 3, y + bh - 8, bw - 6, 5);
+      // 苔のパッチ（丸い斑点の集合）
+      for (var i = 0; i < 14; i++) {
+        var px = x + 10 + rnd(seed + 10 + i) * (bw - 20);
+        var py = y + 8 + rnd(seed + 60 + i) * (bh - 16);
+        g.fillStyle = i % 3 ? "rgba(64,190,110,0.30)" : "rgba(150,255,180,0.22)";
+        g.beginPath();
+        g.arc(px, py, 3 + rnd(seed + 90 + i) * 7, 0, Math.PI * 2);
+        g.fill();
+      }
+      if (rnd(seed + 3) < 0.28) { // エメラルドの細い光筋
+        var sx = x + 18 + rnd(seed + 4) * (bw - 44), sy = y + 10;
+        g.strokeStyle = "rgba(90,255,190,0.75)"; g.lineWidth = 2;
+        g.shadowColor = "rgba(42,255,168,0.9)"; g.shadowBlur = 5;
+        g.beginPath(); g.moveTo(sx, sy);
+        g.lineTo(sx + 14 - rnd(seed + 5) * 20, sy + bh * 0.4);
+        g.lineTo(sx + 4 - rnd(seed + 6) * 14, sy + bh - 11);
+        g.stroke(); g.shadowBlur = 0;
+      }
+    }
+  }
+  var shade = g.createLinearGradient(0, 0, 0, h);
+  shade.addColorStop(0, "rgba(170,255,205,0.07)");
+  shade.addColorStop(1, "rgba(2,16,8,0.16)");
+  g.fillStyle = shade; g.fillRect(0, 0, w, h);
+});
+mossTex.wrapS = mossTex.wrapT = THREE.RepeatWrapping;
+var mossTopTex = mossTex.clone();
+mossTopTex.wrapS = mossTopTex.wrapT = THREE.RepeatWrapping;
+mossTopTex.needsUpdate = true;
+var mossFrontTex = mossTex.clone();
+mossFrontTex.wrapS = mossFrontTex.wrapT = THREE.RepeatWrapping;
+mossFrontTex.repeat.set(1, 0.25);
+mossFrontTex.needsUpdate = true;
+var mossWallTex = mossTex.clone();
+mossWallTex.wrapS = mossWallTex.wrapT = THREE.RepeatWrapping;
+mossWallTex.repeat.set(2, 0.55);
+mossWallTex.needsUpdate = true;
+/* エリア6用：砂岩床。暖色の石板＋砂の粒＋金の細い光筋。
+   銀コイン・珠・スカラベ玉が埋もれないよう明度を抑える */
+var sandTex = canvasTex(512, 512, function (g, w, h) {
+  g.fillStyle = "#2a1c0c"; g.fillRect(0, 0, w, h);
+  var bw = 128, bh = 64;
+  function rnd(seed) {
+    var x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+  for (var r = 0; r < h / bh; r++) {
+    for (var c = -1; c <= w / bw; c++) {
+      var cc = ((c % 4) + 4) % 4;
+      var seed = r * 31 + cc * 43;
+      var x = c * bw + (r % 2 ? bw / 2 : 0), y = r * bh;
+      var hue = 36 + rnd(seed) * 10;
+      var li = 36 + rnd(seed + 1) * 10;
+      var grad = g.createLinearGradient(x, y, x + bw * 0.3, y + bh);
+      grad.addColorStop(0, "hsl(" + hue + ",46%," + (li + 7) + "%)");
+      grad.addColorStop(0.55, "hsl(" + hue + ",42%," + li + "%)");
+      grad.addColorStop(1, "hsl(" + hue + ",44%," + (li - 6) + "%)");
+      g.fillStyle = grad;
+      g.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+      g.fillStyle = "rgba(255,240,200,0.30)"; g.fillRect(x + 3, y + 3, bw - 6, 4);
+      g.fillStyle = "rgba(40,24,4,0.42)"; g.fillRect(x + 3, y + bh - 8, bw - 6, 5);
+      // 砂の粒と風紋
+      for (var i = 0; i < 24; i++) {
+        var px = x + 8 + rnd(seed + 10 + i) * (bw - 16);
+        var py = y + 8 + rnd(seed + 60 + i) * (bh - 16);
+        g.fillStyle = i % 3 ? "rgba(90,58,18,0.22)" : "rgba(255,236,180,0.20)";
+        g.fillRect(px, py, 2 + rnd(seed + 90 + i) * 4, 1.6);
+      }
+      g.strokeStyle = "rgba(255,220,150,0.18)"; g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(x + 8, y + bh * (0.35 + rnd(seed + 8) * 0.3));
+      g.bezierCurveTo(x + bw * 0.35, y + bh * 0.3, x + bw * 0.65,
+        y + bh * 0.7, x + bw - 8, y + bh * (0.4 + rnd(seed + 9) * 0.25));
+      g.stroke();
+      if (rnd(seed + 3) < 0.26) { // 金の細い光筋
+        var sx2 = x + 18 + rnd(seed + 4) * (bw - 44), sy2 = y + 10;
+        g.strokeStyle = "rgba(255,205,80,0.85)"; g.lineWidth = 2;
+        g.shadowColor = "rgba(255,180,40,0.9)"; g.shadowBlur = 5;
+        g.beginPath(); g.moveTo(sx2, sy2);
+        g.lineTo(sx2 + 14 - rnd(seed + 5) * 20, sy2 + bh * 0.4);
+        g.lineTo(sx2 + 4 - rnd(seed + 6) * 14, sy2 + bh - 11);
+        g.stroke(); g.shadowBlur = 0;
+      }
+    }
+  }
+  var shade2 = g.createLinearGradient(0, 0, 0, h);
+  shade2.addColorStop(0, "rgba(255,225,160,0.08)");
+  shade2.addColorStop(1, "rgba(30,18,2,0.16)");
+  g.fillStyle = shade2; g.fillRect(0, 0, w, h);
+});
+sandTex.wrapS = sandTex.wrapT = THREE.RepeatWrapping;
+var sandTopTex = sandTex.clone();
+sandTopTex.wrapS = sandTopTex.wrapT = THREE.RepeatWrapping;
+sandTopTex.needsUpdate = true;
+var sandFrontTex = sandTex.clone();
+sandFrontTex.wrapS = sandFrontTex.wrapT = THREE.RepeatWrapping;
+sandFrontTex.repeat.set(1, 0.25);
+sandFrontTex.needsUpdate = true;
+var sandWallTex = sandTex.clone();
+sandWallTex.wrapS = sandWallTex.wrapT = THREE.RepeatWrapping;
+sandWallTex.repeat.set(2, 0.55);
+sandWallTex.needsUpdate = true;
+/* エリア7用：白大理石床。明るい石板＋青灰の脈＋ライトニング
+   ブルーの細い光筋。銀コインが埋もれないよう中明度に抑える */
+var marbleTex = canvasTex(512, 512, function (g, w, h) {
+  g.fillStyle = "#26324a"; g.fillRect(0, 0, w, h);
+  var bw = 128, bh = 64;
+  function rnd(seed) {
+    var x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+  for (var r = 0; r < h / bh; r++) {
+    for (var c = -1; c <= w / bw; c++) {
+      var cc = ((c % 4) + 4) % 4;
+      var seed = r * 37 + cc * 47;
+      var x = c * bw + (r % 2 ? bw / 2 : 0), y = r * bh;
+      var li = 58 + rnd(seed + 1) * 12;
+      var grad = g.createLinearGradient(x, y, x + bw * 0.3, y + bh);
+      grad.addColorStop(0, "hsl(214,32%," + (li + 8) + "%)");
+      grad.addColorStop(0.55, "hsl(216,28%," + li + "%)");
+      grad.addColorStop(1, "hsl(218,30%," + (li - 8) + "%)");
+      g.fillStyle = grad;
+      g.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+      g.fillStyle = "rgba(255,255,255,0.55)"; g.fillRect(x + 3, y + 3, bw - 6, 4);
+      g.fillStyle = "rgba(24,38,66,0.40)"; g.fillRect(x + 3, y + bh - 8, bw - 6, 5);
+      for (var i = 0; i < 4; i++) { // 大理石の脈
+        g.strokeStyle = i % 2 ? "rgba(90,120,170,0.35)" : "rgba(240,248,255,0.45)";
+        g.lineWidth = 1.4;
+        var vx = x + 10 + rnd(seed + 10 + i) * (bw - 30);
+        g.beginPath(); g.moveTo(vx, y + 6);
+        g.bezierCurveTo(vx + 18 - rnd(seed + 20 + i) * 30, y + bh * 0.35,
+          vx + 8 - rnd(seed + 30 + i) * 22, y + bh * 0.65,
+          vx + 16 - rnd(seed + 40 + i) * 26, y + bh - 7);
+        g.stroke();
+      }
+      if (rnd(seed + 3) < 0.30) { // 稲妻の光筋
+        var sx = x + 18 + rnd(seed + 4) * (bw - 44), sy = y + 9;
+        g.strokeStyle = "rgba(120,220,255,0.95)"; g.lineWidth = 2.2;
+        g.shadowColor = "rgba(64,190,255,0.95)"; g.shadowBlur = 6;
+        g.beginPath(); g.moveTo(sx, sy);
+        g.lineTo(sx + 12, sy + bh * 0.38); g.lineTo(sx + 2, sy + bh * 0.42);
+        g.lineTo(sx + 14, sy + bh - 10);
+        g.stroke(); g.shadowBlur = 0;
+      }
+    }
+  }
+  var shade3 = g.createLinearGradient(0, 0, 0, h);
+  shade3.addColorStop(0, "rgba(210,240,255,0.08)");
+  shade3.addColorStop(1, "rgba(16,28,52,0.18)");
+  g.fillStyle = shade3; g.fillRect(0, 0, w, h);
+});
+marbleTex.wrapS = marbleTex.wrapT = THREE.RepeatWrapping;
+var marbleTopTex = marbleTex.clone();
+marbleTopTex.wrapS = marbleTopTex.wrapT = THREE.RepeatWrapping;
+marbleTopTex.needsUpdate = true;
+var marbleFrontTex = marbleTex.clone();
+marbleFrontTex.wrapS = marbleFrontTex.wrapT = THREE.RepeatWrapping;
+marbleFrontTex.repeat.set(1, 0.25);
+marbleFrontTex.needsUpdate = true;
+var marbleWallTex = marbleTex.clone();
+marbleWallTex.wrapS = marbleWallTex.wrapT = THREE.RepeatWrapping;
+marbleWallTex.repeat.set(2, 0.55);
+marbleWallTex.needsUpdate = true;
+/* エリア8用：黒石床。暗い石板＋紫の亀裂光。銀コイン・暗黒
+   オーブが埋もれないよう輪郭の明度差を付ける */
+var blackTex = canvasTex(512, 512, function (g, w, h) {
+  g.fillStyle = "#0a0616"; g.fillRect(0, 0, w, h);
+  var bw = 128, bh = 64;
+  function rnd(seed) {
+    var x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+  for (var r = 0; r < h / bh; r++) {
+    for (var c = -1; c <= w / bw; c++) {
+      var cc = ((c % 4) + 4) % 4;
+      var seed = r * 41 + cc * 53;
+      var x = c * bw + (r % 2 ? bw / 2 : 0), y = r * bh;
+      var li = 17 + rnd(seed + 1) * 8;
+      var grad = g.createLinearGradient(x, y, x + bw * 0.3, y + bh);
+      grad.addColorStop(0, "hsl(262,34%," + (li + 6) + "%)");
+      grad.addColorStop(0.55, "hsl(264,30%," + li + "%)");
+      grad.addColorStop(1, "hsl(266,32%," + Math.max(8, li - 5) + "%)");
+      g.fillStyle = grad;
+      g.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+      g.fillStyle = "rgba(210,180,255,0.30)"; g.fillRect(x + 3, y + 3, bw - 6, 4);
+      g.fillStyle = "rgba(0,0,0,0.55)"; g.fillRect(x + 3, y + bh - 8, bw - 6, 5);
+      for (var i = 0; i < 16; i++) {
+        var px = x + 8 + rnd(seed + 10 + i) * (bw - 16);
+        var py = y + 8 + rnd(seed + 60 + i) * (bh - 16);
+        g.fillStyle = i % 3 ? "rgba(0,0,0,0.28)" : "rgba(190,150,255,0.16)";
+        g.fillRect(px, py, 2 + rnd(seed + 90 + i) * 4, 1.6);
+      }
+      if (rnd(seed + 3) < 0.32) { // 紫の亀裂光
+        var sx2 = x + 16 + rnd(seed + 4) * (bw - 40), sy2 = y + 9;
+        g.strokeStyle = "rgba(196,130,255,0.92)"; g.lineWidth = 2;
+        g.shadowColor = "rgba(150,70,255,0.95)"; g.shadowBlur = 6;
+        g.beginPath(); g.moveTo(sx2, sy2);
+        g.lineTo(sx2 + 14 - rnd(seed + 5) * 20, sy2 + bh * 0.4);
+        g.lineTo(sx2 + 4 - rnd(seed + 6) * 14, sy2 + bh - 10);
+        g.stroke(); g.shadowBlur = 0;
+      }
+    }
+  }
+  var shade4 = g.createLinearGradient(0, 0, 0, h);
+  shade4.addColorStop(0, "rgba(190,150,255,0.07)");
+  shade4.addColorStop(1, "rgba(2,0,10,0.20)");
+  g.fillStyle = shade4; g.fillRect(0, 0, w, h);
+});
+blackTex.wrapS = blackTex.wrapT = THREE.RepeatWrapping;
+var blackTopTex = blackTex.clone();
+blackTopTex.wrapS = blackTopTex.wrapT = THREE.RepeatWrapping;
+blackTopTex.needsUpdate = true;
+var blackFrontTex = blackTex.clone();
+blackFrontTex.wrapS = blackFrontTex.wrapT = THREE.RepeatWrapping;
+blackFrontTex.repeat.set(1, 0.25);
+blackFrontTex.needsUpdate = true;
+var blackWallTex = blackTex.clone();
+blackWallTex.wrapS = blackWallTex.wrapT = THREE.RepeatWrapping;
+blackWallTex.repeat.set(2, 0.55);
+blackWallTex.needsUpdate = true;
 var matParchment = new THREE.MeshStandardMaterial({ map:parchmentTex, roughness:0.32, metalness:0.25 });
 var matWood = new THREE.MeshStandardMaterial({ map:woodTex, roughness:0.34, metalness:0.55 });
 var matWoodDark = new THREE.MeshStandardMaterial({ color:0x22335c, roughness:0.45, metalness:0.35 });
@@ -3129,52 +3381,90 @@ var matSlopeInner = new THREE.MeshStandardMaterial({ color:0x2b3d68, roughness:0
 deckTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 3.0);
 obsidianTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0); // レンガの奥行きを床と揃える
 snowTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0);
+mossTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0);
+sandTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0);
+marbleTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0);
+blackTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0);
 /* 盤面の配色切替：エリア2は甲板の木目（ライトブラウン〜オーク）、
    エリア1は従来のダークネイビー＋ゴールドへ完全に戻す。
    共有マテリアルの map／色だけを差し替えるので物理・造形は不変 */
 function applyAreaBoardTheme(area) {
-  var area2 = area === 2, area3 = area === 3, area4 = area === 4;
-  matParchment.map = area4 ? snowTex : area3 ? obsidianTex : area2 ? deckTex : parchmentTex;
-  matParchment.roughness = area4 ? 0.5 : area3 ? 0.66 : area2 ? 0.58 : 0.32;
-  matParchment.metalness = area4 ? 0.08 : area3 ? 0.06 : area2 ? 0.05 : 0.25;
+  var area2 = area === 2, area3 = area === 3, area4 = area === 4,
+      area5 = area === 5, area6 = area === 6,
+      area7 = area === 7, area8 = area === 8;
+  // エリア5＝苔石床＆エメラルドネオン／エリア6＝砂岩床＆ゴールドネオン
+  var floorTex = area8 ? blackTex : area7 ? marbleTex :
+    area6 ? sandTex : area5 ? mossTex : area4 ? snowTex :
+    area3 ? obsidianTex : area2 ? deckTex : parchmentTex;
+  var topTex = area8 ? blackTopTex : area7 ? marbleTopTex :
+    area6 ? sandTopTex : area5 ? mossTopTex : area4 ? snowTopTex :
+    area3 ? obsidianTopTex : area2 ? deckTopTex : pusherTopTex;
+  var frontTex = area8 ? blackFrontTex : area7 ? marbleFrontTex :
+    area6 ? sandFrontTex : area5 ? mossFrontTex :
+    area4 ? snowFrontTex : area3 ? obsidianFrontTex : null;
+  var wallTex = area8 ? blackWallTex : area7 ? marbleWallTex :
+    area6 ? sandWallTex : area5 ? mossWallTex :
+    area4 ? snowWallTex : area3 ? obsidianWallTex : area2 ? deckTex : stoneTex;
+  var rough = area7 ? 0.38 : (area8 || area6 || area5) ? 0.52 : area4 ? 0.5 :
+    area3 ? 0.66 : area2 ? 0.58 : 0.32;
+  var metal = area7 ? 0.10 : (area8 || area6 || area5) ? 0.06 : area4 ? 0.08 :
+    area3 ? 0.06 : area2 ? 0.05 : 0.25;
+  matParchment.map = floorTex;
+  matParchment.roughness = rough; matParchment.metalness = metal;
   matParchment.needsUpdate = true;
-  matPusherTop.map = area4 ? snowTopTex : area3 ? obsidianTopTex : area2 ? deckTopTex : pusherTopTex;
-  matPusherTop.roughness = area4 ? 0.5 : area3 ? 0.66 : area2 ? 0.58 : 0.32;
-  matPusherTop.metalness = area4 ? 0.08 : area3 ? 0.06 : area2 ? 0.05 : 0.25;
+  matPusherTop.map = topTex;
+  matPusherTop.roughness = rough; matPusherTop.metalness = metal;
   matPusherTop.needsUpdate = true;
-  matWood.map = area4 ? snowTex : area3 ? obsidianTex : area2 ? deckTex : woodTex;
-  matWood.roughness = area4 ? 0.52 : area3 ? 0.66 : area2 ? 0.6 : 0.34;
-  matWood.metalness = area4 ? 0.08 : area3 ? 0.06 : area2 ? 0.05 : 0.55;
+  matWood.map = (area8 || area7 || area6 || area5 || area4 || area3 || area2) ? floorTex : woodTex;
+  matWood.roughness = area7 ? 0.38 : (area8 || area6 || area5 || area4) ? 0.52 :
+    area3 ? 0.66 : area2 ? 0.6 : 0.34;
+  matWood.metalness = area7 ? 0.10 : (area8 || area6 || area5) ? 0.06 : area4 ? 0.08 :
+    area3 ? 0.06 : area2 ? 0.05 : 0.55;
   matWood.needsUpdate = true;
-  matWoodDark.color.setHex(area4 ? 0x1d3350 : area3 ? 0x2b211e : area2 ? 0x5f3d20 : 0x22335c);
-  // プッシャー前面もレンガ調（エリア1・2は従来の単色に戻す）
-  matPusherFront.map = area4 ? snowFrontTex : area3 ? obsidianFrontTex : null;
-  matPusherFront.color.setHex(area4 || area3 ? 0xffffff : area2 ? 0x5f3d20 : 0x22335c);
-  matPusherFront.roughness = area4 ? 0.5 : area3 ? 0.62 : 0.45;
-  matPusherFront.metalness = area4 ? 0.08 : area3 ? 0.08 : 0.35;
+  matWoodDark.color.setHex(area8 ? 0x1c1233 : area7 ? 0x33465f : area6 ? 0x4a3418 : area5 ? 0x1e3324 :
+    area4 ? 0x1d3350 : area3 ? 0x2b211e : area2 ? 0x5f3d20 : 0x22335c);
+  matPusherFront.map = frontTex;
+  matPusherFront.color.setHex(frontTex ? 0xffffff :
+    area2 ? 0x5f3d20 : 0x22335c);
+  matPusherFront.roughness = frontTex ? 0.52 : 0.45;
+  matPusherFront.metalness = frontTex ? 0.08 : 0.35;
   matPusherFront.needsUpdate = true;
-  matSlopeInner.color.setHex(area4 ? 0x274b73 : area3 ? 0x33261f : area2 ? 0x7a5230 : 0x2b3d68);
-  matSlopeFace.color.setHex(area4 ? 0x9fd4f2 : area3 ? 0x584a42 : area2 ? 0xb9854d : 0xf2c94c);
-  matSlopeFace.emissive.setHex(area4 ? 0x123a55 : area3 ? 0x2a1408 : area2 ? 0x3a2410 : 0x5a3d06);
-  matSlopeWall.color.setHex(area4 ? 0x1d3350 : area3 ? 0x2b211e : area2 ? 0x5f3d20 : 0x22335c);
-  matStone.map = area4 ? snowWallTex : area3 ? obsidianWallTex : area2 ? deckTex : stoneTex;
-  matStone.color.setHex(area4 ? 0xcfe6ff : area3 ? 0xd8c6b4 : area2 ? 0xa87c50 : 0xffffff);
+  matSlopeInner.color.setHex(area8 ? 0x2c1c4d : area7 ? 0x46607f : area6 ? 0x5c421e : area5 ? 0x274d36 :
+    area4 ? 0x274b73 : area3 ? 0x33261f : area2 ? 0x7a5230 : 0x2b3d68);
+  matSlopeFace.color.setHex(area8 ? 0x8a6fd8 : area7 ? 0xbfe2ff : area6 ? 0xe0b45c : area5 ? 0x7fc98a :
+    area4 ? 0x9fd4f2 : area3 ? 0x584a42 : area2 ? 0xb9854d : 0xf2c94c);
+  matSlopeFace.emissive.setHex(area8 ? 0x2c1460 : area7 ? 0x144a7a : area6 ? 0x4a2e06 : area5 ? 0x123d24 :
+    area4 ? 0x123a55 : area3 ? 0x2a1408 : area2 ? 0x3a2410 : 0x5a3d06);
+  matSlopeWall.color.setHex(area8 ? 0x1c1233 : area7 ? 0x33465f : area6 ? 0x4a3418 : area5 ? 0x1e3324 :
+    area4 ? 0x1d3350 : area3 ? 0x2b211e : area2 ? 0x5f3d20 : 0x22335c);
+  matStone.map = wallTex;
+  matStone.color.setHex(area8 ? 0xd8c2ff : area7 ? 0xeaf6ff : area6 ? 0xffe9bb : area5 ? 0xd6f2dc :
+    area4 ? 0xcfe6ff : area3 ? 0xd8c6b4 : area2 ? 0xa87c50 : 0xffffff);
   matStone.needsUpdate = true;
-  ground.material.color.setHex(area4 ? 0x0a1a30 : area3 ? 0x1c0d08 : area2 ? 0x0d3a52 : 0x16213d);
-  /* 縁取り・レール・ポケット周りもエリア3では銅＋溶岩オレンジへ
-     （金・シアン／マゼンタのネオン・紺色が残ると盤面だけ別世界に
-     見えるため。エリア1・2は従来色へ完全に戻す） */
-  matBrass.color.setHex(area4 ? 0xbfe3ff : area3 ? 0xc97a3a : 0xf2c94c);
-  matBrass.emissive.setHex(area4 ? 0x1c3d5c : area3 ? 0x3a1804 : 0x4a3205);
-  matNeon.color.setHex(area4 ? 0xd8fbff : area3 ? 0xffc98a : 0xbffcff);
-  matNeon.emissive.setHex(area4 ? 0x54d8ff : area3 ? 0xff6a00 : 0x37e6ff);
-  matNeonPink.color.setHex(area4 ? 0xd2ffe9 : area3 ? 0xffb08a : 0xffd6f4);
-  matNeonPink.emissive.setHex(area4 ? 0x2affc4 : area3 ? 0xff3d00 : 0xff4fd8);
-  matPocket.color.setHex(area4 ? 0x081426 : area3 ? 0x140b08 : 0x070c18);
-  matFin.color.setHex(area4 ? 0x2c5078 : area3 ? 0x4a3428 : 0x33477a);
-  matSlot.color.setHex(area4 ? 0x0a1c33 : area3 ? 0x120806 : 0x0d1526);
-  neonL.color.setHex(area4 ? 0x54d8ff : area3 ? 0xff8a2a : 0x37e6ff); // 左右の色光もエリア色へ
-  neonR.color.setHex(area4 ? 0x2affc4 : area3 ? 0xff4d00 : 0xff4fd8);
+  ground.material.color.setHex(area8 ? 0x0d0620 : area7 ? 0x16283f : area6 ? 0x2a1c08 : area5 ? 0x0a2016 :
+    area4 ? 0x0a1a30 : area3 ? 0x1c0d08 : area2 ? 0x0d3a52 : 0x16213d);
+  matBrass.color.setHex(area8 ? 0xc4a8ff : area7 ? 0xd8f2ff : area5 ? 0x9fd8a8 : area4 ? 0xbfe3ff :
+    area3 ? 0xc97a3a : 0xf2c94c);
+  matBrass.emissive.setHex(area8 ? 0x341a66 : area7 ? 0x1c4a66 : area5 ? 0x1c4a2c : area4 ? 0x1c3d5c :
+    area3 ? 0x3a1804 : area6 ? 0x5a3d06 : 0x4a3205);
+  matNeon.color.setHex(area8 ? 0xe6d8ff : area7 ? 0xe2f7ff : area6 ? 0xffe9a8 : area5 ? 0xd8ffe9 :
+    area4 ? 0xd8fbff : area3 ? 0xffc98a : 0xbffcff);
+  matNeon.emissive.setHex(area8 ? 0x9a4dff : area7 ? 0x35c8ff : area6 ? 0xffc93a : area5 ? 0x2affa8 :
+    area4 ? 0x54d8ff : area3 ? 0xff6a00 : 0x37e6ff);
+  matNeonPink.color.setHex(area8 ? 0xf2d8ff : area7 ? 0xfff7c8 : area6 ? 0xffd9a8 : area5 ? 0xe9ffd8 :
+    area4 ? 0xd2ffe9 : area3 ? 0xffb08a : 0xffd6f4);
+  matNeonPink.emissive.setHex(area8 ? 0xd04dff : area7 ? 0xffe95e : area6 ? 0xff8a2a : area5 ? 0x9dff57 :
+    area4 ? 0x2affc4 : area3 ? 0xff3d00 : 0xff4fd8);
+  matPocket.color.setHex(area8 ? 0x0a0418 : area7 ? 0x0e1e33 : area6 ? 0x180f04 : area5 ? 0x07160e :
+    area4 ? 0x081426 : area3 ? 0x140b08 : 0x070c18);
+  matFin.color.setHex(area8 ? 0x3d2a6b : area7 ? 0x4d6f92 : area6 ? 0x6b4d22 : area5 ? 0x2c5c40 :
+    area4 ? 0x2c5078 : area3 ? 0x4a3428 : 0x33477a);
+  matSlot.color.setHex(area8 ? 0x120826 : area7 ? 0x14283f : area6 ? 0x201404 : area5 ? 0x0a2014 :
+    area4 ? 0x0a1c33 : area3 ? 0x120806 : 0x0d1526);
+  neonL.color.setHex(area8 ? 0x9a4dff : area7 ? 0x35c8ff : area6 ? 0xffc93a : area5 ? 0x2affa8 :
+    area4 ? 0x54d8ff : area3 ? 0xff8a2a : 0x37e6ff);
+  neonR.color.setHex(area8 ? 0xd04dff : area7 ? 0xffe95e : area6 ? 0xff8a2a : area5 ? 0x9dff57 :
+    area4 ? 0x2affc4 : area3 ? 0xff4d00 : 0xff4fd8);
 }
 function bankProfileMesh(side, zA, zB, parent) {
   var x0 = side * SLOPE_BASE_X, x1 = side * SLOPE_TOP_X;
