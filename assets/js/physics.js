@@ -4105,6 +4105,13 @@ function resize() {
   camLookZ = -0.42 + Math.max(-0.30, Math.min(0.45, asp - 1.0));
   // 手前エッジの左右端（x=±2.75）が画面幅の約99%に届く距離を比率から決める
   var dist = 12.53 / asp + 1.45;
+  /* フチなし全画面の超縦長比率（中央エリア比率aspが細い端末）だけ、
+     カメラを少し引いて左右壁・横穴・5レーン全体が画面端へ張り付かず
+     余裕を持って収まるようにする（393x852級で約6%引き＝台幅約93%）。
+     通常比率（375x667級・asp約1.2）では係数1で従来フレーミング不変。
+     カメラ描画のみの調整で、物理・初期配置・落下判定・プッシャー運動は不変 */
+  var tallPull = asp < 1.08 ? Math.min(1.07, 1 + (1.08 - asp) * 0.55) : 1;
+  dist *= tallPull;
   camBaseX = 0;
   camBaseY = camLookY + dist * Math.sin(elev);
   camBaseZ = camLookZ + dist * Math.cos(elev);
