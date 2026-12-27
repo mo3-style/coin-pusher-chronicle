@@ -1906,6 +1906,40 @@
   .menu-note { margin:6px 0 2px; font-size:11.5px; font-weight:700;
     color:#ffd76a; line-height:1.5; }
   .menu-pwa-row { margin-top:12px; margin-bottom:0; }
+  /* 最新バージョン確認（Ver.-66）：#menuPwaBtn の直上行＋結果テキスト */
+  .menu-update-row { margin-top:12px; margin-bottom:0; }
+  .menu-btns button:disabled { opacity:.45; cursor:default; transform:none;
+    filter:grayscale(.4); }
+  .menu-update-status { margin:6px 2px 0; min-height:1.5em; font-size:12px;
+    font-weight:700; color:#9fd8ff; line-height:1.5; }
+  .menu-update-status:empty { min-height:0; margin-top:0; }
+  /* 新バージョンお知らせバー（Ver.-66）：セーフエリア考慮で上部中央。
+     編成・ガチャ画面（z38）より前面、歯車メニュー（z40）より背面で
+     操作を邪魔しない。表示可否はPWAスクリプトが画面状態で判定する */
+  #updateBar { position:fixed; z-index:39;
+    top:calc(env(safe-area-inset-top, 0px) + 8px); left:50%;
+    transform:translateX(-50%); width:max-content;
+    max-width:min(94vw, 460px);
+    display:flex; align-items:center; gap:8px;
+    padding:8px 10px 8px 14px; border-radius:14px;
+    background:rgba(13,22,48,.94); border:2px solid rgba(242,201,76,.85);
+    box-shadow:0 8px 24px rgba(0,0,0,.55);
+    font-size:13.5px; font-weight:800; color:#ffe9b0; }
+  #updateBar[hidden] { display:none; }
+  #updateBar .update-bar-txt { white-space:nowrap; }
+  #updateBar button { flex:none; min-height:40px; padding:8px 14px;
+    border-radius:10px; cursor:pointer; font-family:inherit;
+    font-size:13.5px; font-weight:800; letter-spacing:.03em; }
+  #updateBarNow { color:#231a04; border:2px solid #ffe9b0;
+    background:linear-gradient(180deg,#ffe082,#f2c94c);
+    box-shadow:0 3px 10px rgba(0,0,0,.4); }
+  #updateBarLater { color:#cfe2ff; border:2px solid rgba(160,190,255,.55);
+    background:rgba(40,60,110,.65); }
+  #updateBar button:active { transform:translateY(1px) scale(.98); }
+  @media (max-width:380px) {
+    #updateBar { gap:6px; padding:7px 8px 7px 10px; font-size:12.5px; }
+    #updateBar button { padding:8px 10px; font-size:12.5px; }
+  }
   .menu-danger { margin-top:14px; padding:11px 12px 9px; border-radius:14px;
     background:rgba(60,12,12,.45); border:2px solid rgba(255,110,90,.65); }
   .menu-danger h3 { margin:0 0 4px; font-size:14.5px; letter-spacing:.08em; color:#ffb3ab; }
