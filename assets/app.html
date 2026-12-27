@@ -147,16 +147,38 @@
   /* 全素材の保存（koin-precache）は、追加手順ページで明示的に
      保存する時だけ依頼する。起動時・枠内表示では登録のみで、
      本体シェルだけ保存される（Ver.2026-12-26-29 LTE軽快化） */
+  var swReg = null;
+  var lastSwCheckAt = 0;
+  /* 復帰時チェック（Ver.-66）：前回確認から60秒以上経過していれば
+     オンライン時に静かに reg.update() する（失敗は無視）。
+     updateViaCache:"none" で sw.js 自体もHTTPキャッシュを素通りし、
+     GitHub Pages 更新後すぐに新SWを検知できるようにする */
+  function checkSwUpdate() {
+    if (!swReg || !swReg.update || !navigator.onLine) return;
+    var now = Date.now();
+    if (now - lastSwCheckAt < 60000) return;
+    lastSwCheckAt = now;
+    swReg.update().catch(function () {});
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") checkSwUpdate();
+  });
+  window.addEventListener("pageshow", checkSwUpdate);
   function registerAndSave(saveAll) {
     if (!("serviceWorker" in navigator)) return Promise.resolve(null);
-    return navigator.serviceWorker.register("sw.js").then(function (reg) {
-      if (saveAll) {
-        var target = reg.active || reg.installing || reg.waiting;
-        if (target) target.postMessage({ type: "koin-precache" });
-      }
-      if (reg.update) reg.update().catch(function () {});
-      return reg;
-    }).catch(function () { return null; });
+    return navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+      .then(function (reg) {
+        swReg = reg;
+        if (saveAll) {
+          var target = reg.active || reg.installing || reg.waiting;
+          if (target) target.postMessage({ type: "koin-precache" });
+        }
+        if (reg.update) {
+          lastSwCheckAt = Date.now();
+          reg.update().catch(function () {});
+        }
+        return reg;
+      }).catch(function () { return null; });
   }
 
   if (standalone) {
