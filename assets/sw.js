@@ -8,15 +8,18 @@
      差し替えた時だけ MEDIA_VERSION を上げて更新する（その際、差し替え
      ファイル名を MEDIA_REPLACED に挙げると旧キャッシュから移行しない）。
    取得はオンデマンド：install では本体シェル8件＋three.min.js＋
-   起動用HTML（app.html、ページが読んだ直後なのでHTTPキャッシュ
-   再利用が効く）だけ保存し、メディアは
-   実際に表示・再生された時に保存する。全素材の保存は、ホーム画面追加
+   起動用HTML（app.html）だけ保存し、メディアは実際に表示・再生
+   された時に保存する。本体コード（css/・js/）は ?v= 込みキーで
+   厳密照合し、取得時はHTTPキャッシュ素通り（no-cache）で最新版を
+   取りに行く（Ver.-66。旧SW制御中でも旧CSS/JSを誤返却しない。
+   取得失敗時のみ旧版へフォールバック）。メディア層は従来通り
+   パス照合＋Range 206。全素材の保存は、ホーム画面追加
    の専用ページ（assets/app.html?install=1）から明示的に依頼された時
    （koin-precache メッセージ）だけ行う。
    Museスペース等でSWが効かない環境でも、ページ側のオンデマンド
    取得（メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-27-65";
+var VERSION = "2026-12-27-66";
 var APP_CACHE = "koin-pwa-" + VERSION;
 /* メディア差替時のみ上げる。-59では透過WebP 19件とPNGアイコン3件を
    同名・同形式で圧縮差し替えしたため上げる。差し替え分は
@@ -176,21 +179,37 @@ function pathOfUrl(url) {
     : url.pathname.slice(i + "/assets/".length);
 }
 
+/* 本体コード（css/・js/）は ?v= 込みキーで厳密照合する（Ver.-66）。
+   ignoreSearch で照合すると、旧SW制御中に最新 index.html（新 ?v=）を
+   読んだ時にも旧CSS/JSを返してしまい、ホーム画面PWAだけ新版へ
+   切り替わらない。メディア層（画像・BGM・SE・three.min.js）は
+   従来通りパス照合（ignoreSearch）で再ダウンロードを増やさない */
+function isCodePath(path) {
+  return path.indexOf("css/") === 0 || path.indexOf("js/") === 0;
+}
+
 /* 1ファイルを保存する（既にあれば取得しない）。
-   ログイン画面等のHTMLが返ってきたら素材として保存しない */
+   ログイン画面等のHTMLが返ってきたら素材として保存しない。
+   本体シェルは HTTPキャッシュ素通り（cache:"no-cache"）で取得し、
+   GitHub Pages のHTTPキャッシュから古い本体を保存しない（Ver.-66） */
 function storeAsset(path) {
+  var shell = isShellPath(path);
   return caches.open(cacheNameForPath(path)).then(function (cache) {
-    return cache.match(path, { ignoreSearch: true }).then(function (hit) {
+    var matchPromise = isCodePath(path)
+      ? cache.match(path) /* SHELL_ASSETS は ?v= 込み。厳密照合 */
+      : cache.match(path, { ignoreSearch: true });
+    return matchPromise.then(function (hit) {
       if (hit) return null;
-      return fetch(path).then(function (res) {
-        var type = (res && res.headers.get("content-type")) || "";
-        /* 全体（200）だけ保存する。206部分応答を全体として保存すると
-           以後のRange切り出しが壊れるため res.ok では判定しない */
-        if (res && res.status === 200 && type.indexOf("text/html") === -1) {
-          return cache.put(path, res);
-        }
-        return null;
-      }).catch(function () { return null; });
+      return fetch(path, shell ? { cache: "no-cache" } : undefined)
+        .then(function (res) {
+          var type = (res && res.headers.get("content-type")) || "";
+          /* 全体（200）だけ保存する。206部分応答を全体として保存すると
+             以後のRange切り出しが壊れるため res.ok では判定しない */
+          if (res && res.status === 200 && type.indexOf("text/html") === -1) {
+            return cache.put(path, res);
+          }
+          return null;
+        }).catch(function () { return null; });
     });
   }).catch(function () { return null; });
 }
@@ -421,18 +440,34 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
+  /* 本体HTML（index.html）の非遷移取得は更新確認用（Ver.-66）。
+     キャッシュへ保存・照合せずネットワークへ素通りさせる。
+     保存してしまうと次回以降の更新確認が古いHTMLと比較してしまう */
+  if (/(^|\/)index\.html$/.test(url.pathname)) return;
+
   /* 素材は保存版優先（キャッシュファースト）。本体は ?v= で版管理
      され、メディアは差し替え時に MEDIA_VERSION を上げるため、
      裏での再取得（stale-while-revalidate）はせず通信を増やさない。
-     未保存の分だけ取得し、使った分を該当層へ保存する */
+     未保存の分だけ取得し、使った分を該当層へ保存する。
+     本体コード（css/・js/）だけは ?v= 込みキーで厳密照合し、
+     旧SW制御中に最新 index.html（新 ?v=）を読んでも旧CSS/JSを
+     誤返却せず最新を取得・保存する（Ver.-66）。新 ?v= が無く
+     ネットワーク取得にも失敗した時だけ ignoreSearch で
+     フォールバック応答し、オフライン耐性を維持する */
   var path = pathOfUrl(url);
   var isRange = !!req.headers.get("range");
+  var isCode = isCodePath(path);
+  var key = isCode ? path + url.search : path;
   event.respondWith(
     caches.open(cacheNameForPath(path)).then(function (cache) {
-      /* 照合はリクエストではなくパスで行う。audio要素のRange付き
-         リクエストは保存時リクエストとヘッダーが異なり、応答に
-         Vary があると cache.match(req) が外れてしまうため */
-      return cache.match(path, { ignoreSearch: true }).then(function (hit) {
+      /* 照合はリクエストではなくキー（本体コードは ?v= 込み、
+         メディアはパス）で行う。audio要素のRange付きリクエストは
+         保存時リクエストとヘッダーが異なり、応答に Vary があると
+         cache.match(req) が外れてしまうため */
+      var matchPromise = isCode
+        ? cache.match(key)
+        : cache.match(path, { ignoreSearch: true });
+      return matchPromise.then(function (hit) {
         if (hit) return rangeResponse(req, hit, path);
         /* キャッシュミス時：Range付きのままサーバーへ転送すると
            206部分応答が返り、それを全体と誤認して再切り出しすると
@@ -440,20 +475,40 @@ self.addEventListener("fetch", function (event) {
            （bytes=0-1 なら総サイズ=2 と誤通知）。Rangeを外して
            全体（200）を取得し、保存してから要求範囲を切り出す。
            これでオンライン・オフライン（次回以降）とも同じ経路になる */
-        var fetchPromise = isRange ? fetch(url.href) : fetch(req);
+        /* 本体コードのオフライン耐性：新 ?v= が無く取得にも失敗した
+           時だけ、旧 ?v= の保存版へ ignoreSearch でフォールバック */
+        function codeFallback() {
+          return cache.match(path, { ignoreSearch: true });
+        }
+        /* 本体コードはHTTPキャッシュ素通りで最新を取得する */
+        var fetchPromise = isCode
+          ? fetch(url.href, { cache: "no-cache" })
+          : isRange ? fetch(url.href) : fetch(req);
         return fetchPromise.then(function (res) {
           var type = (res && res.headers.get("content-type")) || "";
           if (res && type.indexOf("text/html") !== -1 &&
               (req.destination === "script" || req.destination === "style")) {
+            if (isCode) {
+              return codeFallback().then(function (fb) {
+                return fb || new Response("", { status: 502, statusText: "HTML for asset" });
+              });
+            }
             return new Response("", { status: 502, statusText: "HTML for asset" });
           }
           /* 万一206で返ってきたら再切り出しせずそのまま流す（保存もしない） */
           if (res && res.status === 206) return res;
           if (res && res.status === 200 && type.indexOf("text/html") === -1) {
-            cache.put(path, res.clone()).catch(function () {});
+            cache.put(key, res.clone()).catch(function () {});
+          } else if (isCode) {
+            return codeFallback().then(function (fb) { return fb || res; });
           }
           return res ? rangeResponse(req, res, path) : res;
         }).catch(function () {
+          if (isCode) {
+            return codeFallback().then(function (fb) {
+              return fb || new Response("", { status: 502, statusText: "code fetch failed" });
+            });
+          }
           /* 全体取得に失敗したら元のリクエストで最後の試行をする */
           return isRange ? fetch(req) : Promise.reject(new Error("fetch failed"));
         });
