@@ -19,6 +19,19 @@
     padding-bottom:calc(max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)) + 18px);
     background:#16213d; box-shadow:0 0 60px rgba(0,0,0,.65), 0 0 0 2px rgba(242,201,76,.35);
   }
+  /* ホーム画面PWA（standalone／fullscreen）では、ホームバー最下端まで
+     含む大ビューポート高（100lvh）で html/body/#app を敷き詰め、
+     下部ナビ（#bottomNav）や各画面背景の下に濃紺の未描画帯を
+     出さない（Ver.-65。Ver.-64の#resultScreen 100lvh化と整合）。
+     通常ブラウザ（非standalone）は従来通り100dvh上限のままで、
+     アドレスバー・ツールバー裏への潜り込みを防ぐ。
+     横幅の9:16式もlvh基準へ揃え、バトル盤面の収まりと
+     HPバー下のセーフエリア余白（#app padding-bottom）は不変 */
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    html, body { height:100lvh; max-height:100lvh; }
+    #app { height:100lvh; max-height:100lvh;
+      width:min(100vw, 560px, calc(100lvh * 0.5625)); }
+  }
   .outline { text-shadow:0 2px 0 rgba(20,26,52,.9), 2px 0 0 rgba(20,26,52,.55), -2px 0 0 rgba(20,26,52,.55), 0 -1px 0 rgba(20,26,52,.55), 0 4px 10px rgba(0,0,0,.45); }
 
   /* ===== 上部：バトルステージ（約32%）。HPバーは最下端へ移し、
@@ -2031,9 +2044,14 @@
       radial-gradient(circle, rgba(255,205,90,.8) 1.2px, rgba(255,205,90,0) 2.6px),
       radial-gradient(circle, rgba(255,244,200,.9) 1px, rgba(255,244,200,0) 2.2px),
       radial-gradient(90% 46% at 50% -6%, rgba(255,205,90,.30), rgba(255,205,90,0) 62%),
-      radial-gradient(ellipse 98% 86% at 50% 44%, rgba(0,0,0,0) 50%, rgba(3,6,20,.66) 100%);
-    background-size:118px 146px, 86px 104px, 64px 82px, 100% 100%, 100% 100%;
-    background-position:12px 20px, 44px 66px, 78px 8px, 0 0, 0 0;
+      /* 最下端まで赤絨毯の色味を途切れなく伸ばす（Ver.-64）。
+         旧ビネットは下端で濃紺に沈み、絨毯の水平な切れ目＋
+         ホームバー領域の濃紺帯に見えたため、楕円を広げて弱め、
+         下端中央へ絨毯色の光を重ねる */
+      radial-gradient(88% 30% at 50% 112%, rgba(198,32,42,.46), rgba(198,32,42,0) 68%),
+      radial-gradient(ellipse 118% 102% at 50% 42%, rgba(0,0,0,0) 56%, rgba(3,6,20,.40) 100%);
+    background-size:118px 146px, 86px 104px, 64px 82px, 100% 100%, 100% 100%, 100% 100%;
+    background-position:12px 20px, 44px 66px, 78px 8px, 0 0, 0 0, 0 0;
     animation:goldTwinkle 2.6s ease-in-out infinite alternate;
   }
   @keyframes goldTwinkle { from { opacity:.72; } to { opacity:1; } }
@@ -2282,8 +2300,15 @@
     /* 左31pxはscrollガイド専用ガター（カード内容と重ならない） */
     padding:4px 5px 16px 31px; margin:0 -5px; scrollbar-width:none; }
   #missionList::-webkit-scrollbar { display:none; }
-  /* 第1層（エリア一覧）は縦余白を引き締めて4エリアを収める */
-  #missionScreen:not(.quest-stages) #missionList { gap:6px; }
+  /* 第1層（エリア一覧）は縦余白を引き締めて4エリアを収める。
+     スクロールが発生しない第1層では左31pxガターが不要で
+     カード群が右寄りになるため、左右均等（5px）へ戻す（Ver.-65）。
+     第2層（.quest-stages）の左31pxガターとscrollガイド位置は不変。
+     将来エリア追加で第1層にスクロールが出た場合（右端レール表示時）
+     のみ左ガターを復活させ、scrollガイドとカード内容を重ねない */
+  #missionScreen:not(.quest-stages) #missionList { gap:6px; padding-left:5px; }
+  #missionScreen:not(.quest-stages):has(#questScrollRail.show) #missionList {
+    padding-left:31px; }
   .mission-card {
     position:relative; padding:0 10px 7px; border-radius:16px; color:#4a2f10;
     background:
@@ -2435,9 +2460,13 @@
   #resultBoxRow .result-box-progress { font-size:12px; font-weight:900;
     line-height:1.25; color:#7c4f1e; white-space:nowrap; }
   #resultBoxRow .result-box-slots { display:flex; align-items:flex-start;
-    gap:5px; width:100%; }
-  /* 進捗枠は正方形（aspect-ratio 1/1）で顔までくっきり見せる */
-  #resultBoxRow .m-slot { flex:1 1 0; min-width:0; aspect-ratio:1 / 1; }
+    justify-content:center; gap:5px; width:100%; }
+  /* 進捗枠は正方形（aspect-ratio 1/1）で顔までくっきり見せる。
+     ただし横幅402px級の縦長PWAでは4枠時に枠が約76pxまで育ち
+     巻物下端でクリップしたため、巻物パネル高（cqh）連動の
+     上限で頭打ちにし、余った横は中央揃えで吸収する（Ver.-64） */
+  #resultBoxRow .m-slot { flex:1 1 0; min-width:0;
+    max-width:min(68px, 12.5cqh); aspect-ratio:1 / 1; }
   #resultBoxRow .m-slot.comp-slot { flex:1 1 0; margin-left:2px; }
   #resultBoxRow .comp-label { padding:1px 1px; letter-spacing:0;
     font-size:clamp(8px,2.6cqw,11px); }
@@ -2465,9 +2494,12 @@
   /* コンプ達成時は巻物内の上下余白・縦配分を締めて全要素を収める */
   #resultCompBanner .comp-banner-mon span { min-width:0; overflow:hidden;
     text-overflow:ellipsis; }
-  .result-content.comp-complete { top:14.6%; bottom:8.2%; gap:4px; }
-  .result-content.comp-complete .result-balls { gap:4px; padding-top:5px; }
+  .result-content.comp-complete { top:14.0%; bottom:8.0%; gap:4px; }
+  .result-content.comp-complete .result-balls { gap:4px; padding-top:4px; }
   .result-content.comp-complete #resultBoxRow { gap:2px; }
+  /* コンプバナー表示時は進捗枠を一段小さくして全要素を巻物内へ */
+  .result-content.comp-complete #resultBoxRow .m-slot {
+    max-width:min(62px, 11.8cqh); }
   .rb-boxlabel { display:inline-block; margin-top:2px; padding:1px 5px;
     border-radius:99px; font-weight:900; color:#fff;
     font-size:10.5px; font-size:clamp(8px, 2.35cqw, 10.5px);
@@ -2548,13 +2580,30 @@
   /* ===== クリア後リザルト：素材①ロゴ＋素材②羊皮紙スクロール =====
      縦スクロールなしで1画面に収める（ロゴ／パネル／ボタンで高さを分け合う） */
   #resultScreen {
+    /* #app（height:100%／max-height:100dvh）の内側に閉じ込めると、
+       縦長PWAでdvhと実画面高に差が出た分だけ最下端に背景の
+       未描画帯（濃紺）が出る。リザルトだけビューポート基準の
+       fixed配置にして画面最下端まで背景を敷き詰める（Ver.-64）。
+       横幅は#appと同じ9:16式で中央寄せし、他画面へ影響させない */
+    position:fixed; top:0; left:50%; transform:translateX(-50%);
+    width:min(100vw, 560px, calc(100dvh * 0.5625));
+    height:100dvh;
     padding:calc(6px + env(safe-area-inset-top, 0px)) 8px
       calc(14px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+  }
+  /* ホーム画面PWA（全画面）ではホームバー最下端まで含む
+     大ビューポート高で敷き詰める。通常ブラウザでは
+     ツールバー下へ潜らないよう100dvhのまま */
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    #resultScreen { height:100lvh;
+      width:min(100vw, 560px, calc(100lvh * 0.5625)); }
   }
   .result-inner { position:relative; z-index:2; flex:1; min-height:0;
     width:min(100%, 520px); margin:0 auto;
     display:flex; flex-direction:column; align-items:center; }
-  .result-logo { flex:none; width:min(84%, 440px); max-height:24dvh;
+  /* ロゴ高さに上限を付け、縦長PWAでも巻物パネルへ縦を回す（Ver.-64） */
+  .result-logo { flex:none; width:min(84%, 440px);
+    max-height:min(24dvh, 156px);
     object-fit:contain; margin-bottom:-4px;
     filter:drop-shadow(0 0 22px rgba(255,205,90,.55))
       drop-shadow(0 10px 18px rgba(0,0,0,.6)); }
@@ -2592,8 +2641,8 @@
     border:2px solid #fff3c4;
     box-shadow:inset 0 0 0 2px rgba(185,126,14,.65), 0 2px 5px rgba(120,70,10,.45); }
   .result-content { position:absolute; left:8.5%; right:8.5%;
-    top:15.8%; bottom:9.5%;
-    display:flex; flex-direction:column; gap:7px;
+    top:14.4%; bottom:8.5%; padding-bottom:3px;
+    display:flex; flex-direction:column; gap:5px;
     overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none;
     color:#4a2f10; text-align:center; }
   .result-content::-webkit-scrollbar { display:none; }
@@ -2641,9 +2690,9 @@
   .result-stats .r-unit { font-size:12px; font-size:max(10.5px, min(3.4cqw, 2.4cqh));
     color:#7c4f1e; }
   .result-balls { width:100%; margin-top:0;
-    padding-top:7px; border-top:2px dashed rgba(138,90,36,.5);
+    padding-top:5px; border-top:2px dashed rgba(138,90,36,.5);
     display:flex; flex-direction:column; align-items:center;
-    justify-content:flex-start; gap:7px; }
+    justify-content:flex-start; gap:5px; }
   .ball-head { display:flex; align-items:center; justify-content:center; gap:5px;
     flex-wrap:nowrap; width:100%; max-width:100%; }
   .ball-head .r-label { padding:1px 8px 2px; letter-spacing:.04em; }
@@ -2696,9 +2745,9 @@
   #resultBallList.scrollable .result-ball {
     flex:0 0 max(76px, calc((100% - 18px) / 4)); max-width:none; }
   #resultBallList.scrollable .result-ball .rb-ball {
-    width:min(100%, 84px); font-size:min(9cqw, 6.8cqh); }
+    width:min(100%, 15cqh, 84px); font-size:min(9cqw, 6.8cqh); }
   #resultBallList.scrollable .rb-card .rb-img {
-    width:min(calc(100% - 4px), 82px); }
+    width:min(calc(100% - 4px), 11.8cqh, 82px); }
   #resultBallList.scrollable .rb-new { left:-2px; }
   #resultBallList.scrollable .rb-card .rb-rarity { right:2px; }
   .result-ball {
@@ -2708,7 +2757,7 @@
     cursor:pointer; font-family:inherit; position:relative;
     -webkit-tap-highlight-color:transparent;
   }
-  .result-ball .rb-ball { width:84px; width:min(24.5cqw, 16.5cqh); aspect-ratio:1;
+  .result-ball .rb-ball { width:84px; width:min(24.5cqw, 15cqh); aspect-ratio:1;
     margin:0 auto; border-radius:50%; position:relative; display:grid;
     place-items:center; border:3px solid #101a33; color:var(--ball-q);
     font-size:34px; font-size:min(10cqw, 6.8cqh);
@@ -2806,7 +2855,7 @@
     0% { transform:scale(.3) translateY(22px); opacity:0; filter:brightness(2.6); }
     60% { transform:scale(1.14) translateY(-5px); opacity:1; }
     100% { transform:scale(1) translateY(0); opacity:1; filter:brightness(1); } }
-  .rb-card .rb-img { display:block; width:82px; width:min(23cqw, 13cqh, 92px);
+  .rb-card .rb-img { display:block; width:82px; width:min(23cqw, 11.8cqh, 92px);
     aspect-ratio:1; margin:0 auto; border-radius:15px; overflow:hidden;
     border:3px solid #f2c94c; background:#22335c;
     box-shadow:0 0 0 2px #fff, 0 8px 18px rgba(0,0,0,.5), 0 0 20px rgba(255,215,94,.75); }
@@ -2907,7 +2956,10 @@
     #resultScreen .result-content { top:14.5%; bottom:7.5%; gap:5px; }
     #resultScreen .result-balls { gap:5px; padding-top:6px; }
     #resultScreen .rb-card .rb-img { width:min(23cqw, 11cqh, 82px); }
-    #resultScreen #resultBoxRow .m-slot { aspect-ratio:1 / 1; }
+    #resultScreen #resultBallList.scrollable .rb-card .rb-img {
+      width:min(calc(100% - 4px), 11cqh, 82px); }
+    #resultScreen #resultBoxRow .m-slot { aspect-ratio:1 / 1;
+      max-width:min(60px, 11.5cqh); }
     #resultScreen #resultCompBanner .comp-banner-mon img { width:21px; height:21px; }
     #resultScreen .result-btns { padding-top:8px; }
     #resultScreen .result-btns button { min-height:48px; }
