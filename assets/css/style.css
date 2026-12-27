@@ -16,7 +16,7 @@
     /* 最下端HPバーの下に必ず18pxの安全余白を残し、iPhoneのプレビュー枠や
        下端のセーフエリア／タブバーにHPバーが潜り込んで切れないようにする。
        高さ配分はバトル（縮小可）・中央台（flex:1）・カード＋HP（縮小不可） */
-    padding-bottom:calc(max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)) + 14px);
+    padding-bottom:calc(max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)) + 18px);
     background:#16213d; box-shadow:0 0 60px rgba(0,0,0,.65), 0 0 0 2px rgba(242,201,76,.35);
   }
   .outline { text-shadow:0 2px 0 rgba(20,26,52,.9), 2px 0 0 rgba(20,26,52,.55), -2px 0 0 rgba(20,26,52,.55), 0 -1px 0 rgba(20,26,52,.55), 0 4px 10px rgba(0,0,0,.45); }
@@ -259,7 +259,11 @@
     animation:tmSpin 7s linear infinite; }
   @keyframes tmSpin { from { transform:translate(-50%,-50%) rotate(0deg); }
     to { transform:translate(-50%,-50%) rotate(360deg); } }
-  .tm-label { position:absolute; left:50%; top:-27px; transform:translateX(-50%);
+  .tm-label { position:absolute; left:50%;
+    /* フチなし全画面では上部HUDがセーフエリア分だけ下がるため、
+       TARGETラベルもその分だけ下げてHUDへ接近させない（通常表示は従来位置） */
+    top:calc(-27px + min(18px, env(safe-area-inset-top, 0px) * 0.32));
+    transform:translateX(-50%);
     display:flex; align-items:center; gap:3px; padding:2px 9px 3px; border-radius:99px;
     background:linear-gradient(180deg,#ff7a6b,#e8261c 60%,#b80f08);
     border:2px solid #fff; color:#fff; font-size:11px; font-weight:800; letter-spacing:.14em;
@@ -596,7 +600,8 @@
   #combo {
     /* ギミックバナー（上部中央・2段時は下端約88px）と絶対に重ならない
        よう、盤面右側の少し下へ分離する */
-    position:absolute; right:36px; top:100px; z-index:8; pointer-events:none;
+    position:absolute; right:calc(44px + env(safe-area-inset-right, 0px));
+    top:100px; z-index:8; pointer-events:none;
     transform:rotate(5deg) scale(.5); opacity:0; transition:opacity .16s ease, transform .16s ease;
     text-align:center;
   }
@@ -619,13 +624,13 @@
   #combo.huge .combo-txt { font-size:46px; }
   /* 3桁（100 COMBO!以上）は約82%へ縮小し、右余白を広げて
      ポップ拡大時も右端の!が見切れないようにする */
-  #combo.d3 { right:48px; }
+  #combo.d3 { right:calc(56px + env(safe-area-inset-right, 0px)); }
   #combo.d3 .combo-txt { font-size:32px; }
   #combo.d3 .combo-txt .word { font-size:17px; }
   #combo.d3 .burst { width:148px; height:102px; }
   #combo.d3.pop .combo-txt { animation:comboPopSmall .3s ease; }
   @keyframes comboPopSmall { 0% { transform:scale(1.28) rotate(-3deg); } 100% { transform:scale(1); } }
-  #combo.d4 { right:52px; }
+  #combo.d4 { right:calc(60px + env(safe-area-inset-right, 0px)); }
   #combo.d4 .combo-txt { font-size:26px; }
   #combo.d4 .combo-txt .word { font-size:14px; }
   #combo.pop .combo-txt { animation:comboPop .3s ease; }
@@ -2117,8 +2122,10 @@
   }
   .area-banner .area-sub {
     position:absolute; left:50%; bottom:-10px; transform:translateX(-50%);
-    white-space:nowrap; padding:2px 8px 3px; border-radius:99px;
-    font-size:clamp(9px, 2.7vw, 10.5px); font-weight:800; color:#dbe7ff;
+    white-space:nowrap; padding:2px 10px 3px; border-radius:99px;
+    max-width:calc(100% + 44px);
+    font-size:clamp(8px, 2.4vw, 10px); letter-spacing:.01em;
+    font-weight:800; color:#dbe7ff;
     font-variant-numeric:tabular-nums;
     background:linear-gradient(180deg,#2c4a8a,#14234c);
     border:1.5px solid #d9a83c;
@@ -2231,19 +2238,21 @@
     z-index:4; pointer-events:none; opacity:0; transition:opacity .35s ease;
     background:linear-gradient(180deg, rgba(5,10,28,0), rgba(5,10,28,.55)); }
   .quest-scroll-fade.show { opacity:1; }
-  .quest-scroll-guide { position:absolute; left:2px; bottom:6px; z-index:5;
+  .quest-scroll-guide { position:absolute; left:1px; bottom:6px; z-index:5;
     display:flex; flex-direction:column; align-items:center; gap:5px;
-    padding:8px 7px 9px; border-radius:99px;
+    /* カード左の専用ガター（#missionListの左padding）内に収め、
+       レコード・珠アイコン等のカード内容へ一切重ねない */
+    padding:7px 4px 8px; border-radius:99px;
     background:rgba(10,14,28,.72); border:1px solid rgba(217,168,60,.75);
     box-shadow:0 4px 14px rgba(0,0,0,.5), inset 0 1px 2px rgba(255,240,200,.25);
     -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px);
     pointer-events:none; opacity:0; transition:opacity .35s ease; }
   .quest-scroll-guide.show { opacity:1; }
   .quest-scroll-guide .qsg-text { writing-mode:vertical-rl; transform:rotate(180deg);
-    font-size:11px; font-weight:800; letter-spacing:.38em; color:#f5e3b3;
+    font-size:10px; font-weight:800; letter-spacing:.3em; color:#f5e3b3;
     text-shadow:0 1px 3px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.8),
       1px 0 0 rgba(0,0,0,.55), -1px 0 0 rgba(0,0,0,.55); }
-  .quest-scroll-guide .qsg-line { position:relative; width:2px; height:36px;
+  .quest-scroll-guide .qsg-line { position:relative; width:2px; height:30px;
     overflow:hidden; border-radius:2px; }
   .quest-scroll-guide .qsg-line i { position:absolute; inset:0; border-radius:2px;
     background:linear-gradient(180deg, rgba(245,227,179,.15), #f5e3b3 55%, #d9a83c);
@@ -2270,7 +2279,8 @@
     color:#075e78; letter-spacing:.02em; }
   #missionList { display:flex; flex:1; flex-direction:column; gap:9px;
     overflow-y:auto; overflow-x:hidden; min-height:0; min-width:0;
-    padding:4px 5px 16px; margin:0 -5px; scrollbar-width:none; }
+    /* 左31pxはscrollガイド専用ガター（カード内容と重ならない） */
+    padding:4px 5px 16px 31px; margin:0 -5px; scrollbar-width:none; }
   #missionList::-webkit-scrollbar { display:none; }
   /* 第1層（エリア一覧）は縦余白を引き締めて4エリアを収める */
   #missionScreen:not(.quest-stages) #missionList { gap:6px; }
@@ -2539,7 +2549,7 @@
      縦スクロールなしで1画面に収める（ロゴ／パネル／ボタンで高さを分け合う） */
   #resultScreen {
     padding:calc(6px + env(safe-area-inset-top, 0px)) 8px
-      calc(10px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+      calc(14px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
   }
   .result-inner { position:relative; z-index:2; flex:1; min-height:0;
     width:min(100%, 520px); margin:0 auto;
@@ -2868,7 +2878,9 @@
     pointer-events:none; color:#ffca28; font-size:15px; line-height:1; }
   #resultBallHint { margin-top:0; font-size:12.5px; line-height:1.35;
     font-size:max(11.5px, min(3.7cqw, 2.6cqh)); font-weight:800; color:#7c4f1e; }
-  .result-btns { flex:none; width:100%; display:flex; gap:8px; padding-top:10px; }
+  .result-btns { flex:none; width:100%; display:flex; gap:8px; padding-top:10px;
+    /* 下余白は#resultScreen側でセーフエリア＋14pxを確保（ホームバー回避） */
+    padding-bottom:2px; }
   .result-btns button { flex:1 1 0; min-height:62px; padding:10px 2px;
     border-radius:16px; font-size:clamp(13.5px, 4.15vw, 17.5px); letter-spacing:.02em;
     white-space:nowrap; }
@@ -3477,6 +3489,7 @@
     box-shadow:0 1px 0 #075c2a, 0 5px 10px rgba(0,0,0,.5), inset 0 2px 3px rgba(255,255,255,.9); }
   #gachaScreen .pg-totals span { padding:4px 8px; font-size:11.5px; }
   .gacha-banner { position:relative; flex:none; text-align:center; padding:9px 34px 8px;
+    margin-top:6px; /* リボンの張り出し分を確保し上部ヘッダーへ近づけない */
     border-radius:16px; overflow:visible;
     background:linear-gradient(180deg,#3a2410,#241407 55%,#180d03);
     border:3px solid #d9a83c;
@@ -3495,7 +3508,7 @@
     filter:drop-shadow(0 2px 0 rgba(70,38,0,.95)) drop-shadow(0 4px 9px rgba(0,0,0,.65)); }
   .gacha-banner .gb-jp { margin-top:1px; font-size:15.5px; font-weight:800; letter-spacing:.3em;
     text-indent:.3em; color:#ffe9b0; text-shadow:0 2px 0 rgba(40,20,0,.95); white-space:nowrap; }
-  .gacha-ribbon { position:absolute; right:-7px; top:-13px; z-index:3; padding:3px 15px 4px;
+  .gacha-ribbon { position:absolute; right:6px; top:-9px; z-index:3; padding:3px 15px 4px;
     font-size:14.5px; font-weight:800; letter-spacing:.06em; color:#fff; white-space:nowrap;
     background:linear-gradient(180deg,#ff8a75,#e53935 48%,#b71c1c);
     border:2px solid #ffd75e; border-radius:5px; transform:rotate(7deg);
@@ -4400,7 +4413,9 @@
     -webkit-tap-highlight-color:transparent; }
   #loadingScreen.show { display:block; }
   .ld-bubble { position:absolute; z-index:2;
-    top:max(24px, env(safe-area-inset-top, 0px));
+    /* セーフエリア＋名札の飛び出し（-15px）＋余裕分を必ず確保し、
+       フチなし全画面でも名札上端がDynamic Island／画面上端へ触れない */
+    top:calc(env(safe-area-inset-top, 0px) + 30px);
     left:16px; right:16px; max-width:430px; margin:0 auto;
     padding:28px 18px 16px; border-radius:18px; color:#3a2412;
     background:linear-gradient(180deg,#f6ebd2,#e8d5ab);
@@ -4417,8 +4432,14 @@
     background:linear-gradient(180deg,#b81d1d,#6e0d0d);
     font-size:13.5px; font-weight:900; letter-spacing:.1em;
     box-shadow:0 5px 14px rgba(0,0,0,.6); text-shadow:0 1.5px 0 #000; }
-  .ld-guide { position:absolute; left:50%; bottom:54px; z-index:1;
-    height:min(56dvh, 540px); max-width:94vw; object-fit:contain;
+  .ld-guide { position:absolute; left:50%;
+    bottom:calc(54px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)) * 0.5);
+    z-index:1;
+    /* 頭頂部・帽子上部が吹き出し／画面上端で切れないよう、
+       セーフエリアと吹き出し分を引いた高さを上限にする（浮遊-8px込み） */
+    height:min(56dvh, 540px,
+      calc(100dvh - env(safe-area-inset-top, 0px) - 196px));
+    max-width:94vw; object-fit:contain;
     transform:translateX(-50%);
     filter:drop-shadow(0 18px 30px rgba(0,0,0,.85));
     animation:ldFloat 3.2s ease-in-out infinite; }
