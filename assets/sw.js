@@ -16,7 +16,7 @@
    Museスペース等でSWが効かない環境でも、ページ側のオンデマンド
    取得（メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-27-61";
+var VERSION = "2026-12-27-62";
 var APP_CACHE = "koin-pwa-" + VERSION;
 /* メディア差替時のみ上げる。-59では透過WebP 19件とPNGアイコン3件を
    同名・同形式で圧縮差し替えしたため上げる。差し替え分は
@@ -184,7 +184,9 @@ function storeAsset(path) {
       if (hit) return null;
       return fetch(path).then(function (res) {
         var type = (res && res.headers.get("content-type")) || "";
-        if (res && res.ok && type.indexOf("text/html") === -1) {
+        /* 全体（200）だけ保存する。206部分応答を全体として保存すると
+           以後のRange切り出しが壊れるため res.ok では判定しない */
+        if (res && res.status === 200 && type.indexOf("text/html") === -1) {
           return cache.put(path, res);
         }
         return null;
@@ -319,24 +321,57 @@ self.addEventListener("message", function (event) {
   }
 });
 
-/* Safariの音声再生は Range リクエストを送ることがある。
-   保存版（全体）から該当範囲だけ切り出して 206 で返す。 */
-function rangeResponse(req, res) {
+/* Safariの音声再生は Range リクエスト（bytes=0-1 の探り取得や
+   bytes=0- 等）を送る。保存版（全体）から該当範囲だけ切り出して
+   206 Partial Content で返す。iOS Safari は Content-Range の
+   総サイズ・Content-Length・Content-Type が正しくないと再生を
+   諦めて無音になるため、3点とも必ず付ける（Ver.2026-12-27-62）。
+   前提：res は全体（200）の完全応答であること。206部分応答を
+   ここへ渡して再切り出ししてはいけない（総サイズを誤通知する） */
+function rangeContentType(path, res) {
+  var type = (res && res.headers.get("content-type")) || "";
+  if (type && type.indexOf("application/octet-stream") === -1) return type;
+  if (/\.m4a$/i.test(path || "")) return "audio/mp4";
+  if (/\.mp3$/i.test(path || "")) return "audio/mpeg";
+  if (/\.wav$/i.test(path || "")) return "audio/wav";
+  if (/\.ogg$/i.test(path || "")) return "audio/ogg";
+  return type || "application/octet-stream";
+}
+function rangeResponse(req, res, path) {
   var range = req.headers.get("range");
   if (!range) return res;
-  var m = /bytes=(\d*)-(\d*)/.exec(range);
-  if (!m) return res;
+  var m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+  if (!m || (m[1] === "" && m[2] === "")) return res; // 複数範囲等は全体で返す
   return res.clone().arrayBuffer().then(function (buf) {
     var size = buf.byteLength;
-    var start = m[1] === "" ? Math.max(0, size - Number(m[2] || 0)) : Number(m[1]);
-    var end = m[2] === "" || m[1] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
-    if (start > end || start >= size) return res;
-    return new Response(buf.slice(start, end + 1), {
+    var start, end;
+    if (m[1] === "") { // suffix-range: bytes=-N（末尾Nバイト）
+      var suffix = Number(m[2]);
+      if (!suffix) {
+        return new Response(null, { status: 416, headers: {
+          "Content-Range": "bytes */" + size, "Content-Length": "0",
+          "Accept-Ranges": "bytes" } });
+      }
+      start = Math.max(0, size - suffix);
+      end = size - 1;
+    } else {
+      start = Number(m[1]);
+      end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+    }
+    if (start >= size || start > end) {
+      return new Response(null, { status: 416, headers: {
+        "Content-Range": "bytes */" + size, "Content-Length": "0",
+        "Accept-Ranges": "bytes" } });
+    }
+    var body = buf.slice(start, end + 1);
+    return new Response(body, {
       status: 206,
+      statusText: "Partial Content",
       headers: {
-        "Content-Type": res.headers.get("content-type") || "application/octet-stream",
+        "Content-Type": rangeContentType(path, res),
         "Content-Range": "bytes " + start + "-" + end + "/" + size,
-        "Accept-Ranges": "bytes"
+        "Accept-Ranges": "bytes",
+        "Content-Length": String(body.byteLength)
       }
     });
   }).catch(function () { return res; });
@@ -391,22 +426,36 @@ self.addEventListener("fetch", function (event) {
      裏での再取得（stale-while-revalidate）はせず通信を増やさない。
      未保存の分だけ取得し、使った分を該当層へ保存する */
   var path = pathOfUrl(url);
+  var isRange = !!req.headers.get("range");
   event.respondWith(
     caches.open(cacheNameForPath(path)).then(function (cache) {
-      return cache.match(req, { ignoreSearch: true }).then(function (hit) {
-        if (hit) return rangeResponse(req, hit);
-        return fetch(req).then(function (res) {
+      /* 照合はリクエストではなくパスで行う。audio要素のRange付き
+         リクエストは保存時リクエストとヘッダーが異なり、応答に
+         Vary があると cache.match(req) が外れてしまうため */
+      return cache.match(path, { ignoreSearch: true }).then(function (hit) {
+        if (hit) return rangeResponse(req, hit, path);
+        /* キャッシュミス時：Range付きのままサーバーへ転送すると
+           206部分応答が返り、それを全体と誤認して再切り出しすると
+           Content-Range の総サイズが壊れて iOS でBGMが無音になる
+           （bytes=0-1 なら総サイズ=2 と誤通知）。Rangeを外して
+           全体（200）を取得し、保存してから要求範囲を切り出す。
+           これでオンライン・オフライン（次回以降）とも同じ経路になる */
+        var fetchPromise = isRange ? fetch(url.href) : fetch(req);
+        return fetchPromise.then(function (res) {
           var type = (res && res.headers.get("content-type")) || "";
           if (res && type.indexOf("text/html") !== -1 &&
               (req.destination === "script" || req.destination === "style")) {
             return new Response("", { status: 502, statusText: "HTML for asset" });
           }
-          /* 全体（200）で届いた分だけ保存する。Rangeの部分応答（206）は
-             保存せずそのまま流し、BGMの鳴り始めを遅らせない */
+          /* 万一206で返ってきたら再切り出しせずそのまま流す（保存もしない） */
+          if (res && res.status === 206) return res;
           if (res && res.status === 200 && type.indexOf("text/html") === -1) {
             cache.put(path, res.clone()).catch(function () {});
           }
-          return res ? rangeResponse(req, res) : res;
+          return res ? rangeResponse(req, res, path) : res;
+        }).catch(function () {
+          /* 全体取得に失敗したら元のリクエストで最後の試行をする */
+          return isRange ? fetch(req) : Promise.reject(new Error("fetch failed"));
         });
       });
     })
