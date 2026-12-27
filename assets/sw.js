@@ -16,7 +16,7 @@
    Museスペース等でSWが効かない環境でも、ページ側のオンデマンド
    取得（メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-27-63";
+var VERSION = "2026-12-27-65";
 var APP_CACHE = "koin-pwa-" + VERSION;
 /* メディア差替時のみ上げる。-59では透過WebP 19件とPNGアイコン3件を
    同名・同形式で圧縮差し替えしたため上げる。差し替え分は
