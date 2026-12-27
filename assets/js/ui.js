@@ -164,6 +164,11 @@ ctx.ui.syncMenuState = function syncMenuState() {
   if (devTab) devTab.hidden = !D.ENABLE_DEV_TAB;
   var devPanel = document.getElementById("menuPanelDev");
   if (devPanel && !D.ENABLE_DEV_TAB) devPanel.hidden = true;
+  /* 「最新バージョンを確認」ボタン（Ver.-66）：バトル中・未終了PTM中は
+     無効化＋注記。判定・確認処理は index.html のPWAスクリプト側 */
+  if (window.CPC_UPDATE && window.CPC_UPDATE.syncMenu) {
+    window.CPC_UPDATE.syncMenu();
+  }
 };
 
 ctx.ui.openMenuModal = function openMenuModal() {
