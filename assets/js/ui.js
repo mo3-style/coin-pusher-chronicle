@@ -1,0 +1,5827 @@
+/* COIN PUSHER CHRONICLE メニュー系画面・モーダル・リザルト・設定UI（Step 3分離）
+   index.html 本体から移したTOP／ロード、ホーム・下部ナビ・ティッカー・カルーセル・戦績、
+   クエスト選択、リザルト＆ボール開封、編成、図鑑、覚醒、ガチャ、
+   歯車メニュー・スライダー・音ON/OFF・省電力/テストスイッチ・リセット結線。
+   挙動・見た目・物理値・初期配置・バランス・ギミック・演出・音声・
+   スリープ保存復元・セーブ互換性は分離前と完全同一。
+   本体とは window.CPC.createUi(ctx) で接続する。共通コンテキスト
+   ctx（{ data, state, save, audio, phys, battle, ptm, ui }）は起動
+   ブートストラップで生成され、createBattle / createPtm / createUi に
+   同一の ctx が渡る。複数ファイルから読み書きするプリミティブ状態は
+   ctx.state、セーブ・進行・覚醒計算・パーティ管理は ctx.save に集約し、
+   本モジュールの関数は ctx.ui.* として登録する（コピーによる
+   参照ズレ防止）。初期化（変数初期値・イベント結線）は ctx.ui.init()
+   にまとめ、ブートストラップが battle → ptm → ui の順で呼ぶ。 */
+window.CPC = window.CPC || {};
+window.CPC.createUi = function (ctx) {
+"use strict";
+var D = ctx.data;
+
+ctx.ui.isMenuModalOpen = function isMenuModalOpen() {
+  var el = document.getElementById("menuModal");
+  return !!(el && el.classList.contains("open"));
+};
+
+/* ===== 設定メニュー3タブ（Ver.2026-12-25-23） =====
+   設定／遊び方／検証。検証タブは ENABLE_DEV_TAB（data.jsの
+   単一フラグ）が false のときタブ・パネルごと非表示になる */
+ctx.ui.selectMenuTab = function selectMenuTab(name) {
+  if (name === "dev" && !D.ENABLE_DEV_TAB) name = "settings";
+  ["settings", "help", "dev"].forEach(function (key) {
+    var tab = document.querySelector('[data-menu-tab="' + key + '"]');
+    var panel = document.getElementById(
+      key === "settings" ? "menuPanelSettings"
+      : key === "help" ? "menuPanelHelp" : "menuPanelDev");
+    if (tab) {
+      tab.classList.toggle("active", key === name);
+      tab.setAttribute("aria-selected", key === name ? "true" : "false");
+    }
+    if (panel) {
+      panel.classList.toggle("active", key === name);
+      panel.hidden = key !== name;
+    }
+  });
+  ctx.state.menuTab = name;
+};
+
+/* メニュー内の確認パネル（やり直し・中断・珠進捗リセット用。
+   ネイティブconfirmは使わずメニュー内で完結させる） */
+ctx.ui.askMenuConfirm = function askMenuConfirm(title, body, okLabel, fn) {
+  var box = document.getElementById("menuConfirm");
+  if (!box) { fn(); return; }
+  document.getElementById("menuConfirmTitle").textContent = title;
+  document.getElementById("menuConfirmBody").textContent = body;
+  document.getElementById("menuConfirmOk").textContent = okLabel || "実行する";
+  ctx.state.menuConfirmFn = fn;
+  box.hidden = false;
+  var card = box.closest(".menu-card");
+  if (card) card.scrollTop = 0;
+};
+
+ctx.ui.hideMenuConfirm = function hideMenuConfirm() {
+  var box = document.getElementById("menuConfirm");
+  if (box) box.hidden = true;
+  ctx.state.menuConfirmFn = null;
+};
+
+ctx.ui.isPtmBattle = function isPtmBattle() {
+  return typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun &&
+    ctx.state.ptmRun.inBattle;
+};
+
+/* 開くたびに現在画面へ合わせて表示・有効/無効を同期する */
+ctx.ui.syncMenuState = function syncMenuState() {
+  var inBattle = ctx.state.screen === "battle";
+  var ptmBattle = ctx.ui.isPtmBattle();
+  var clearSeq = ctx.state.finishPhase > 0 ||
+    (ptmBattle && ctx.state.ptmRun.transitioning);
+  var actions = document.getElementById("menuBattleActions");
+  if (actions) actions.hidden = !inBattle;
+  /* 名前変更・チュートリアル再体験はバトル中メニューに出さない */
+  var introActions = document.getElementById("menuIntroActions");
+  if (introActions) introActions.hidden = inBattle;
+  var menuName = document.getElementById("menuPlayerName");
+  if (menuName) menuName.textContent = ctx.ui.playerDisplayName();
+  /* PTM遊び方再体験（Ver.-54）：RANK 10以上で有効。PTMラン中・
+     通常チュートリアル／導線中は進行を壊さないよう無効化する */
+  var ptmReplayBtn = document.getElementById("menuPtmTutorialReplayBtn");
+  if (ptmReplayBtn) {
+    var ptmReplayOk = ctx.save.profile && ctx.save.profile.rank >= 10 &&
+      !(ctx.state.ptmRun && !ctx.state.ptmRun.finished) &&
+      !ctx.state.tutorial && !ctx.state.prologue &&
+      !ctx.state.postGachaGuide;
+    ptmReplayBtn.disabled = !ptmReplayOk;
+    ptmReplayBtn.title = (ctx.save.profile && ctx.save.profile.rank >= 10)
+      ? "" : "RANK 10で解放";
+  }
+  ["resetBtn", "menuRetreatBtn"].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.disabled = !!clearSeq;
+  });
+  var note = document.getElementById("menuBattleNote");
+  if (note) note.hidden = !clearSeq;
+  /* 検証：3色即投下・現ステージ進捗リセットは通常クエスト中のみ */
+  var normalQuest = inBattle && !ptmBattle && !ctx.state.battleOver &&
+    ctx.state.finishPhase === 0;
+  ["devDropBlue", "devDropRed", "devDropGold", "devStageResetBtn"]
+    .forEach(function (id) {
+      var b = document.getElementById(id);
+      if (b) b.disabled = !normalQuest;
+    });
+  var dropNote = document.getElementById("devDropNote");
+  if (dropNote) {
+    dropNote.textContent = normalQuest
+      ? "盤面へ即テスト投下（メニューを閉じて盤面に出現します）"
+      : "盤面へ即テスト投下（通常クエスト中のみ）";
+  }
+  var forceSel = document.getElementById("ballForceSel");
+  if (forceSel) forceSel.value = ctx.state.ballForceColor || "";
+  /* 検証：スキル検証3点（Ver.2026-12-26-33）。仮解放／仮覚醒は
+     バトル・PTMラン・リザルト中は切替不可でdisabled、ゲージMAXは
+     バトル中（通常・PTM）のみ有効。DEV中はセーブ初期化も無効 */
+  var devBlocked = !D.ENABLE_DEV_TAB ||
+    (typeof ctx.save.devToggleBlocked === "function" &&
+      ctx.save.devToggleBlocked());
+  [["devUnlockBtn", ctx.state.devUnlockAll],
+   ["devAwakenBtn", ctx.state.devAwakenAll],
+   ["devRank10Btn", ctx.state.devRank10]].forEach(function (pair) {
+    var b = document.getElementById(pair[0]);
+    if (!b) return;
+    b.textContent = pair[1] ? "ON" : "OFF";
+    b.classList.toggle("on", !!pair[1]);
+    b.setAttribute("aria-pressed", pair[1] ? "true" : "false");
+    b.disabled = devBlocked;
+  });
+  var rank10Btn = document.getElementById("devRank10Btn");
+  if (rank10Btn && !ctx.state.devRank10 &&
+      (ctx.state.tutorial || ctx.state.prologue ||
+       ctx.state.introGachaGuide || ctx.state.postGachaGuide)) {
+    rank10Btn.disabled = true; // 導入導線の進行中はON不可（OFFは常に可）
+  }
+  var devNote = document.getElementById("devTestNote");
+  if (devNote) {
+    devNote.textContent = devBlocked && D.ENABLE_DEV_TAB
+      ? "バトル／PTMラン／リザルト中は仮解放・仮覚醒・仮RANK 10を切り替えられません"
+      : ctx.state.devRank10
+        ? "仮RANK 10（テスト中・セーブ停止中）：本セーブ・PTM到達報酬は書き換わりません。OFFで元のRANK・視聴状態へ復元し、再度ONで何度でも再テストできます"
+        : (ctx.state.devUnlockAll || ctx.state.devAwakenAll)
+          ? "DEV仮解放中：セーブ・スリープ保存を停止中。すべてOFFで元の所持・覚醒・編成へ復元します"
+          : "いずれかONの間はセーブ・スリープ保存を停止し、すべてOFFで元の所持・覚醒・編成・RANKへ復元します";
+  }
+  var skillMaxBtn = document.getElementById("devSkillMaxBtn");
+  if (skillMaxBtn) {
+    skillMaxBtn.disabled = !D.ENABLE_DEV_TAB || !inBattle ||
+      ctx.state.battleOver ||
+      (ptmBattle && (ctx.state.ptmRun.transitioning ||
+        ctx.state.ptmRun.finished));
+  }
+  var dataResetBtn = document.getElementById("dataResetBtn");
+  if (dataResetBtn) {
+    dataResetBtn.disabled = typeof ctx.save.devTestActive === "function" &&
+      ctx.save.devTestActive();
+  }
+  var devTab = document.getElementById("menuTabDev");
+  if (devTab) devTab.hidden = !D.ENABLE_DEV_TAB;
+  var devPanel = document.getElementById("menuPanelDev");
+  if (devPanel && !D.ENABLE_DEV_TAB) devPanel.hidden = true;
+};
+
+ctx.ui.openMenuModal = function openMenuModal() {
+  var el = document.getElementById("menuModal");
+  if (!el || el.classList.contains("open")) return;
+  ctx.state.menuOpenedAt = performance.now();
+  /* メニュー開閉は音声復帰トリガー。あわせてBGMを止めずに約78%へ
+     滑らかに下げる（サウンドOFF時は無音のまま。基準音量は不変） */
+  if (typeof ctx.audio.ensureAudioReady === "function") ctx.audio.ensureAudioReady(true);
+  if (typeof ctx.audio.setBgmDucked === "function") ctx.audio.setBgmDucked(true);
+  if (typeof ctx.audio.cancelCoinClicks === "function") {
+    ctx.audio.cancelCoinClicks(); // 一時停止中は硬貨SEを鳴らさない
+  }
+  /* 完全一時停止：WAVE遷移・カットイン終了・開幕演出タイマーも
+     止め、閉じた瞬間に残り時間から再開する（battle.pauseForMenu） */
+  if (typeof ctx.battle.pauseForMenu === "function") ctx.battle.pauseForMenu();
+  ctx.ui.hideMenuConfirm();
+  ctx.ui.selectMenuTab("settings"); // 初期表示は設定タブ
+  ctx.ui.syncMenuState();
+  el.classList.add("open");
+  var card = el.querySelector(".menu-card");
+  if (card) card.scrollTop = 0;
+};
+
+/* skipResume=true は撤退・やり直し・データ初期化など、閉じた後に
+   バトルへ戻らない遷移用（止めたタイマーを復活させない） */
+ctx.ui.closeMenuModal = function closeMenuModal(skipResume) {
+  var el = document.getElementById("menuModal");
+  if (!el || !el.classList.contains("open")) return;
+  el.classList.remove("open");
+  ctx.ui.hideMenuConfirm();
+  /* 閉じたらBGMを基準音量へ戻す（撤退・やり直し・リザルト遷移でも
+     音量がズレないよう skipResume でも必ず戻す）＋音声復帰 */
+  if (typeof ctx.audio.setBgmDucked === "function") ctx.audio.setBgmDucked(false);
+  if (typeof ctx.audio.ensureAudioReady === "function") ctx.audio.ensureAudioReady(true);
+  var now = performance.now();
+  var dur = ctx.state.menuOpenedAt ? Math.max(0, now - ctx.state.menuOpenedAt) : 0;
+  ctx.state.menuOpenedAt = 0;
+  if (skipResume) return;
+  if (typeof ctx.audio.resumeOpeningCoinSequence === "function") {
+    ctx.audio.resumeOpeningCoinSequence(); // 未来の開幕着地分だけ再開
+  }
+  if (typeof ctx.state.lastT === "number") ctx.state.lastT = now;
+  if (typeof ctx.state.ptmLastTickAt === "number") ctx.state.ptmLastTickAt = now;
+  /* ウォッチドッグの時間監視（バナー・WAVE遷移・全滅・カットイン）は
+     メニュー開放中の経過時間を数えず、閉じた直後にも誤発火させない */
+  if (dur > 0) {
+    if (typeof ctx.state.bannerShownAt === "number" && ctx.state.bannerShownAt) ctx.state.bannerShownAt += dur;
+    if (typeof ctx.state.waveTransitionSince === "number" && ctx.state.waveTransitionSince) {
+      ctx.state.waveTransitionSince += dur;
+    }
+    if (typeof ctx.state.allDownSince === "number" && ctx.state.allDownSince) ctx.state.allDownSince += dur;
+    if (typeof ctx.state.cutinStartedAt === "number" && ctx.state.cutinStartedAt &&
+        typeof ctx.state.cutinActive !== "undefined" && ctx.state.cutinActive) {
+      ctx.state.cutinStartedAt += dur;
+    }
+  }
+  /* WAVE遷移・カットイン・開幕演出を残り時間から再開する */
+  if (typeof ctx.battle.resumeFromMenu === "function") {
+    ctx.battle.resumeFromMenu(dur);
+  }
+};
+
+ctx.ui.applyEcoMode = function applyEcoMode() {
+  document.body.classList.toggle("eco-mode", ctx.state.ecoMode);
+  if (typeof ctx.phys.renderer !== "undefined" && ctx.phys.renderer) {
+    ctx.phys.renderer.setPixelRatio(ctx.save.rendererPixelRatio());
+    if (typeof ctx.phys.resize === "function") ctx.phys.resize(); // バッファサイズへ即反映
+  }
+  ctx.save.updateEcoTestBadge();
+};
+
+ctx.ui.syncEcoTestUI = function syncEcoTestUI() {
+  var ecoBtn = document.getElementById("ecoModeBtn");
+  if (ecoBtn) {
+    ecoBtn.textContent = ctx.state.ecoMode ? "ON" : "OFF";
+    ecoBtn.classList.toggle("on", ctx.state.ecoMode);
+    ecoBtn.setAttribute("aria-pressed", ctx.state.ecoMode ? "true" : "false");
+  }
+  var t60Btn = document.getElementById("ptmTest60Btn");
+  if (t60Btn) {
+    t60Btn.textContent = ctx.state.ptmTest60 ? "ON" : "OFF";
+    t60Btn.classList.toggle("on", ctx.state.ptmTest60);
+    t60Btn.setAttribute("aria-pressed", ctx.state.ptmTest60 ? "true" : "false");
+  }
+  var sel = document.getElementById("ptmForceGimmickSel");
+  if (sel) sel.value = ctx.state.ptmForceGimmick;
+  ctx.save.updateEcoTestBadge();
+};
+
+/* ================= ミッション選択・リザルトの画面遷移 ================= */
+ctx.ui.fmtTime = function fmtTime(ms) {
+  var cs = Math.floor(ms / 10), s = Math.floor(cs / 100), m = Math.floor(s / 60);
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  return pad(m) + ":" + pad(s % 60) + "." + pad(cs % 100);
+};
+
+ctx.ui.updateAreaBallRate = function updateAreaBallRate() {
+  var el = document.getElementById("areaBallRate");
+  if (!el) return;
+  if (ctx.state.questView !== "stages") { // 第1層は簡潔な1行案内
+    el.textContent = "エリアを選んで難易度へ進もう";
+    return;
+  }
+  /* 本番固定（蒼88・紅10・金2）。検証の珠ドロップ強制は
+     バトル内の抽選だけに効き、この案内表示は変えない */
+  el.innerHTML = "蒼珠<b>88%</b>・紅珠<b>10%</b>・金珠<b>2%</b>／全枠コンプで報酬GET！";
+};
+
+/* スキル表示行（箱専用N4体は「スキル：なし」） */
+ctx.ui.skillLineHtml = function skillLineHtml(mon) {
+  if (mon.noSkill) return "<b>スキル：なし</b>（通常攻撃のみ）";
+  return "<b>" + mon.skillName + "</b>：" + ctx.save.skillDescEff(mon);
+};
+
+/* 珠スロット1枠（クエストカード／リザルト共通）。
+   未入手＝暗色背景＋青／赤／金の？ボール＋蒼珠／紅珠／金珠ラベル、
+   開放済み＝モンスター点灯（ラベルなし・枠色のみで色種別表示） */
+ctx.ui.boxSlotHtml = function boxSlotHtml(box, opened, extraClass) {
+  var mon = ctx.save.MONSTERS[box.id];
+  var colorLabel = box.color === "gold" ? "金珠"
+    : box.color === "red" ? "紅珠" : "蒼珠";
+  if (!opened) {
+    return '<span class="m-slot box-slot ' + box.color + (extraClass || "") +
+      '" role="img" aria-label="未入手の' + colorLabel + '枠">' +
+      '<span class="m-orb ' + box.color + '" aria-hidden="true"></span>' +
+      '<span class="m-box-label">' + colorLabel + "</span></span>";
+  }
+  /* 透過立ち絵（battleSprite）＋属性グラデーション背景で全身表示
+     （珠専用N4体もVer.2026-12-26-28で同じ表示に統一） */
+  return '<span class="m-slot box-slot opened sprite-slot elem-' + mon.element +
+    " " + box.color + (extraClass || "") +
+    '" data-mon-detail="' + mon.id + '" role="button" tabindex="0" aria-label="開放済みの' +
+    colorLabel + "枠：" + mon.name + '。タップで詳細">' +
+    '<img class="sprite-img" draggable="false" src="' + mon.battleSprite + '" alt="' + mon.name +
+    '"></span>';
+};
+
+/* コンプ報酬枠（旧BONUS位置）：アイコン＋レアバッジ＋ラベル、
+   初回コンプ達成後はGET!スタンプ */
+ctx.ui.compSlotHtml = function compSlotHtml(def, claimed, extraClass) {
+  var mon = ctx.save.MONSTERS[def.comp];
+  /* コンプ報酬も透過立ち絵＋属性グラデーションで全身表示 */
+  var compImg = '<img class="sprite-img" draggable="false" src="' + mon.battleSprite +
+    '" alt="' + mon.name + '">';
+  return '<span class="m-slot comp-slot' + (claimed ? " claimed" : "") +
+    " sprite-slot elem-" + mon.element +
+    (extraClass || "") + '" data-mon-detail="' + mon.id +
+    '" data-mon-detail-reveal="1" role="button" tabindex="0" aria-label="コンプ報酬 ' + mon.name +
+    "（" + mon.rarity + "）" + (claimed ? "取得済み" : "未取得") +
+    '。タップで詳細">' +
+    '<span class="comp-label">コンプ報酬</span>' + compImg +
+    '<span class="comp-rarity">' + mon.rarity + "</span>" +
+    (claimed ? '<span class="comp-stamp">GET!</span>' : "") + "</span>";
+};
+
+/* 難易度帯クラス（将来「極・上級」をデータ追加するだけで
+   .diff-extreme が付く。現行データは初級／中級／上級のみ） */
+ctx.ui.diffClass = function diffClass(m) {
+  var d = String(m.difficulty || ""), lv = String(m.level || "");
+  if (d.indexOf("extreme") >= 0 || lv.indexOf("極") >= 0) return "diff-extreme";
+  if (/beginner$/.test(d) || lv === "初級") return "diff-beginner";
+  if (/middle$/.test(d) || lv === "中級") return "diff-intermediate";
+  return "diff-advanced"; // upper／上級
+};
+
+/* エリア単位の箱・コンプ進捗（第1層バナー表示用。集計のみで
+   Phase2-Aの確率・割り当て・コンプ判定には触れない） */
+ctx.ui.areaProgress = function areaProgress(areaId) {
+  var boxOpened = 0, boxTotal = 0, compDone = 0, compTotal = 0;
+  ctx.save.MISSIONS.forEach(function (m) {
+    if (m.area !== areaId) return;
+    var def = ctx.save.STAGE_BOXES[m.difficulty];
+    if (!def) return;
+    boxTotal += def.boxes.length;
+    def.boxes.forEach(function (_, bi) {
+      if (m.boxes && m.boxes[bi]) boxOpened++;
+    });
+    compTotal++;
+    if (m.compClaimed) compDone++;
+  });
+  return { boxOpened: boxOpened, boxTotal: boxTotal,
+    compDone: compDone, compTotal: compTotal };
+};
+
+/* 左下scroll誘導＋下端フェード＋右端細インジケーターの表示判定。
+   スクロール余地があり最下部（残り20px）未到達の間だけ表示し、
+   最下部到達・スクロール不要時はフェードアウト／非表示にする */
+ctx.ui.updateQuestScrollGuide = function updateQuestScrollGuide() {
+  var list = document.getElementById("missionList");
+  var guide = document.getElementById("questScrollGuide");
+  if (!list || !guide) return;
+  var max = list.scrollHeight - list.clientHeight;
+  var remaining = max - list.scrollTop;
+  var show = max > 4 && remaining > 20;
+  guide.classList.toggle("show", show);
+  var fade = document.getElementById("questScrollFade");
+  if (fade) fade.classList.toggle("show", show);
+  var rail = document.getElementById("questScrollRail");
+  var thumb = document.getElementById("questScrollThumb");
+  if (rail && thumb) {
+    rail.classList.toggle("show", max > 4);
+    if (max > 4) {
+      var railH = rail.clientHeight;
+      var thumbH = Math.max(28, Math.round(railH * list.clientHeight / list.scrollHeight));
+      thumb.style.height = thumbH + "px";
+      thumb.style.transform = "translateY(" +
+        Math.round((railH - thumbH) * list.scrollTop / max) + "px)";
+    }
+  }
+};
+
+/* クエスト段階解放（案1・Ver.-36）：初期はエリア1初級のみ。
+   各エリア内は初級→中級→上級、前エリア上級→次エリア初級。
+   ミッションはエリア順に並ぶため「直前ステージのクリア」で
+   一括判定でき、クリア済み自体も解放扱い（既存セーブの
+   既得権保護：クリア済み・その先が閉じることはない） */
+ctx.ui.missionUnlocked = function missionUnlocked(idx) {
+  var m = ctx.save.MISSIONS[idx];
+  if (!m) return false;
+  if (idx === 0 || m.cleared) return true;
+  var prev = ctx.save.MISSIONS[idx - 1];
+  return !!(prev && prev.cleared);
+};
+ctx.ui.areaUnlocked = function areaUnlocked(areaId) {
+  var idx = ctx.save.MISSIONS.findIndex(function (m) {
+    return m.area === areaId;
+  });
+  return idx >= 0 && ctx.ui.missionUnlocked(idx);
+};
+ctx.ui.missionLockText = function missionLockText(idx) {
+  var prev = ctx.save.MISSIONS[idx - 1];
+  if (!prev) return "";
+  return "🔒 " + prev.name + "・" + prev.level + "をクリアで解放";
+};
+
+/* クエスト2階層描画（単一ステート questView: areas／stages＋
+   selectedArea）。resetScroll=true の遷移ではリスト先頭へ戻して
+   scroll誘導を再評価する */
+ctx.ui.renderMission = function renderMission(resetScroll) {
+  if (ctx.state.questView !== "stages") ctx.state.questView = "areas";
+  var inStages = ctx.state.questView === "stages";
+  document.getElementById("profileName").textContent = ctx.save.profile.name;
+  document.getElementById("profileRank").textContent = ctx.save.profile.rank;
+  document.getElementById("profileExpText").textContent =
+    "あと " + ctx.battle.fmtNum(Math.max(0, ctx.save.profile.expNext - ctx.save.profile.exp));
+  document.getElementById("profileExpFill").style.width =
+    Math.min(100, ctx.save.profile.exp / ctx.save.profile.expNext * 100) + "%";
+  document.getElementById("profileCoins").textContent = ctx.battle.fmtNum(ctx.save.profile.coins);
+  ctx.ui.updateAreaBallRate();
+  ctx.ui.updateMenuActionButtons();
+  document.getElementById("areaName").textContent = inStages
+    ? ctx.save.AREAS[ctx.state.selectedArea].name // 第2層はエリア名のみ中央（見切れ防止）
+    : "クエストエリア選択";
+  document.getElementById("areaBackBtn").setAttribute("aria-label",
+    inStages ? "エリア一覧へ戻る" : "ホームへ戻る");
+  var screen = document.getElementById("missionScreen");
+  screen.classList.toggle("quest-stages", inStages);
+  screen.classList.toggle("area2", inStages && ctx.state.selectedArea === 2);
+  screen.classList.toggle("area3", inStages && ctx.state.selectedArea === 3);
+  screen.classList.toggle("area4", inStages && ctx.state.selectedArea === 4);
+  var html = "";
+  if (!inStages) {
+    /* 第1層：エリア一覧（AREASを縦に増やすだけで将来エリア・
+       イベント枠もそのまま並ぶリスト構造） */
+    Object.keys(ctx.save.AREAS).map(Number).sort(function (a, b) { return a - b; })
+      .forEach(function (a) {
+        var prog = ctx.ui.areaProgress(a);
+        var complete = prog.compTotal > 0 && prog.compDone >= prog.compTotal;
+        var pct = prog.boxTotal ? Math.round(prog.boxOpened / prog.boxTotal * 100) : 0;
+        var unlocked = ctx.ui.areaUnlocked(a);
+        var firstIdx = ctx.save.MISSIONS.findIndex(function (m) {
+          return m.area === a;
+        });
+        html += '<button class="area-card area-theme-' + a +
+          (unlocked ? "" : " locked") + '" type="button" data-area="' + a +
+          '" aria-label="エリア' + a + " " + ctx.save.AREAS[a].name +
+          (unlocked ? 'の難易度選択へ' : '（ロック中）') + '">' +
+          '<span class="ac-no" aria-hidden="true">' + a + "</span>" +
+          '<span class="ac-main">' +
+          '<span class="ac-title">エリア' + a + "｜" + ctx.save.AREAS[a].name + "</span>" +
+          (unlocked
+            ? '<span class="ac-progress"><span>珠 ' + prog.boxOpened + "/" + prog.boxTotal +
+              '</span><span>コンプ ' + prog.compDone + "/" + prog.compTotal + "</span>" +
+              (complete ? '<span class="ac-complete">COMPLETE!!</span>' : "") + "</span>" +
+              '<span class="ac-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>'
+            : '<span class="ac-progress"><span class="ac-lock">' +
+              ctx.ui.missionLockText(firstIdx) + "</span></span>") +
+          '</span><span class="ac-arrow" aria-hidden="true">' +
+          (unlocked ? "›" : "🔒") + "</span></button>";
+      });
+  } else {
+    /* 第2層：選択エリアの難易度カード（将来「極・上級」も
+       データ追加だけで4枚目として並ぶ） */
+    if (ctx.state.selectedArea === 2) {
+      html += '<div class="quest-area-tip">💡 左壁（エリア1初級コンプ報酬のリーフホーン）や対策編成を揃えて挑もう！時限ボムは手前に落として解除！</div>';
+    }
+    ctx.save.MISSIONS.forEach(function (m, idx) {
+      if (m.area !== ctx.state.selectedArea) return;
+      var unlocked = ctx.ui.missionUnlocked(idx);
+      var boxDef = ctx.save.STAGE_BOXES[m.difficulty];
+      var slots = boxDef.boxes.map(function (box, bi) {
+        return ctx.ui.boxSlotHtml(box, !!(m.boxes && m.boxes[bi]));
+      }).join("") + ctx.ui.compSlotHtml(boxDef, !!m.compClaimed);
+      var record = !unlocked
+        ? '<span class="rec-label">解放条件</span><span>' +
+          ctx.ui.missionLockText(idx) + "</span>"
+        : m.cleared
+        ? '<span class="rec-label">レコード</span><span>◎ ' + ctx.battle.fmtNum(m.recordCoins) +
+          ' 枚</span><span class="rec-time">TIME ' + ctx.ui.fmtTime(m.recordTimeMs) + "</span>"
+        : '<span class="rec-label">レコード</span><span>まだクリアしていない</span>';
+      html += '<article class="mission-card ' + ctx.ui.diffClass(m) +
+        (m.cleared ? " cleared" : "") + (unlocked ? "" : " locked") +
+        (m.area === 2 ? " area2" : m.area === 3 ? " area3"
+          : m.area === 4 ? " area4" : "") + '">' +
+        (m.cleared ? '<div class="clear-badge"><span>CLEAR!</span></div>' : "") +
+        '<div class="m-ribbon">' + m.name + "・" + m.level + "</div>" +
+        '<div class="m-record">' + record + "</div>" +
+        '<div class="m-mid">' + slots + "</div>" +
+        (m.gimmick ? '<div class="m-gimmick">' + m.gimmick + '</div>' : "") +
+        '<div class="m-foot"><span class="m-meta"><span class="meta-label">ラウンド</span>' +
+        ctx.save.STAGE_DIFFICULTY[m.difficulty].waves.length +
+        ' ／ EXP ' + m.exp + '</span>' +
+        '<button class="start-btn" type="button" data-mission="' + idx + '"' +
+        (unlocked ? "" : " disabled") +
+        ' aria-label="' + m.name + "・" + m.level +
+        (unlocked ? 'をスタート">スタート' : '（ロック中）">🔒 ロック中') +
+        "</button></div>" +
+        "</article>";
+    });
+  }
+  var list = document.getElementById("missionList");
+  list.innerHTML = html;
+  list.querySelectorAll(".area-card").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.audio.enterMenuBgm();
+      var areaId = parseInt(btn.getAttribute("data-area"), 10);
+      if (!ctx.ui.areaUnlocked(areaId)) return; // ロック中エリアへ遷移しない
+      ctx.state.selectedArea = areaId;
+      ctx.state.questView = "stages";
+      ctx.ui.renderMission(true);
+      ctx.ui.preloadAreaAssets(ctx.state.selectedArea);
+    });
+  });
+  list.querySelectorAll(".start-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ctx.ui.startMission(parseInt(btn.getAttribute("data-mission"), 10));
+    });
+  });
+  if (resetScroll) list.scrollTop = 0;
+  ctx.ui.updateQuestScrollGuide();
+  requestAnimationFrame(ctx.ui.updateQuestScrollGuide);
+};
+
+ctx.ui.resetCounters = function resetCounters() {
+  ctx.state.fallenCount = 0; ctx.state.combo = 0;
+  ctx.battle.resetBattleSystems();
+  ctx.state.laneCounts = [0,0,0,0,0]; ctx.state.laneBoxCounts = [0,0,0,0,0];
+  ctx.state.laneStock = [0,0,0,0,0]; ctx.state.laneCharge = [0,0,0,0,0];
+  ctx.state.activePointers = {};
+  ctx.battle.cancelCoinRain();
+  ctx.state.comboEl.classList.remove("show");
+  document.body.classList.remove("fever");
+};
+
+/* スタート／もう一度遊ぶ：このタップで音が有効化され、開幕セットアップ
+   演出からバトルが始まる（追加タップは不要）。BGMはメニュー曲／
+   クリア曲を止めて通常バトル曲へ切り替える（resetBattle内の
+   initWaveでも同じ指定になる） */
+/* バトル開始前にロード画面（案内役TIPS）を挟む。
+   スリープ再開・再開画面からの再スタートは skipLoading で即開始 */
+ctx.ui.startMission = function startMission(idx, skipLoading) {
+  if (!ctx.ui.missionUnlocked(idx)) return; // ロック中ステージ開始ガード
+  if (typeof ctx.ui.cancelPtmTutorial === "function") {
+    ctx.ui.cancelPtmTutorial(); // 通常クエスト開始時は案内を畳む（Ver.-54）
+  }
+  /* 導線中にそのまま出撃したら案内は終了して通常プレイへ（Ver.-52） */
+  if (ctx.state.postGachaGuide ||
+      (typeof ctx.ui.postGachaGuidePending === "function" &&
+       ctx.ui.postGachaGuidePending())) ctx.ui.completePostGachaGuide();
+  if (skipLoading) { ctx.ui.startMissionNow(idx); return; }
+  ctx.audio.ensureAudio(true);
+  ctx.ui.showLoadingScreen(function () { ctx.ui.startMissionNow(idx); });
+};
+
+ctx.ui.startMissionNow = function startMissionNow(idx) {
+  ctx.audio.ensureAudio(true);
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun) { // 通常クエスト開始時はPTMを破棄
+    ctx.state.ptmRun = null;
+    document.body.classList.remove("ptm-battle", "ptm-hurry");
+    if (typeof ctx.ptm.ptmHideScreens === "function") ctx.ptm.ptmHideScreens();
+  }
+  ctx.battle.clearSleepSave(); // 新規バトル開始で古いスリープ保存は消去
+  ctx.ui.cancelResultOpening(); // リザルト自動開封の途中なら止める
+  ctx.state.currentMissionIndex = idx;
+  ctx.state.selectedArea = ctx.save.MISSIONS[idx].area || 1;
+  ctx.state.questView = "stages"; // バトル後は直前エリアの難易度選択へ戻る
+  ctx.state.screen = "battle";
+  ctx.state.resultCounted = false;
+  ctx.state.battleStartAt = 0; ctx.state.clearTimeMs = 0; ctx.state.clearTimeFrozen = false;
+  document.getElementById("homeScreen").classList.remove("show");
+  document.getElementById("missionScreen").classList.remove("show");
+  document.getElementById("resultScreen").classList.remove("show");
+  ctx.ui.closePartyGachaScreens();
+  ctx.ui.setBottomNav(false); // バトル中は下部ナビ非表示
+  ctx.battle.hideBattleBanner();
+  ctx.battle.resetBattle(); // WAVE 1/3・敵HP・ターン・プレイヤーHP・保持ボールを初期状態へ
+  ctx.ui.prefetchPartyCutinImages(); // スキル発動時にカットインが遅れないよう先読み
+  ctx.audio.setBgm(ctx.battle.battleBgmId()); // メニュー曲／クリア曲を止めて通常バトル曲（エリア別）を開始
+  ctx.ui.resetCounters();
+  ctx.battle.startOpeningSetup(); // 初期配置完了状態で即スタート
+  ctx.battle.updateHud();
+  ctx.battle.syncBattleLoop(); // バトル開始：描画ループ開始
+};
+
+/* ミッション選択へ戻る（リザルト／ゲームオーバーから）。
+   裏の盤面は初期配置に戻し、次のスタートに備える。BGMは遷移した
+   瞬間にクリア曲を止めてメニュー曲を開始する（ゲームオーバー時は
+   既にメニュー曲なので止め直さずそのまま継続する） */
+ctx.ui.goMissionSelect = function goMissionSelect() {
+  if (typeof ctx.ui.cancelPtmTutorial === "function") {
+    ctx.ui.cancelPtmTutorial();
+  }
+  ctx.audio.ensureAudio(true);
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun) {
+    ctx.state.ptmRun = null;
+    document.body.classList.remove("ptm-battle", "ptm-hurry");
+    if (typeof ctx.ptm.ptmHideScreens === "function") ctx.ptm.ptmHideScreens();
+  }
+  ctx.battle.clearSleepSave(); // ミッション選択へ戻ったらスリープ保存は消去
+  ctx.audio.enterMenuBgm(); // バトル／クリア曲を即完全停止してメニュー曲へ
+  ctx.ui.cancelResultOpening(); // リザルト自動開封の途中なら止める
+  ctx.state.screen = "mission";
+  document.getElementById("homeScreen").classList.remove("show");
+  document.getElementById("resultScreen").classList.remove("show");
+  ctx.ui.closePartyGachaScreens();
+  ctx.battle.hideBattleBanner();
+  ctx.battle.cancelOpeningSetup();
+  ctx.state.selectedArea = ctx.save.MISSIONS[ctx.state.currentMissionIndex].area || 1;
+  ctx.state.questView = "stages"; // 周回テンポ維持：直前エリア第2層へ直接
+  document.body.classList.remove("area2", "area3", "area4", "swell-active",
+    "tremor-warn", "freeze-active", "fullmoon", "avalanche-warn",
+    "snow-gimmick");
+  ctx.battle.resetBattle(true); // 盤面リセットではBGMを切り替えない
+  ctx.ui.resetCounters();
+  ctx.phys.buildPile();
+  ctx.state.openingActive = true; // 選択画面の間は投入・スキルをロックする
+  ctx.battle.updateHud();
+  ctx.ui.renderMission(true);
+  document.getElementById("missionScreen").classList.add("show");
+  ctx.ui.setBottomNav(true, "quest");
+  ctx.ui.updateQuestScrollGuide();
+  ctx.audio.enterMenuBgm(); // 表示完了時点でもメニュー曲であることを保証（継続中は止め直さない）
+  ctx.battle.syncBattleLoop(); // 非バトル画面：描画ループ完全停止
+};
+
+ctx.ui.setBottomNav = function setBottomNav(visible, active) {
+  document.body.classList.toggle("bottom-nav-on", !!visible);
+  if (active) ctx.state.bottomNavActive = active;
+  document.querySelectorAll("#bottomNav button").forEach(function (btn) {
+    var on = btn.getAttribute("data-nav") === ctx.state.bottomNavActive;
+    btn.classList.toggle("active", on);
+    if (on) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+};
+
+ctx.ui.preloadAreaAssets = function preloadAreaAssets(a) {
+  if (a === 2) { // エリア2の敵画像と専用背景を先読みして開始時の遅れを防ぐ
+    ctx.battle.preloadPirateBg();
+    ["kamomeppo", "yadobarrel", "penguid", "cocogani", "krakes", "leviard"].forEach(function (id) {
+      var pre = new Image(); pre.src = ctx.save.MONSTERS[id].battleSprite;
+    });
+  }
+  if (a === 3) { // エリア3の敵画像と専用背景を先読み
+    ctx.battle.preloadVolcanoBg();
+    ["hinotokage", "sumibozu", "magmadon", "obsiknight", "helberos", "volgadra"].forEach(function (id) {
+      var pre = new Image(); pre.src = ctx.save.MONSTERS[id].battleSprite;
+    });
+  }
+  if (a === 4) { // エリア4の敵画像と専用背景を先読み
+    ctx.battle.preloadSnowBg();
+    ["yukidama", "tsurarako", "snowhammer", "lunaowl", "frostia", "lunafenrir"].forEach(function (id) {
+      var pre = new Image(); pre.src = ctx.save.MONSTERS[id].battleSprite;
+    });
+  }
+};
+
+ctx.ui.clearedMissionCount = function clearedMissionCount() {
+  return ctx.save.MISSIONS.filter(function (m) { return m.cleared; }).length;
+};
+
+ctx.ui.renderHome = function renderHome() {
+  var dex = ctx.save.ownedTypeCount(), dexTotal = Object.keys(ctx.save.MONSTERS).length;
+  var cleared = ctx.ui.clearedMissionCount();
+  document.getElementById("homePlayerName").textContent = ctx.save.profile.name;
+  document.getElementById("homeDexCount").textContent = dex + "/" + dexTotal;
+  document.getElementById("homeRank").textContent = ctx.save.profile.rank;
+  document.getElementById("homeClearCount").textContent = cleared + "/" + ctx.save.MISSIONS.length;
+  document.getElementById("homeClearFill").style.width =
+    (ctx.save.MISSIONS.length ? cleared / ctx.save.MISSIONS.length * 100 : 0) + "%";
+  var ptmBest = typeof ctx.ptm.ptmBestFloor === "function" ? ctx.ptm.ptmBestFloor()
+    : (ctx.save.saveData.ptmDeepest || 0);
+  document.getElementById("homePtmDeep").textContent =
+    ptmBest ? "B" + ptmBest + "F" : "--F";
+  document.getElementById("homePtmFill").style.width =
+    (ptmBest ? Math.min(100, ptmBest * 10) : 0) + "%";
+  document.getElementById("homeAwakenCount").textContent =
+    ctx.battle.fmtNum(typeof ctx.ptm.ptmCrystals === "function" ? ctx.ptm.ptmCrystals()
+      : (ctx.save.saveData.awakeningMaterials || 0));
+  var ptmLocked = ctx.save.profile.rank < 10;
+  var ptmSub = document.getElementById("homePtmSub");
+  if (ptmSub) ptmSub.textContent = ptmLocked
+    ? "🔒 RANK 10で解放（現在 RANK " + ctx.save.profile.rank + "）"
+    : "ソロPTM・制限時間3:00で12マス探索" +
+      (ptmBest ? "／最深 B" + ptmBest + "F" : "");
+  var homePtmBtn = document.getElementById("homePtmBtn");
+  if (homePtmBtn) {
+    homePtmBtn.classList.toggle("locked", ptmLocked);
+    homePtmBtn.setAttribute("aria-label", ptmLocked
+      ? "パーティーミッション（PTM）。RANK 10で解放"
+      : "パーティーミッション（PTM）");
+  }
+  document.querySelectorAll('#bottomNav button[data-nav="ptm"]')
+    .forEach(function (b) { b.classList.toggle("locked", ptmLocked); });
+  document.getElementById("homeCoins").textContent = ctx.battle.fmtNum(ctx.save.profile.coins);
+  var totals = ctx.save.partyTotals(ctx.save.PARTY_IDS);
+  document.getElementById("homePartySub").textContent =
+    "パーティHP " + ctx.battle.fmtNum(totals.hp) + "／攻撃 " + ctx.battle.fmtNum(totals.atk);
+  /* リーダーは party[leaderIndex]（Ver.-51）。編成・リーダー変更
+     直後でも名前・ステータス・立ち絵が即座に切り替わる */
+  var leader = ctx.save.leaderMonster();
+  document.getElementById("homeLeaderName").textContent = leader.name;
+  document.getElementById("homeLeaderSub").textContent =
+    ctx.save.rarityLabel(leader) + "・" + ctx.save.ELEMENT_INFO[leader.element].label + "属性／HP " +
+    ctx.battle.fmtNum(ctx.save.effHp(leader)) + "・ATK " + ctx.battle.fmtNum(ctx.save.effAtk(leader)) +
+    "／" + (leader.noSkill ? "スキル：なし" : leader.skillName);
+  var leaderImg = document.getElementById("homeLeaderImg");
+  /* 全モンスター個別の透過立ち絵（battleSprite）を使う。
+     珠専用N4体だけ専用アートのため顔トリミング表示（art-card） */
+  var hasOwnSprite = leader.battleSprite.indexOf("assets/monsters/") === 0;
+  var leaderSrc = leader.battleSprite;
+  if (leaderImg.getAttribute("src") !== leaderSrc) {
+    leaderImg.src = leaderSrc;
+  }
+  leaderImg.classList.toggle("art-card", !hasOwnSprite);
+  leaderImg.alt = leader.name;
+  /* 解放状況が変わったらカルーセル表示対象も追随させる */
+  if (typeof ctx.ui.setHomeCarousel === "function" &&
+      typeof ctx.state.homeCarouselIndex === "number" &&
+      document.getElementById("homeCarouselTrack")) {
+    ctx.ui.setHomeCarousel(ctx.state.homeCarouselIndex);
+  }
+};
+
+ctx.ui.loadingBgmStarted = function loadingBgmStarted() {
+  if (!ctx.state.loadingWaitBgm) return true;
+  if (!ctx.audio.isSoundOn()) return true; // 音OFF設定ではBGMを鳴らさないので待たない
+  /* 要素が再生中でもバッファ待ちでは currentTime が進まないため、
+     実際に音が出て少し進んだことを「鳴り始めた」判定にする */
+  return ctx.audio.isBgmPlayingId(ctx.state.loadingWaitBgm);
+};
+
+ctx.ui.finishLoadingScreen = function finishLoadingScreen() {
+  if (!ctx.state.loadingDone) return;
+  var done = ctx.state.loadingDone;
+  ctx.state.loadingDone = null;
+  ctx.state.loadingWaitBgm = null;
+  if (ctx.state.loadingTimer) { clearInterval(ctx.state.loadingTimer); ctx.state.loadingTimer = null; }
+  var lt = document.querySelector("#loadingScreen .ld-text");
+  if (lt) lt.textContent = "LOADING...";
+  document.getElementById("loadingScreen").classList.remove("show");
+  done();
+};
+
+/* タップ／キーでのスキップ。BGM待ち中は鳴り始めるまで進めず、
+   代わりに再生を後押しする（新しいタップは自動再生制限の解除にも効く）。
+   鳴り始めた後は最低表示時間を待たず即進める */
+ctx.ui.skipLoadingScreen = function skipLoadingScreen() {
+  if (!ctx.state.loadingDone) return;
+  if (!ctx.ui.loadingBgmStarted()) {
+    ctx.audio.ensureAudio(true);
+    ctx.audio.startDesiredBgm();
+    return;
+  }
+  ctx.ui.finishLoadingScreen();
+};
+
+ctx.ui.showLoadingScreen = function showLoadingScreen(done, opts) {
+  if (ctx.state.loadingDone) { ctx.state.loadingDone = done; return; } // 二重表示防止
+  var tip = document.getElementById("guideTip");
+  if (tip) tip.innerHTML =
+    ctx.ui.GUIDE_TIPS[Math.floor(Math.random() * ctx.ui.GUIDE_TIPS.length)];
+  ctx.state.loadingDone = done;
+  ctx.state.loadingWaitBgm = (opts && opts.waitBgm) || null;
+  var now = Date.now();
+  ctx.state.loadingMinUntil = now + 1450;
+  ctx.state.loadingDeadline = now + 10000; // BGM待ちの上限（無限待ち防止）
+  document.getElementById("loadingScreen").classList.add("show");
+  ctx.ui.setBottomNav(false); // ロード中は下部ナビを隠す（遷移先で戻す）
+  if (ctx.state.loadingTimer) clearInterval(ctx.state.loadingTimer);
+  ctx.state.loadingTimer = setInterval(function () {
+    if (!ctx.state.loadingDone) {
+      clearInterval(ctx.state.loadingTimer); ctx.state.loadingTimer = null; return;
+    }
+    var t = Date.now();
+    if (t >= ctx.state.loadingDeadline) { ctx.ui.finishLoadingScreen(); return; }
+    if (!ctx.ui.loadingBgmStarted()) {
+      /* 止まっていたら再開を試みる（鳴っている曲は止め直さない。
+         読み込み中の要素はそのまま届くのを待つ） */
+      if (ctx.audio.isSoundOn() && ctx.audio.needsBgmStart(ctx.state.loadingWaitBgm)) {
+        ctx.audio.startDesiredBgm();
+      }
+      if (t >= ctx.state.loadingMinUntil) { // 最低表示時間を過ぎても待つ間は理由を表示
+        var lt = document.querySelector("#loadingScreen .ld-text");
+        if (lt && lt.textContent !== "音楽を読み込み中...") {
+          lt.textContent = "音楽を読み込み中...";
+        }
+      }
+      return;
+    }
+    if (t >= ctx.state.loadingMinUntil) ctx.ui.finishLoadingScreen();
+  }, 100);
+};
+
+ctx.ui.startFromTitle = function startFromTitle() {
+  if (ctx.state.titleStarted) return;
+  ctx.state.titleStarted = true;
+  ctx.audio.ensureAudio(true);
+  if (typeof ctx.audio.playTitleStartSound === "function") {
+    ctx.audio.playTitleStartSound(); // 華やかな開幕SE（余韻は遷移後も継続）
+  }
+  if (!ctx.save.saveData.tutorialDone) {
+    /* 新規（tutorialDone=false）：START音→短い暗転（約0.55秒）→
+       暗転中にメニューBGMを読み込んで再生開始→プロローグ紙芝居。
+       既存セーブのロード画面（TIPS＋BGM待ち）は従来通り */
+    var fade = document.getElementById("introFade");
+    if (fade) { void fade.offsetWidth; fade.classList.add("show"); }
+    setTimeout(function () {
+      document.getElementById("titleScreen").classList.remove("show");
+      ctx.ui.showHomeScreen(); // ホームを下地にし、ここでメニューBGM開始
+      ctx.ui.setBottomNav(false); // 紙芝居〜登録証の間は下部ナビを出さない
+      ctx.ui.startIntroFlow(); // プロローグ紙芝居①から
+      if (fade) fade.classList.remove("show");
+    }, 280);
+    return;
+  }
+  ctx.audio.enterMenuBgm(); // メニュー曲をここから再生開始（全7曲の排他制御は従来通り）
+  document.getElementById("titleScreen").classList.remove("show");
+  ctx.ui.showLoadingScreen(function () {
+    ctx.ui.showHomeScreen();
+  }, { waitBgm: "menu" });
+};
+
+ctx.ui.showHomeScreen = function showHomeScreen() {
+  /* PTM案内中にホームへ戻ったら畳む（本番未完了なら下で step1
+     から再発火し、再体験ならそのまま終了する。Ver.-54） */
+  if (ctx.state.ptmTutorial && ctx.state.ptmTutorial.step !== 1 &&
+      typeof ctx.ui.cancelPtmTutorial === "function") {
+    ctx.ui.cancelPtmTutorial();
+  }
+  if (ctx.state.postGachaGuide) ctx.ui.completePostGachaGuide();
+  ctx.ui.cancelResultOpening();
+  ctx.audio.ensureAudio(true);
+  ctx.audio.enterMenuBgm(); // ホームでもメニュー曲を途切れさせない
+  ctx.ui.closePartyGachaScreens();
+  if (typeof ctx.ptm.ptmHideScreens === "function") ctx.ptm.ptmHideScreens();
+  document.getElementById("missionScreen").classList.remove("show");
+  document.getElementById("resultScreen").classList.remove("show");
+  document.getElementById("homeScreen").classList.add("show");
+  ctx.state.screen = "home";
+  ctx.state.openingActive = true; // メニュー系画面の間は投入・スキルをロックする
+  ctx.ui.renderHome();
+  ctx.ui.setBottomNav(true, "home");
+  ctx.battle.syncBattleLoop();
+  /* RANK 10到達PTMチュートリアル自動発火（Ver.-54） */
+  if (typeof ctx.ui.maybeStartPtmTutorialOnHome === "function") {
+    ctx.ui.maybeStartPtmTutorialOnHome();
+  }
+};
+
+
+/* ===== 新規導入フロー（Ver.2026-12-26-48） =====
+   ①コレット先生の認定証モーダルで名前登録 → ②スキップ可能な
+   実践チュートリアル（レンタルSRドラゴン5体・2WAVE・非破壊） →
+   ③初回無料10連ガチャ誘導。既存セーブ（tutorialDone未定義）は
+   sanitize側で完了済み扱いとなり、ここへ強制遷移しない。
+   チュートリアル中は persistSave／スリープ保存・削除を遮断し
+   （index.html・battle.js側ガード）、コイン・EXP・ドロップ・
+   クリア記録は本編へ持ち越さない。DEV仮解放中も同じ遮断で
+   本セーブへ書かない（persistSaveの既存ルール） */
+ctx.ui.TUTORIAL_RENTAL_PARTY = ["wood_sr", "water_sr", "light_sr", "fire_sr", "dark_sr"];
+
+ctx.ui.playerDisplayName = function playerDisplayName() {
+  var n = (ctx.save.saveData.playerName || "").trim().slice(0, 10);
+  return n || "冒険者";
+};
+
+/* 名前呼び（Ver.2026-12-27-50）：「〇〇ちゃん」。末尾が既に
+   「ちゃん」なら重ねない。表示はすべてtextContent経由のため
+   HTMLとして解釈されず、名前中の記号もそのまま安全に出る */
+ctx.ui.playerChanName = function playerChanName() {
+  var n = ctx.ui.playerDisplayName();
+  return /ちゃん$/.test(n) ? n : n + "ちゃん";
+};
+
+ctx.ui.openNameModal = function openNameModal(mode) {
+  var modal = document.getElementById("introNameModal");
+  if (!modal) return;
+  ctx.state.introNameMode = mode === "rename" ? "rename" : "intro";
+  var rename = ctx.state.introNameMode === "rename";
+  /* 登録証は短文1行＋入力＋決定のみ（Ver.-51）。ストーリーは
+     直前のプロローグ紙芝居へ分離し、キーボードで隠れない形にする */
+  document.getElementById("introLine1").textContent = rename
+    ? "新しい名前を『冒険者登録証』に書いてねん☆"
+    : "『冒険者登録証』に名前を書いてねん☆（あとから変えられるで！）";
+  ["introLine2", "introLine3"].forEach(function (id) {
+    var line = document.getElementById(id);
+    if (line) { line.hidden = true; line.textContent = ""; }
+  });
+  var input = document.getElementById("introNameInput");
+  input.value = ctx.save.saveData.playerName || "";
+  document.getElementById("introNameNote").textContent = "";
+  document.getElementById("introNameDecideBtn").textContent =
+    rename ? "この名前にする！" : "この名前で冒険へ！";
+  document.getElementById("introNameCloseBtn").hidden = !rename;
+  modal.hidden = false;
+  modal.classList.add("show");
+  var img = modal.querySelector(".intro-colette");
+  if (img) { img.classList.remove("bounce"); void img.offsetWidth; img.classList.add("bounce"); }
+};
+
+ctx.ui.closeNameModal = function closeNameModal() {
+  var modal = document.getElementById("introNameModal");
+  if (!modal) return;
+  modal.classList.remove("show");
+  modal.hidden = true;
+};
+
+ctx.ui.submitPlayerName = function submitPlayerName() {
+  ctx.audio.ensureAudio(true);
+  var input = document.getElementById("introNameInput");
+  var name = (input.value || "").trim().slice(0, 10);
+  if (!name) name = "冒険者"; // 空欄送信はデフォルト名を補完
+  ctx.save.saveData.playerName = name;
+  ctx.save.profile.name = name;
+  ctx.save.persistSave(); // DEV仮解放中は既存ルールで書かない
+  ctx.ui.renderHome();
+  var menuName = document.getElementById("menuPlayerName");
+  if (menuName) menuName.textContent = name;
+  var mode = ctx.state.introNameMode;
+  ctx.ui.closeNameModal();
+  /* 名前決定直後は出発前タップ待ち（Ver.-51）。タップでWAVE1へ */
+  if (mode !== "rename") ctx.ui.showDepartureWait(false);
+};
+
+/* プロローグ紙芝居（Ver.2026-12-27-51）：背景＋大きなコレット先生＋
+   下部吹き出しをタップ送り。①〜③の後は新規＝冒険者登録証、
+   再体験＝名前登録を省略して出発前タップ待ちへ。右上スキップは
+   紙芝居だけを飛ばして次の段階へ進む（導線を破綻させない）。
+   セリフはtextContentで入れ、名前のHTMLエスケープを保つ */
+ctx.ui.PROLOGUE_LINES = [
+  "はい、みんな注目～☆ いまこの世界に、凶悪なモンスター達が新たに舞い降りて大ピンチなんよ……！",
+  "そいつらを倒せるのは、伝説の古龍の力を宿す『古龍の銀貨』を操る、いにしえのコインマスターだけやねん！",
+  "アンタにはその素質がありそうね♪ 特別にこのコレット先生が鍛えてあげるわ！ まずは『冒険者登録証』に名前を書いてねん☆"
+];
+ctx.ui.renderPrologue = function renderPrologue() {
+  var pr = ctx.state.prologue;
+  var screen = document.getElementById("prologueScreen");
+  if (!pr || !screen) return;
+  screen.hidden = false;
+  var depart = pr.step === "depart";
+  document.getElementById("prologueText").textContent = depart
+    ? "よし、" + ctx.ui.playerChanName() + "ね！ それじゃあ行くわよ☆"
+    : ctx.ui.PROLOGUE_LINES[pr.step];
+  document.getElementById("prologueNextLabel").textContent =
+    depart ? "タップで出発！ ›" : "つぎへ ›";
+  document.getElementById("prologueSkipBtn").hidden = depart;
+  var img = document.getElementById("prologueColetteImg");
+  if (img) { img.classList.remove("bounce"); void img.offsetWidth; img.classList.add("bounce"); }
+};
+ctx.ui.hidePrologue = function hidePrologue() {
+  ctx.state.prologue = null;
+  var screen = document.getElementById("prologueScreen");
+  if (screen) screen.hidden = true;
+};
+ctx.ui.startPrologue = function startPrologue(replay) {
+  if (ctx.state.tutorial || ctx.state.prologue) return;
+  if (typeof ctx.ui.cancelPtmTutorial === "function") {
+    ctx.ui.cancelPtmTutorial();
+  }
+  ctx.ui.suspendPostGachaGuide(); // 再体験中は導線表示を畳む（フラグ不変）
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closeMenuModal();
+  ctx.state.prologue = { replay: !!replay, step: 0 };
+  ctx.ui.setBottomNav(false);
+  ctx.state.overlayScreenOpen = true; // 紙芝居中は盤面を止める
+  ctx.ui.renderPrologue();
+  ctx.battle.syncBattleLoop();
+};
+ctx.ui.showDepartureWait = function showDepartureWait(replay) {
+  ctx.state.prologue = { replay: !!replay, step: "depart" };
+  ctx.ui.setBottomNav(false);
+  ctx.state.overlayScreenOpen = true;
+  ctx.ui.renderPrologue();
+  ctx.battle.syncBattleLoop();
+};
+ctx.ui.prologueNext = function prologueNext() {
+  var pr = ctx.state.prologue;
+  if (!pr) return;
+  ctx.audio.ensureAudio(true);
+  if (pr.step === "depart") {
+    var replay = pr.replay;
+    ctx.ui.hidePrologue();
+    ctx.state.overlayScreenOpen = false;
+    ctx.ui.startTutorial(replay); // タップした瞬間にWAVE1へ突入
+    return;
+  }
+  if (pr.step < 2) { pr.step++; ctx.ui.renderPrologue(); return; }
+  if (pr.replay) { ctx.ui.showDepartureWait(true); return; }
+  ctx.ui.hidePrologue();
+  ctx.state.overlayScreenOpen = false;
+  ctx.ui.openNameModal("intro");
+};
+ctx.ui.prologueSkip = function prologueSkip() {
+  var pr = ctx.state.prologue;
+  if (!pr || pr.step === "depart") return;
+  ctx.audio.ensureAudio(true);
+  if (pr.replay) { ctx.ui.showDepartureWait(true); return; }
+  ctx.ui.hidePrologue();
+  ctx.state.overlayScreenOpen = false;
+  ctx.ui.openNameModal("intro");
+};
+ctx.ui.startIntroFlow = function startIntroFlow() {
+  ctx.ui.startPrologue(false);
+};
+
+/* ガイド吹き出しの表示更新（Ver.2026-12-27-49で2フェーズ化）。
+   説明フェーズ（opts.miniなし）＝下部コレット先生＋大吹き出し。
+   操作フェーズ（opts.miniあり）＝大吹き出しを退避して手前エッジを
+   完全開放し、上部に1行ミニガイドだけ出す。
+   text／miniはtextContentで入れ、名前等のユーザー入力が混ざっても
+   HTMLとして解釈されない */
+ctx.ui.setTutorialGuide = function setTutorialGuide(text, opts) {
+  opts = opts || {};
+  var guide = document.getElementById("tutorialGuide");
+  if (!guide) return;
+  guide.hidden = false;
+  guide.classList.remove("tut-wait");
+  guide.classList.toggle("tut-play", !!opts.mini);
+  document.getElementById("tutorialText").textContent = text;
+  document.getElementById("tutorialMini").textContent = opts.mini || "";
+  var nextBtn = document.getElementById("tutorialNextBtn");
+  nextBtn.hidden = !opts.next;
+  nextBtn.textContent = opts.nextLabel || "つぎへ ›";
+  document.getElementById("tutorialSkipBtn").hidden = !!opts.hideSkip;
+  if (!opts.mini) {
+    var img = document.getElementById("tutorialColetteImg");
+    if (img) { img.classList.remove("bounce"); void img.offsetWidth; img.classList.add("bounce"); }
+  }
+  ctx.ui.positionTutorialHighlight(opts.target || null, !!opts.gold);
+  ctx.ui.syncTutorialBanner();
+  /* レイアウト確定後にもう一度位置を合わせ、黄色枠等を確実に出す */
+  if (opts.target) requestAnimationFrame(function () {
+    if (ctx.state.tutorial || ctx.state.introGachaGuide ||
+        ctx.state.ptmTutorial) {
+      ctx.ui.positionTutorialHighlight(opts.target, !!opts.gold);
+    }
+  });
+};
+
+/* 大文字バナー（ROUND／WAVE CLEAR／TUTORIAL CLEAR等）表示中は
+   大吹き出し・ミニガイド・ハイライトを非表示にし、バナーが
+   消えてから現在のフェーズ表示へ戻す（重なりゼロ）。
+   battle.jsのshow／hideBattleBannerから通知される */
+ctx.ui.syncTutorialBanner = function syncTutorialBanner() {
+  var guide = document.getElementById("tutorialGuide");
+  var banner = document.getElementById("battleBanner");
+  if (!guide || !banner) return;
+  var up = !!ctx.state.tutorial && banner.classList.contains("show");
+  var was = guide.classList.contains("tut-banner");
+  guide.classList.toggle("tut-banner", up);
+  if (was && !up && ctx.state.tutorial && ctx.state.tutorial.hlSelector) {
+    ctx.ui.positionTutorialHighlight(ctx.state.tutorial.hlSelector,
+      ctx.state.tutorial.hlGold);
+  }
+  if (was && !up && !guide.classList.contains("tut-play") &&
+      !guide.classList.contains("tut-wait")) {
+    var img = document.getElementById("tutorialColetteImg");
+    if (img) { img.classList.remove("bounce"); void img.offsetWidth; img.classList.add("bounce"); }
+  }
+};
+
+ctx.ui.positionTutorialHighlight = function positionTutorialHighlight(selector, gold) {
+  var hl = document.getElementById("tutorialHighlight");
+  if (!hl) return;
+  if (!selector) { hl.hidden = true; return; }
+  var el = document.querySelector(selector);
+  if (!el) { hl.hidden = true; return; }
+  var r = el.getBoundingClientRect();
+  if (r.width < 4 || r.height < 4) { hl.hidden = true; return; }
+  hl.hidden = false;
+  hl.classList.toggle("gold", !!gold);
+  var pad = gold ? 2 : 5;
+  hl.style.left = (r.left - pad) + "px";
+  hl.style.top = (r.top - pad) + "px";
+  hl.style.width = (r.width + pad * 2) + "px";
+  hl.style.height = (r.height + pad * 2) + "px";
+  if (ctx.state.tutorial) {
+    ctx.state.tutorial.hlSelector = selector;
+    ctx.state.tutorial.hlGold = !!gold;
+  }
+};
+
+ctx.ui.hideTutorialGuide = function hideTutorialGuide() {
+  var guide = document.getElementById("tutorialGuide");
+  if (guide) {
+    guide.hidden = true;
+    guide.classList.remove("tut-play", "tut-wait", "tut-banner", "post-guide",
+      "ptm-guide", "ptm-map-guide", "ptm-guide-top", "ptm-guide-center");
+  }
+  ["postGuideCloseBtn", "postGuideQuestBtn"].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.hidden = true;
+  });
+  var hl = document.getElementById("tutorialHighlight");
+  if (hl) hl.hidden = true;
+  var hl2 = document.getElementById("tutorialHighlight2");
+  if (hl2) hl2.hidden = true;
+  var confirm = document.getElementById("tutorialSkipConfirm");
+  if (confirm) confirm.hidden = true;
+};
+
+/* 説明ステップの停止／再開。停止中は物理・敵カウント・タイマーを
+   overlayScreenOpen で止め、投入・スキルは inputLock で止める */
+ctx.ui.setTutorialPause = function setTutorialPause(paused, inputOnly) {
+  var t = ctx.state.tutorial;
+  if (!t) return;
+  t.inputLock = !!paused;
+  ctx.state.overlayScreenOpen = !!(paused && !inputOnly);
+  if (!paused) ctx.battle.syncBattleLoop();
+};
+
+/* ステップ進行（Ver.2026-12-27-49）。
+   説明ステップ（w1-intro／w1-insert-talk／w1-hit／w2-count／w2-skill／
+   w2-treasure／clear）は一時停止＋大吹き出し＋「つぎへ」。
+   操作ステップ（w1-insert／
+   w1-play／w1-finish／w2-lockon／w2-skill-play／w2-treasure-wait／w2-treasure-play）は
+   大吹き出しを退避し、上部ミニガイド＋ハイライトだけ残す。
+   バナー表示中は syncTutorialBanner が両方を隠し、終了後に戻す */
+ctx.ui.tutorialStep = function tutorialStep(step) {
+  var t = ctx.state.tutorial;
+  if (!t) return;
+  t.step = step;
+  if (step === "w1-intro") {
+    ctx.ui.setTutorialPause(true, true); // 開幕演出は見せ、投入だけ止める
+    /* 出発前タップ待ちで名前を呼んでいるため、ここでは重複させない（Ver.-52） */
+    ctx.ui.setTutorialGuide(
+      "まずは伝説の古龍たちの力を借りて、実戦スタートやで☆ 先生の言う通りについてきなさいよ！",
+      { next: true, target: ".stage", gold: true }); // 冒頭から黄色枠を確実に表示
+  } else if (step === "w1-insert-talk") {
+    /* Ver.-53：黄色枠をハイライトしたまま一時停止し、大吹き出しで
+       「枠をタップ」をしっかり読ませる（ミニガイドのみで案内が
+       消えたように見えた問題の解消） */
+    ctx.ui.setTutorialPause(true);
+    ctx.ui.setTutorialGuide(
+      "この黄色の枠をタップして、盤面にコインを落としてみてねん♪",
+      { next: true, target: ".stage", gold: true });
+  } else if (step === "w1-insert") {
+    /* 「つぎへ」で操作フェーズへ：大吹き出しを退避（手前エッジ
+       完全開放）し、上部ミニガイドだけ残して投入へ進む */
+    ctx.ui.setTutorialPause(false);
+    ctx.ui.setTutorialGuide(
+      "この黄色の枠をタップして、盤面にコインを落としてみてねん♪",
+      { target: ".stage", gold: true,
+        mini: "黄色の枠をタップしてコインを落とそう！" });
+  } else if (step === "w1-play") {
+    ctx.ui.setTutorialGuide(
+      "おおっ、筋がええやん☆ 手前に落ちたコインで味方が攻撃するわよ！ しかもコインを落とすだけでスキルゲージも少しずつチャージされるねん♪",
+      { target: ".stage", gold: true,
+        mini: "コインを落として敵を倒そう！" });
+  } else if (step === "w1-hit") {
+    /* 初攻撃ヒットの解説トリガー：一時停止して大吹き出し再表示。
+       コインチャージ（投入でゲージが少しずつ溜まる）もここで説明 */
+    ctx.ui.setTutorialPause(true);
+    ctx.ui.setTutorialGuide(
+      "おおっ、筋がええやん☆ 手前に落ちたコインで味方が攻撃するわよ！ しかもコインを落とすだけでスキルゲージも少しずつチャージされるねん♪",
+      { next: true });
+  } else if (step === "w1-finish") {
+    ctx.ui.setTutorialPause(false);
+    ctx.ui.setTutorialGuide(
+      "おおっ、筋がええやん☆ 手前に落ちたコインで味方が攻撃するわよ！ しかもコインを落とすだけでスキルゲージも少しずつチャージされるねん♪",
+      { mini: "コインを落として敵を倒そう！" });
+  } else if (step === "w2-wait") {
+    /* WAVE CLEAR→ROUND 2バナー中：吹き出し・ミニとも出さず
+       （スキップのみ）、バナー終了後のカウント説明を待つ */
+    ctx.ui.setTutorialPause(true, true);
+    var guide = document.getElementById("tutorialGuide");
+    if (guide) {
+      guide.hidden = false;
+      guide.classList.remove("tut-play");
+      guide.classList.add("tut-wait");
+    }
+    ctx.ui.positionTutorialHighlight(null, false);
+    ctx.ui.syncTutorialBanner();
+  } else if (step === "w2-count") {
+    ctx.ui.setTutorialPause(true);
+    ctx.ui.setTutorialGuide(
+      "こっからが本番よ、" + ctx.ui.playerChanName() +
+      "！ 敵のカウントが0になると攻撃してくるわよ。敵をタップすると狙い撃ちできるから覚えときや～☆",
+      { next: true, target: ".enemy-ui-row" });
+  } else if (step === "w2-lockon") {
+    ctx.ui.setTutorialPause(true, true); // 敵タップだけ受け付ける
+    ctx.ui.setTutorialGuide(
+      "こっからが本番よ、" + ctx.ui.playerChanName() +
+      "！ 敵のカウントが0になると攻撃してくるわよ。敵をタップすると狙い撃ちできるから覚えときや～☆",
+      { target: "#enemy1", mini: "敵をタップして狙い撃ち＆コインで攻撃！" });
+  } else if (step === "w2-skill") {
+    /* ゲージ満タンの解説トリガー：ゴッドドラゴンのストックを
+       満タンにして一時停止し、大吹き出しで読ませる（スキルBOXは
+       操作へ戻る瞬間に落とし、停止中に宙吊りにしない） */
+    ctx.battle.addStock(2);
+    ctx.battle.updateHud();
+    ctx.ui.setTutorialPause(true);
+    ctx.ui.setTutorialGuide(
+      "ほら見て！ コインチャージや金色のスキルBOXでゲージが満タンやん！ 光ってる味方アイコンをタップして、古龍の必殺スキルをドーンと決めちゃって☆",
+      { next: true, target: "#lane2" });
+  } else if (step === "w2-skill-play") {
+    ctx.ui.setTutorialPause(false);
+    ctx.battle.dropSkillBox(0.85, -0.35, 0); // お宝回収の教材BOX
+    ctx.battle.updateHud();
+    ctx.ui.setTutorialGuide(
+      "ほら見て！ コインチャージや金色のスキルBOXでゲージが満タンやん！ 光ってる味方アイコンをタップして、古龍の必殺スキルをドーンと決めちゃって☆",
+      { target: "#lane2", mini: "光る味方アイコンをタップしてスキル発動！" });
+  } else if (step === "w2-treasure-wait") {
+    /* スキル発動直後：カットイン〜雪崩の手前エッジを塞がないよう
+       まずミニガイドのみで見せ、落ち着いたらお宝解説へ移る */
+    ctx.ui.setTutorialGuide(
+      "お見事～☆ 敵が落とした珠やBOXは、バトルが終わる前に手前へ落とすとGETできるんよ！ 覚えておきなさいね♪",
+      { target: ".stage", mini: "珠・BOXを手前に落としてお宝GET！" });
+  } else if (step === "w2-treasure") {
+    /* お宝ドロップの解説トリガー：一時停止して大吹き出し再表示 */
+    ctx.ui.setTutorialPause(true);
+    ctx.ui.setTutorialGuide(
+      "お見事～☆ 敵が落とした珠やBOXは、バトルが終わる前に手前へ落とすとGETできるんよ！ 覚えておきなさいね♪",
+      { next: true, target: ".stage" });
+  } else if (step === "w2-treasure-play") {
+    ctx.ui.setTutorialPause(false);
+    ctx.ui.setTutorialGuide(
+      "お見事～☆ 敵が落とした珠やBOXは、バトルが終わる前に手前へ落とすとGETできるんよ！ 覚えておきなさいね♪",
+      { target: ".stage", mini: "珠・BOXを手前に落としてお宝GET！" });
+  } else if (step === "clear") {
+    ctx.ui.setTutorialPause(true);
+    ctx.ui.setTutorialGuide(
+      "はい、これにて基礎授業は卒業～☆ なかなかやるやん、" +
+      ctx.ui.playerChanName() + "！ さすが先生の生徒やね♪",
+      { next: true, nextLabel: "つぎへ ›", hideSkip: true });
+  }
+};
+
+ctx.ui.startTutorial = function startTutorial(replay) {
+  if (ctx.state.tutorial) return;
+  ctx.ui.suspendPostGachaGuide();
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closeMenuModal(true);
+  ctx.ui.closeNameModal();
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun) {
+    ctx.state.ptmRun = null;
+    document.body.classList.remove("ptm-battle", "ptm-hurry");
+    if (typeof ctx.ptm.ptmHideScreens === "function") ctx.ptm.ptmHideScreens();
+  }
+  ctx.state.tutorial = {
+    replay: !!replay, step: "boot", inputLock: true,
+    prevMissionIndex: ctx.state.currentMissionIndex,
+    prevPartyIds: ctx.save.saveData.party.slice(),
+    firstHit: false, skillDone: false, hlSelector: null, hlGold: false
+  };
+  document.body.classList.add("tutorial-on");
+  ctx.ui.cancelResultOpening();
+  ctx.state.currentMissionIndex = 0; // エリア1初級の盤面・敵絵を流用
+  ctx.state.selectedArea = 1;
+  ctx.state.screen = "battle";
+  ctx.state.resultCounted = false;
+  ctx.state.battleStartAt = 0; ctx.state.clearTimeMs = 0; ctx.state.clearTimeFrozen = false;
+  document.getElementById("homeScreen").classList.remove("show");
+  document.getElementById("missionScreen").classList.remove("show");
+  document.getElementById("resultScreen").classList.remove("show");
+  ctx.ui.closePartyGachaScreens();
+  ctx.ui.setBottomNav(false);
+  ctx.battle.hideBattleBanner();
+  ctx.save.applyParty(ctx.ui.TUTORIAL_RENTAL_PARTY); // レンタル編成（本編編成は保存しない）
+  ctx.battle.resetBattle();
+  ctx.ui.prefetchPartyCutinImages();
+  ctx.audio.setBgm(ctx.battle.battleBgmId());
+  ctx.ui.resetCounters();
+  ctx.battle.startOpeningSetup();
+  ctx.battle.updateHud();
+  ctx.battle.syncBattleLoop();
+  ctx.ui.tutorialStep("w1-intro");
+};
+
+/* battle.js側フックからの進行通知 */
+ctx.ui.tutorialOnInsert = function tutorialOnInsert() {
+  var t = ctx.state.tutorial;
+  if (t && t.step === "w1-insert") ctx.ui.tutorialStep("w1-play");
+};
+ctx.ui.tutorialOnHit = function tutorialOnHit() {
+  var t = ctx.state.tutorial;
+  if (!t || t.firstHit) return;
+  t.firstHit = true;
+  if (t.step === "w1-play" || t.step === "w1-insert") ctx.ui.tutorialStep("w1-hit");
+};
+ctx.ui.tutorialOnWave = function tutorialOnWave(w) {
+  var t = ctx.state.tutorial;
+  if (!t || w !== 2) return;
+  /* WAVE CLEAR→ROUND 2バナー中は吹き出し・ミニを出さず待機し、
+     バナーが消えてから（initWaveの約0.8秒後）カウント説明へ。
+     万一バナーが残っていても syncTutorialBanner が重なりを防ぐ */
+  ctx.ui.tutorialStep("w2-wait");
+  var toCount = function () {
+    if (ctx.state.tutorial !== t || t.step !== "w2-wait") return;
+    var confirm = document.getElementById("tutorialSkipConfirm");
+    if (confirm && !confirm.hidden) { setTimeout(toCount, 400); return; }
+    ctx.ui.tutorialStep("w2-count");
+  };
+  setTimeout(toCount, 950);
+};
+ctx.ui.tutorialOnTarget = function tutorialOnTarget() {
+  var t = ctx.state.tutorial;
+  if (t && t.step === "w2-lockon") ctx.ui.tutorialStep("w2-skill");
+};
+ctx.ui.tutorialOnSkill = function tutorialOnSkill() {
+  var t = ctx.state.tutorial;
+  if (!t) return;
+  t.skillDone = true;
+  if (t.step !== "w2-skill-play" && t.step !== "w2-skill") return;
+  /* カットイン（約1秒）と雪崩の見せ場をミニガイドで開放してから、
+     お宝解説トリガーとして一時停止＋大吹き出しへ戻す。先に全滅
+     した場合はクリア演出が優先され、ここでは何もしない */
+  ctx.ui.tutorialStep("w2-treasure-wait");
+  var toTreasure = function () {
+    if (ctx.state.tutorial !== t || t.step !== "w2-treasure-wait") return;
+    var confirm = document.getElementById("tutorialSkipConfirm");
+    var banner = document.getElementById("battleBanner");
+    if ((confirm && !confirm.hidden) ||
+        (banner && banner.classList.contains("show"))) {
+      setTimeout(toTreasure, 400); return;
+    }
+    ctx.ui.tutorialStep("w2-treasure");
+  };
+  setTimeout(toTreasure, 2600);
+};
+ctx.ui.tutorialOnClear = function tutorialOnClear() {
+  var t = ctx.state.tutorial;
+  if (!t) return;
+  /* TUTORIAL CLEARバナーを先に見せ、消えてから卒業の吹き出しへ
+     （バナー中は syncTutorialBanner が吹き出しを隠す） */
+  ctx.battle.showBattleBanner("TUTORIAL CLEAR!!", "卒業おめでとう☆", false, "bb-round");
+  ctx.audio.waveClearSound(true);
+  ctx.ui.tutorialStep("clear");
+  setTimeout(function () {
+    if (ctx.state.tutorial === t && t.step === "clear") {
+      ctx.battle.hideBattleBanner();
+    }
+  }, 1500);
+};
+
+ctx.ui.tutorialNext = function tutorialNext() {
+  if (ctx.state.ptmTutorial) { ctx.ui.ptmTutorialNext(); return; }
+  ctx.audio.ensureAudio(true);
+  if (ctx.state.postGachaGuide) {
+    var pg = ctx.state.postGachaGuide;
+    if (pg.step === "party-talk" && pg.line === 0) {
+      pg.line = 1;
+      ctx.ui.showPostGuideBubble(
+        "入れ替えたい枠と控えをタップして編成してみてねん♪ 上の<b>『★リーダー』</b>を押せばリーダーも好きな子にできるわよ☆",
+        "編成してみる！");
+    } else if (pg.step === "party-talk") {
+      ctx.ui.showPostGachaPartyPlay(); // 吹き出しを閉じて自由編成へ
+    } else if (pg.step === "quest-talk") {
+      ctx.ui.completePostGachaGuide(); // 冒険スタート☆で通常プレイへ合流
+    }
+    return;
+  }
+  if (ctx.state.introGachaGuide) {
+    ctx.state.introGachaGuide = false;
+    ctx.ui.hideTutorialGuide();
+    ctx.ui.openGachaScreen("home");
+    return;
+  }
+  var t = ctx.state.tutorial;
+  if (!t) return;
+  if (t.step === "w1-intro") ctx.ui.tutorialStep("w1-insert-talk");
+  else if (t.step === "w1-insert-talk") ctx.ui.tutorialStep("w1-insert");
+  else if (t.step === "w1-hit") ctx.ui.tutorialStep("w1-finish");
+  else if (t.step === "w2-count") ctx.ui.tutorialStep("w2-lockon");
+  else if (t.step === "w2-skill") ctx.ui.tutorialStep("w2-skill-play");
+  else if (t.step === "w2-treasure") ctx.ui.tutorialStep("w2-treasure-play");
+  else if (t.step === "clear") ctx.ui.finishTutorial(false);
+};
+
+ctx.ui.askTutorialSkip = function askTutorialSkip() {
+  /* PTM案内は確認なしで即スキップ（全フェーズ共通・Ver.-54） */
+  if (ctx.state.ptmTutorial) { ctx.ui.skipPtmTutorial(); return; }
+  var t = ctx.state.tutorial;
+  if (!t || t.step === "clear") return;
+  ctx.audio.ensureAudio(true);
+  t.skipPrevInputLock = t.inputLock;
+  t.skipPrevOverlay = ctx.state.overlayScreenOpen;
+  ctx.ui.setTutorialPause(true);
+  document.getElementById("tutorialSkipText").textContent = t.replay
+    ? "ちょっと、先生の授業を飛ばしてホームへ戻っちゃうん？ ……ま、あとから設定でやり直せるから許したげるわよ☆"
+    : "ちょっと、先生の授業を飛ばして『初回無料10連ガチャ』へ進んじゃうん？ ……ま、あとから設定でやり直せるから許したげるわよ☆";
+  document.getElementById("tutorialSkipConfirm").hidden = false;
+};
+
+ctx.ui.cancelTutorialSkip = function cancelTutorialSkip() {
+  var t = ctx.state.tutorial;
+  document.getElementById("tutorialSkipConfirm").hidden = true;
+  if (!t) return;
+  t.inputLock = !!t.skipPrevInputLock;
+  ctx.state.overlayScreenOpen = !!t.skipPrevOverlay;
+  ctx.battle.syncBattleLoop();
+};
+
+/* 終了・スキップ共通。レンタル編成と盤面を本編状態へ戻し、
+   コイン・EXP・ドロップ・記録・スリープ保存には一切触れない */
+ctx.ui.finishTutorial = function finishTutorial(skipped) {
+  var t = ctx.state.tutorial;
+  if (!t) return;
+  var replay = t.replay;
+  ctx.state.tutorial = null;
+  document.body.classList.remove("tutorial-on");
+  ctx.ui.hideTutorialGuide();
+  ctx.state.overlayScreenOpen = false;
+  ctx.battle.cancelOpeningSetup();
+  ctx.battle.cancelAllEnemyAttacks();
+  ctx.battle.clearBattleTimers();
+  ctx.battle.hideBattleBanner();
+  ctx.state.currentMissionIndex = t.prevMissionIndex;
+  ctx.save.applyParty(t.prevPartyIds);
+  ctx.battle.resetBattle(true); // 盤面を初期配置へ（BGMは遷移先で切替）
+  ctx.ui.resetCounters();
+  ctx.phys.buildPile();
+  ctx.state.openingActive = true;
+  ctx.battle.updateHud();
+  if (!replay) {
+    ctx.save.saveData.tutorialDone = true;
+    ctx.save.persistSave(); // DEV仮解放中は既存ルールで書かない
+  }
+  ctx.ui.showHomeScreen();
+  if (!replay && !ctx.save.saveData.hasClaimedFreeTenPull) {
+    /* ③初回無料10連ガチャへの誘導（案内→タップで自動遷移） */
+    ctx.state.introGachaGuide = true;
+    ctx.ui.setTutorialGuide(
+      "頑張ったご褒美に『初回無料10連ガチャ』を用意してあげたわよ！ 伝説の古龍が必ず1体ついてくる特別仕様やねん♪ さあ、" +
+      ctx.ui.playerChanName() + "だけの仲間を呼びなさい☆",
+      { next: true, nextLabel: "ガチャへ ›", hideSkip: true });
+  }
+};
+
+/* ===== 初回無料10連後の編成→クエスト導線（Ver.2026-12-27-52） =====
+   無料10連リザルトを閉じる／編成画面へ進むと編成画面で先生が案内し、
+   「編成してみる！」で自由編成（ミニガイド＋右上クエストへ進む）、
+   クエスト画面で最後の背中押し→「冒険スタート☆」で
+   postGachaGuideDone=true を保存して通常プレイへ合流する。
+   入れ替え有無を問わず進め、他タブ移動・右上×・バトル開始でも
+   詰まらず終了する。既存セーブ（tutorialDone=true・フラグ未定義）は
+   sanitize側で完了済み扱いとなり出ない。再体験は従来通りホームへ
+   戻り、この導線へは飛ばさない（セーブ非破壊） */
+ctx.state.postGachaGuide = null; // { step: "party-talk"|"party-play"|"quest-talk", line }
+ctx.ui.postGachaGuidePending = function postGachaGuidePending() {
+  return !ctx.save.saveData.postGachaGuideDone &&
+    !!ctx.save.saveData.tutorialDone &&
+    !!ctx.save.saveData.hasClaimedFreeTenPull &&
+    !ctx.state.tutorial &&
+    !(typeof ctx.save.devTestActive === "function" && ctx.save.devTestActive());
+};
+ctx.ui.completePostGachaGuide = function completePostGachaGuide() {
+  ctx.state.postGachaGuide = null;
+  ctx.ui.hideTutorialGuide();
+  if (!ctx.save.saveData.postGachaGuideDone) {
+    ctx.save.saveData.postGachaGuideDone = true;
+    ctx.save.persistSave(); // DEV仮解放中は既存ルールで書かない
+  }
+};
+/* 再体験・プロローグ等へ入る時はフラグを立てずに表示だけ畳む
+   （戻って編成／クエストへ入れば導線が再開する） */
+ctx.ui.suspendPostGachaGuide = function suspendPostGachaGuide() {
+  if (!ctx.state.postGachaGuide) return;
+  ctx.state.postGachaGuide = null;
+  ctx.ui.hideTutorialGuide();
+};
+ctx.ui.showPostGuideBubble = function showPostGuideBubble(html, nextLabel) {
+  ctx.ui.setTutorialGuide("", { next: true, nextLabel: nextLabel, hideSkip: true });
+  /* 名前はescape済みHTMLで受け取り、強調だけ<b>で付ける */
+  document.getElementById("tutorialText").innerHTML = html;
+  var guide = document.getElementById("tutorialGuide");
+  guide.classList.add("post-guide");
+  document.getElementById("postGuideCloseBtn").hidden = false;
+  document.getElementById("postGuideQuestBtn").hidden = true;
+};
+ctx.ui.startPostGachaPartyGuide = function startPostGachaPartyGuide() {
+  if (!ctx.ui.postGachaGuidePending()) return;
+  if (ctx.state.postGachaGuide &&
+      ctx.state.postGachaGuide.step !== "quest-talk") return; // 表示中は維持
+  ctx.state.postGachaGuide = { step: "party-talk", line: 0 };
+  ctx.ui.showPostGuideBubble(
+    "すごい仲間が来たやん、" + ctx.ui.escapeHtmlText(ctx.ui.playerChanName()) +
+    "☆ さあ、ガチャでゲットしたモンスターをパーティに<b>編成</b>するわよ！",
+    "つぎへ ›");
+};
+ctx.ui.showPostGachaPartyPlay = function showPostGachaPartyPlay() {
+  ctx.state.postGachaGuide = { step: "party-play", line: 1 };
+  ctx.ui.setTutorialGuide("", {
+    mini: "仲間を編成したら『クエストへ進む』を押そう！", hideSkip: true });
+  var guide = document.getElementById("tutorialGuide");
+  guide.classList.add("post-guide");
+  document.getElementById("postGuideCloseBtn").hidden = false;
+  document.getElementById("postGuideQuestBtn").hidden = false;
+};
+ctx.ui.startPostGachaQuestGuide = function startPostGachaQuestGuide() {
+  if (!ctx.ui.postGachaGuidePending()) return;
+  if (ctx.state.postGachaGuide &&
+      ctx.state.postGachaGuide.step === "quest-talk") return;
+  /* 編成画面から来た場合は下書き編成を確定してから案内する
+     （入れ替え・リーダー変更がクエスト出撃へそのまま反映される） */
+  if (ctx.state.postGachaGuide &&
+      document.getElementById("partyScreen").classList.contains("show")) {
+    ctx.ui.saveDraftParty();
+  }
+  ctx.state.postGachaGuide = { step: "quest-talk", line: 0 };
+  ctx.ui.showPostGuideBubble(
+    "準備バッチリやん、" + ctx.ui.escapeHtmlText(ctx.ui.playerChanName()) +
+    "！ さあ<b>『エリア1』</b>から出撃して、凶悪なモンスター達を蹴散らしてきなさい☆ " +
+    "詳しいルールは右上の歯車『遊び方』も見てねん♪",
+    "冒険スタート☆");
+};
+/* 編成画面トースト（Ver.-57）：盤面用 ballToast は編成画面の下に
+   隠れるため、固定表示の専用トーストを使う。保存後にホーム等へ
+   遷移してもPTM自動補充の通知が読める。タップは透過する */
+ctx.state.partyToastTimer = null;
+ctx.ui.showPartyToast = function showPartyToast(text, ms) {
+  var el = document.getElementById("partyToast");
+  if (!el) return;
+  el.textContent = text;
+  el.setAttribute("aria-hidden", "false");
+  el.classList.add("show");
+  clearTimeout(ctx.state.partyToastTimer);
+  ctx.state.partyToastTimer = setTimeout(function () {
+    el.classList.remove("show");
+    el.setAttribute("aria-hidden", "true");
+  }, ms || 3200);
+};
+/* 編成トーストの即消去（Ver.-58）：保存・リセット・おすすめ
+   モーダル展開・編成画面からの遷移時に、ドラフト案内がホームの
+   ランク／名前欄やモーダル見出しへ被って残らないよう、タイマー
+   ごと止めてフェードなしでその場で消す。保存時のPTM自動補充
+   通知など、消去後に新しく出す完了文言は通常通り表示される */
+ctx.ui.hidePartyToast = function hidePartyToast() {
+  var el = document.getElementById("partyToast");
+  clearTimeout(ctx.state.partyToastTimer);
+  ctx.state.partyToastTimer = null;
+  if (!el) return;
+  el.classList.add("instant");
+  el.classList.remove("show");
+  el.textContent = "";
+  el.setAttribute("aria-hidden", "true");
+  void el.offsetWidth; // 即消去を確定してから通常の遷移へ戻す
+  el.classList.remove("instant");
+};
+ctx.ui.partyRefillToast = function partyRefillToast(result) {
+  if (!result || (!result.refilled && !result.emptied)) return;
+  if (result.refilled && !result.emptied) {
+    ctx.ui.showPartyToast(
+      "PTM控えの重複枠を未使用の高ATKキャラで自動補充しました", 3800);
+  } else if (result.refilled && result.emptied) {
+    ctx.ui.showPartyToast(
+      "PTM控えの重複枠を未使用の高ATKキャラで自動補充しました" +
+      "（不足分は空枠です）", 4200);
+  } else {
+    ctx.ui.showPartyToast(
+      "PTM控えの重複枠は未使用キャラ不足のため空枠になりました", 3800);
+  }
+};
+/* postGachaGuide 進行中は枠切替・おすすめを無効化する（Ver.-57）。
+   ガイド開始前でも pending なら導線が始まるため先に止める */
+ctx.ui.partyPresetLocked = function partyPresetLocked() {
+  return !!(ctx.state.postGachaGuide ||
+    (typeof ctx.ui.postGachaGuidePending === "function" &&
+     ctx.ui.postGachaGuidePending()));
+};
+ctx.ui.draftPartyDirty = function draftPartyDirty() {
+  var preset = ctx.save.activePartyPreset();
+  if (ctx.state.draftLeaderIndex !== preset.leaderIndex) return true;
+  if (!Array.isArray(ctx.state.draftParty) ||
+      ctx.state.draftParty.length !== preset.party.length) return true;
+  return ctx.state.draftParty.some(function (id, i) {
+    return id !== preset.party[i];
+  });
+};
+ctx.ui.closePartyPresetModals = function closePartyPresetModals() {
+  ["partyRecommendModal", "partyPresetConfirmModal"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.classList.remove("open");
+  });
+  ctx.state.pendingPartyPresetSlot = null;
+};
+/* 枠切替（Ver.-57）：未保存ドラフトがあれば確認を挟み、切替えた
+   瞬間に有効枠・ミラー・ドラフトを更新してホーム／クエスト／PTM
+   1Pへ即同期する。1P変更でPTM控えと重複した枠は自動補充する。
+   バトル中（編成をバトルから開いた場合）は進行中バトルの編成を
+   勝手に変えないよう切替を止める（保存で再スタートは従来通り） */
+ctx.state.pendingPartyPresetSlot = null;
+ctx.ui.switchPartyPreset = function switchPartyPreset(slot, confirmed) {
+  slot = Math.floor(slot);
+  if (!(slot >= 0 && slot <= 2)) return;
+  if (ctx.ui.partyPresetLocked()) return;
+  if (ctx.state.partyReturnTo === "battle") {
+    ctx.ui.showPartyToast("バトル中はパーティ枠を切り替えられません");
+    return;
+  }
+  if (slot === ctx.save.saveData.activePartySlot) return;
+  if (!confirmed && ctx.ui.draftPartyDirty()) {
+    ctx.ui.hidePartyToast(); // 確認モーダル見出しへ案内を被らせない
+    ctx.state.pendingPartyPresetSlot = slot;
+    document.getElementById("partyPresetConfirmText").textContent =
+      "未保存の変更を破棄して枠" + (slot + 1) + "に切り替えますか？";
+    document.getElementById("partyPresetConfirmModal").classList.add("open");
+    return;
+  }
+  ctx.ui.closePartyPresetModals();
+  ctx.save.normalizePartyPresets();
+  ctx.save.saveData.activePartySlot = slot;
+  var preset = ctx.save.syncPartyMirror();
+  ctx.save.applyParty(preset.party);
+  ctx.state.draftParty = preset.party.slice();
+  ctx.state.draftLeaderIndex = preset.leaderIndex;
+  ctx.state.selectedSlot = 0;
+  ctx.state.statusMonsterId = ctx.state.draftParty[0];
+  var refill = (typeof ctx.ptm.ptmNormalizeSubParties === "function")
+    ? ctx.ptm.ptmNormalizeSubParties({ autoRefill: true })
+    : { refilled: 0, emptied: 0 };
+  ctx.save.persistSave(); // DEV中は既存遮断でメモリのみ
+  ctx.ui.renderPartyScreen();
+  ctx.ui.updateMenuActionButtons();
+  if (refill.refilled || refill.emptied) ctx.ui.partyRefillToast(refill);
+  else ctx.ui.showPartyToast("枠" + (slot + 1) + "に切り替えました", 2200);
+};
+/* リセット：現在枠の保存済み状態へドラフトを戻す（Ver.-57）。
+   ドラフト案内は即消去し、完了文言へ上書きする（Ver.-58） */
+ctx.ui.resetDraftParty = function resetDraftParty() {
+  ctx.ui.hidePartyToast();
+  var preset = ctx.save.activePartyPreset();
+  ctx.state.draftParty = preset.party.slice();
+  ctx.state.draftLeaderIndex = preset.leaderIndex;
+  ctx.state.selectedSlot = 0;
+  ctx.state.statusMonsterId = ctx.state.draftParty[0];
+  ctx.ui.renderPartyScreen();
+  ctx.ui.showPartyToast(
+    "枠" + (ctx.save.saveData.activePartySlot + 1) +
+    "の保存済み編成に戻しました", 2400);
+};
+/* 編成の下書きを本編へ確定（partySaveと導線のクエスト進行で共通）。
+   有効枠へ保存しミラー同期、1P変更によるPTM控え重複は自動補充 */
+ctx.ui.saveDraftParty = function saveDraftParty() {
+  /* 保存決定の瞬間にドラフト案内を即消去（Ver.-58）。PTM自動
+     補充が発生した時だけ完了通知を新しく出す */
+  ctx.ui.hidePartyToast();
+  var preset = ctx.save.commitActiveParty(
+    ctx.state.draftParty, ctx.state.draftLeaderIndex);
+  ctx.state.draftParty = preset.party.slice();
+  ctx.state.draftLeaderIndex = preset.leaderIndex;
+  ctx.save.applyParty(preset.party);
+  var refill = (typeof ctx.ptm.ptmNormalizeSubParties === "function")
+    ? ctx.ptm.ptmNormalizeSubParties({ autoRefill: true })
+    : { refilled: 0, emptied: 0 };
+  ctx.save.persistSave();
+  ctx.ui.updateMenuActionButtons();
+  ctx.ui.partyRefillToast(refill);
+};
+
+/* ===== おすすめ編成4モード（Ver.-57） =====
+   ドラフト仮反映のみ（保存で確定・リセットで復元）。実効HP／ATK
+   （覚醒倍率込み）＋スキル評価で選出し、実戦TOP5（神威衝・大海震・
+   終焉衝・獄炎引力・幻影壁）を最高Tier、将来枠（台パン・両壁・
+   アビス・インフェルノ・ハウル）も上位Tierとして評価する。
+   スキルなし4体は大幅減点し、所持5体未満の穴埋め時のみ採用。
+   配置は重要キャラほど中央レーン優先（L3→L2→L4→L1→L5）で、
+   実行前リーダーが新編成に残ればリーダーを追従させる */
+ctx.ui.RECOMMEND_SKILL_SCORE = {
+  godPusher: 1000, seaQuake: 980, endPusher: 960, magnet: 940,
+  phantomWall: 920, taipan: 900, wall: 880, moonlightHowl: 870,
+  abyssDouble: 860, infernoAll: 850, stop: 700, treasurePon: 650,
+  healCoins: 640, leftWall: 620, rightWall: 620, takenDebuff: 620,
+  atkBuff: 600, comboBoost: 580, moonVeil: 560, frostBreak: 560,
+  critBuff: 520, heal: 500, magmaCool: 500, barrier: 480,
+  slowTurn: 460, slip: 450, sumiHide: 440, barrelPush: 430,
+  miniShake: 430, bombPeck: 420, snowRoll: 420, none: -10000
+};
+ctx.ui.RECOMMEND_GIMMICK = {
+  2: ["seaQuake", "bombPeck", "barrelPush", "treasurePon"],
+  3: ["magnet", "magmaCool", "miniShake", "sumiHide"],
+  4: ["phantomWall", "frostBreak", "moonVeil", "slip", "snowRoll"]
+};
+ctx.ui.recommendScore = function recommendScore(mon, mode, area, selected) {
+  var hp = ctx.save.effHp(mon), atk = ctx.save.effAtk(mon);
+  var skill = ctx.ui.RECOMMEND_SKILL_SCORE[mon.effect];
+  if (skill == null) skill = 300;
+  if (mon.effect === "coinRain") skill = 500 + (mon.coins || 0) * 20;
+  var score;
+  if (mode === "firepower") {
+    var fire = { godPusher: 1050, endPusher: 1030, seaQuake: 1130,
+      magnet: 1110, taipan: 950, moonlightHowl: 920, abyssDouble: 900,
+      infernoAll: 890, phantomWall: 820, takenDebuff: 800, stop: 780,
+      comboBoost: 740, atkBuff: 720, wall: 700, critBuff: 620,
+      treasurePon: 600, frostBreak: 580, healCoins: 520, slip: 500 };
+    skill = fire[mon.effect] != null ? fire[mon.effect]
+      : (mon.effect === "coinRain" ? 550 + (mon.coins || 0) * 25
+         : skill * 0.5);
+    score = skill + atk * 1.0 + hp * 0.15;
+    var pushers = ["godPusher", "endPusher", "seaQuake", "magnet",
+      "taipan", "moonlightHowl"];
+    if (selected && pushers.indexOf(mon.effect) >= 0 &&
+        !selected.some(function (id) {
+          return pushers.indexOf(ctx.save.MONSTERS[id].effect) >= 0;
+        })) score += 120;
+    return score;
+  }
+  score = skill + hp * 0.2 + atk * 0.5;
+  if (mode === "treasure") {
+    var treasure = { phantomWall: 1450, wall: 1400, magnet: 1350,
+      treasurePon: 1300, seaQuake: 900, godPusher: 880,
+      endPusher: 860, taipan: 920, leftWall: 850, rightWall: 850,
+      stop: 550, healCoins: 500 };
+    skill = treasure[mon.effect] != null ? treasure[mon.effect]
+      : (mon.effect === "coinRain" ? 650 + (mon.coins || 0) * 25
+         : skill * 0.55);
+    score = skill + hp * 0.15 + atk * 0.35;
+    if (selected && (mon.effect === "leftWall" || mon.effect === "rightWall")) {
+      var effects = selected.map(function (id) {
+        return ctx.save.MONSTERS[id].effect;
+      });
+      var hasCenter = effects.indexOf("phantomWall") >= 0 ||
+        effects.indexOf("wall") >= 0;
+      var other = mon.effect === "leftWall" ? "rightWall" : "leftWall";
+      /* 幻影壁／両壁が無い時は左壁＋右壁の両採用にシナジー加点 */
+      if (!hasCenter && effects.indexOf(other) >= 0) score += 550;
+      if (hasCenter) score -= 350;
+    }
+    return score;
+  }
+  if (mode === "gimmick") {
+    var priority = ctx.ui.RECOMMEND_GIMMICK[area] || [];
+    var idx = priority.indexOf(mon.effect);
+    if (idx >= 0) score += [1700, 1400, 1150, 900, 700][idx] || 600;
+    return score;
+  }
+  /* おまかせバランス：壁・遅延・コイン系の欠けを補うシナジー */
+  if (selected && selected.length) {
+    var selEffects = selected.map(function (id) {
+      return ctx.save.MONSTERS[id].effect;
+    });
+    var walls = ["leftWall", "rightWall", "wall", "phantomWall"];
+    var delays = ["stop", "slowTurn", "sumiHide"];
+    var coins = ["coinRain", "healCoins", "critBuff", "comboBoost",
+      "infernoAll"];
+    function hasAny(list) {
+      return selEffects.some(function (e) { return list.indexOf(e) >= 0; });
+    }
+    if (walls.indexOf(mon.effect) >= 0 && !hasAny(walls)) score += 170;
+    if (delays.indexOf(mon.effect) >= 0 && !hasAny(delays)) score += 60;
+    if (coins.indexOf(mon.effect) >= 0 && !hasAny(coins)) score += 90;
+  }
+  return score;
+};
+ctx.ui.applyRecommendParty = function applyRecommendParty(mode, area) {
+  if (ctx.ui.partyPresetLocked()) return;
+  if (mode === "gimmick" && !ctx.ui.areaUnlocked(area)) return;
+  var owned = Object.keys(ctx.save.MONSTERS).filter(function (id) {
+    return ctx.save.isOwned(id);
+  });
+  if (!owned.length) return;
+  var candidates = owned.slice();
+  if (mode === "firepower") {
+    var skillful = candidates.filter(function (id) {
+      return !ctx.save.MONSTERS[id].noSkill;
+    });
+    if (skillful.length >= 5) candidates = skillful; // スキルなし徹底除外
+  }
+  var target = Math.min(5, candidates.length);
+  var selected = [];
+  function bestOf(ids) {
+    return ids.slice().sort(function (a, b) {
+      return (ctx.ui.recommendScore(ctx.save.MONSTERS[b], mode, area, selected) -
+              ctx.ui.recommendScore(ctx.save.MONSTERS[a], mode, area, selected)) ||
+        (ctx.save.effAtk(ctx.save.MONSTERS[b]) -
+         ctx.save.effAtk(ctx.save.MONSTERS[a])) ||
+        (ctx.save.effHp(ctx.save.MONSTERS[b]) -
+         ctx.save.effHp(ctx.save.MONSTERS[a])) ||
+        (a < b ? -1 : 1);
+    })[0];
+  }
+  /* 確保枠：バランスは回復・耐久を最低1体、火力はタイダルヒール1枠 */
+  var forcedEffects = mode === "balance"
+    ? ["healCoins", "heal", "moonVeil", "barrier", "stop", "slowTurn"]
+    : mode === "firepower" ? ["healCoins"] : [];
+  for (var fi = 0; fi < forcedEffects.length && !selected.length; fi++) {
+    var forced = candidates.filter(function (id) {
+      return ctx.save.MONSTERS[id].effect === forcedEffects[fi];
+    });
+    if (forced.length) selected.push(bestOf(forced));
+  }
+  while (selected.length < target) {
+    var rest = candidates.filter(function (id) {
+      return selected.indexOf(id) < 0;
+    });
+    if (!rest.length) break;
+    selected.push(bestOf(rest));
+  }
+  /* 重要キャラほど中央レーンへ（L3→L2→L4→L1→L5） */
+  var ranked = selected.slice().sort(function (a, b) {
+    return (ctx.ui.recommendScore(ctx.save.MONSTERS[b], mode, area, null) -
+            ctx.ui.recommendScore(ctx.save.MONSTERS[a], mode, area, null)) ||
+      (ctx.save.effAtk(ctx.save.MONSTERS[b]) -
+       ctx.save.effAtk(ctx.save.MONSTERS[a]));
+  });
+  var laneOrder = [2, 1, 3, 0, 4];
+  var nextParty = [null, null, null, null, null];
+  ranked.forEach(function (id, i) { nextParty[laneOrder[i]] = id; });
+  var prevLeaderId = ctx.state.draftParty[ctx.state.draftLeaderIndex];
+  var leaderLane = nextParty.indexOf(prevLeaderId);
+  if (leaderLane < 0) leaderLane = nextParty.indexOf(ranked[0]);
+  ctx.state.draftParty = nextParty;
+  ctx.state.draftLeaderIndex = leaderLane >= 0 ? leaderLane : 2;
+  ctx.state.selectedSlot = ctx.state.draftLeaderIndex;
+  ctx.state.statusMonsterId = nextParty[ctx.state.selectedSlot];
+  ctx.ui.closePartyPresetModals();
+  ctx.ui.renderPartyScreen();
+  var labels = { balance: "おまかせバランス", treasure: "お宝・珠ねらい",
+    firepower: "火力・PTM速攻" };
+  var label = mode === "gimmick"
+    ? "ギミック対策・エリア" + area : labels[mode];
+  var note = "";
+  if (mode === "gimmick") {
+    var priority = ctx.ui.RECOMMEND_GIMMICK[area] || [];
+    var hasCounter = owned.some(function (id) {
+      return priority.indexOf(ctx.save.MONSTERS[id].effect) >= 0;
+    });
+    if (!hasCounter) note = "対策キャラ未所持のため有力キャラで補完しました。";
+  }
+  ctx.ui.showPartyToast(
+    "おすすめ（" + label + "）を反映しました。" + note +
+    "『保存』で確定します", 4200);
+};
+ctx.ui.openRecommendModal = function openRecommendModal() {
+  if (ctx.ui.partyPresetLocked()) return;
+  ctx.ui.hidePartyToast(); // モーダル見出しへ案内を被らせない（Ver.-58）
+  var labels = { 2: "ボム・波対策", 3: "マグマ・噴火対策",
+    4: "凍結・雪崩対策" };
+  document.querySelectorAll("[data-recommend-area]").forEach(function (btn) {
+    var area = parseInt(btn.getAttribute("data-recommend-area"), 10);
+    var unlocked = ctx.ui.areaUnlocked(area);
+    btn.disabled = !unlocked;
+    btn.classList.toggle("locked", !unlocked);
+    var small = btn.querySelector("small");
+    if (small) small.textContent = unlocked
+      ? labels[area] : "🔒 エリア" + area + "解放で使用可";
+  });
+  document.getElementById("partyRecommendModal").classList.add("open");
+};
+/* 無料10連リザルトを閉じる操作（ガチャトップへ／戻る／戻るボタン）は
+   編成ガイドへ案内する。処理したらtrue */
+ctx.ui.postGachaResultExitToParty = function postGachaResultExitToParty() {
+  if (!ctx.ui.postGachaGuidePending() || !ctx.state.gachaResultEntries) {
+    return false;
+  }
+  ctx.audio.ensureAudio(true);
+  ctx.ui.openPartyScreen("home"); // 編成画面到達で先生の吹き出しが出る
+  return true;
+};
+
+
+/* ===== PTMチュートリアル（Ver.2026-12-27-54） =====
+   RANK 10到達時にホーム→ロビー→初回マップの3フェーズ9ステップで
+   コレット先生が案内する。既存セーブで ptmTutorialDone 未定義は
+   sanitize側で false 扱いとなり、ホーム表示時に1回だけ自動発火。
+   新規導入（tutorialDone）・無料10連後導線（postGachaGuideDone）の
+   進行中とDEV仮解放中は発火させない。フェーズ3は専用停止ゲート
+   ptmTutorialPause で ptmTick（AI・制限時間）と物理・敵カウントを
+   完全停止し、最終タップ／スキップ／遷移で必ず解除する。
+   再体験（設定から）はセーブ非破壊でフェーズ2から開始する */
+ctx.state.ptmTutorial = null; // {step, replay, prepared, suspended, awaitingMap, mapPending}
+ctx.ui.PTM_TUTORIAL_STEPS = {
+  1: { targets: ["#homePtmBtn"], nextLabel: "ロビーへ ›",
+       text: "ちょっと{name}、すごいやん！ RANK 10 到達おめでとう☆ これで4チーム協力の特別試練**『パーティーミッション（PTM）』**が解放されたわよ！ 光ってるバナーをタップして中を覗きなさい♪" },
+  2: { targets: ["#ptmRules"], nextLabel: "つぎへ ›",
+       text: "ここは制限時間**3分**で地下迷宮を潜る特別モードやねん！ スタミナは使わへんし、仲間をさらに強くする**『覚醒の結晶』**がザクザク手に入るわよ☆" },
+  3: { targets: ["#ptmLobbyRewards"], nextLabel: "つぎへ ›",
+       text: "しかも**B3F・B6F・B9Fに入るだけ**で限定モンスターが仲間になるねん♪ 門番を倒せなくても階に着けばOKやから、まずはB3Fを目指してみなさい☆" },
+  4: { targets: ["#ptmLobbyTeams"], nextLabel: "つぎへ ›",
+       text: "ここが一番の攻略ポイントよ、{name}！ 2P〜4Pの**AI仲間3チーム**が自動で探索してくれるねん♪ チームごとに**『作戦』**を決められるから上手く組み合わせなさい！ 控えに組み替える時は**攻撃力が高い子ほど探索が速くなる**わよ☆" },
+  5: { targets: ["#ptmStartBtn"], nextLabel: "準備する（作戦を選ぶ）",
+       text: "作戦が決まったら**『B1Fから出撃！』**をタップして突入よ☆ 最初の1回だけ、迷宮の中も先生が案内したげるわね♪" },
+  6: { targets: ["#ptmGrid"], nextLabel: "つぎへ ›",
+       text: "この12マスのどこかに**『門番』**が隠れてるわよ！ 門番を倒せば**階段**が出て次の階へ降りられるねん☆ AIが探索中の部屋をタップして交代することもできるわよ♪" },
+  7: { targets: ["#ptmTeamsBar", "#ptmMapTimer"], nextLabel: "つぎへ ›",
+       text: "AI仲間は門番を削ったり、バトル中に**援護コイン**を降らせてくれるわよ！ 味方のHPは部屋をまたいで引き継ぐから気をつけてねん♪ 万一力尽きても即終了にはならへんけど、**残り時間が30秒減る**から油断は禁物やで☆" },
+  8: { targets: [], nextLabel: "つぎへ ›",
+       text: "最後にバトルのコツを2つだけ！ 敵を全滅させると**プッシャーが自動で盤面の結晶まで押し出してくれる**わよ！ ただし横落ちはロストするし、急ぐ時は**『残りを諦めて次へ』**で時短もできるねん♪ あと**スキルBOXは落ちたレーンの仲間が溜まって次の階へも持ち越せる**から、上手に温存しなさい☆" },
+  9: { targets: [], nextLabel: "出発！ ›",
+       text: "よし、これでバッチリね{name}！ それじゃあ制限時間3分、どこまで潜れるか勝負よ☆" }
+};
+ctx.ui.ptmTutorialPending = function ptmTutorialPending() {
+  /* 仮RANK 10（Ver.-55）ON中はDEV仮モードでも発火させる（通し検証用）。
+     導入フラグ未完了でも、導線そのものが進行中でなければ発火可。
+     通常時は従来通りDEV中・導線進行中は発火しない */
+  var devRank = !!(D.ENABLE_DEV_TAB && ctx.state.devRank10);
+  return !!(ctx.save.profile && ctx.save.profile.rank >= 10) &&
+    !ctx.save.saveData.ptmTutorialDone &&
+    (devRank || (!!ctx.save.saveData.tutorialDone &&
+      !!ctx.save.saveData.postGachaGuideDone)) &&
+    !ctx.state.tutorial && !ctx.state.prologue &&
+    !ctx.state.introGachaGuide && !ctx.state.postGachaGuide &&
+    !ctx.state.ptmTutorial &&
+    (devRank || !(typeof ctx.save.devTestActive === "function" &&
+      ctx.save.devTestActive()));
+};
+/* セリフHTML：**強調**だけ<b>化し、名前はescape済みで差し込む */
+ctx.ui.ptmTutorialTextHtml = function ptmTutorialTextHtml(template) {
+  var name = ctx.ui.escapeHtmlText(ctx.ui.playerChanName());
+  return template.split("**").map(function (part, i) {
+    var html = ctx.ui.escapeHtmlText(part).split("{name}").join(name);
+    return i % 2 ? "<b>" + html + "</b>" : html;
+  }).join("");
+};
+ctx.ui.hidePtmTutorialBubble = function hidePtmTutorialBubble() {
+  ctx.ui.hideTutorialGuide();
+};
+ctx.ui.cancelPtmTutorial = function cancelPtmTutorial() {
+  /* スキップ以外の遷移・中断・リセット用：完了扱いにせず表示と
+     停止ゲートだけ確実に畳む（次回ホーム／ロビーで再発火する） */
+  if (!ctx.state.ptmTutorial && !ctx.state.ptmTutorialPause) return;
+  ctx.state.ptmTutorial = null;
+  ctx.ui.hidePtmTutorialBubble();
+  if (typeof ctx.battle.setPtmTutorialPause === "function") {
+    ctx.battle.setPtmTutorialPause(false);
+  } else ctx.state.ptmTutorialPause = false;
+};
+ctx.ui.completePtmTutorial = function completePtmTutorial() {
+  var g = ctx.state.ptmTutorial;
+  var replay = !!(g && g.replay);
+  ctx.ui.cancelPtmTutorial(); // 停止ゲート解除を含む
+  if (!replay && !ctx.save.saveData.ptmTutorialDone) {
+    ctx.save.saveData.ptmTutorialDone = true;
+    ctx.save.persistSave(); // DEV仮解放中は既存ルールで書かない
+  }
+};
+ctx.ui.skipPtmTutorial = function skipPtmTutorial() {
+  if (!ctx.state.ptmTutorial) return;
+  ctx.audio.ensureAudio(true);
+  /* 全フェーズ共通スキップ：本番は完了保存、再体験は非破壊。
+     フェーズ3ならその場でタイマー＆AIが開始する */
+  ctx.ui.completePtmTutorial();
+};
+ctx.ui.showPtmTutorialStep = function showPtmTutorialStep(step) {
+  var g = ctx.state.ptmTutorial;
+  var def = ctx.ui.PTM_TUTORIAL_STEPS[step];
+  if (!g || !def) return;
+  g.step = step;
+  g.suspended = false;
+  g.prepared = false;
+  ctx.ui.setTutorialGuide("", {
+    next: true, nextLabel: def.nextLabel, hideSkip: false });
+  document.getElementById("tutorialText").innerHTML =
+    ctx.ui.ptmTutorialTextHtml(def.text);
+  var guide = document.getElementById("tutorialGuide");
+  guide.classList.remove("post-guide");
+  guide.classList.add("ptm-guide");
+  guide.classList.toggle("ptm-map-guide", step >= 6);
+  guide.classList.toggle("ptm-guide-center", step >= 8);
+  guide.classList.remove("ptm-guide-top");
+  ["postGuideCloseBtn", "postGuideQuestBtn"].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.hidden = true;
+  });
+  ctx.ui.layoutPtmTutorial(true);
+};
+/* 黄色枠ハイライト配置＋吹き出し上下調整。対象が画面外なら
+   scrollIntoView（smooth・center）してから追従配置する */
+ctx.ui.layoutPtmTutorial = function layoutPtmTutorial(allowScroll) {
+  var g = ctx.state.ptmTutorial;
+  var guide = document.getElementById("tutorialGuide");
+  if (!g || !guide || guide.hidden || g.suspended || g.prepared ||
+      g.awaitingMap) return;
+  var def = ctx.ui.PTM_TUTORIAL_STEPS[g.step];
+  if (!def) return;
+  var vh = window.innerHeight || 0;
+  var firstRect = null;
+  def.targets.forEach(function (selector, i) {
+    var hl = document.getElementById(
+      i === 0 ? "tutorialHighlight" : "tutorialHighlight2");
+    if (!hl) return;
+    var el = document.querySelector(selector);
+    if (!el) { hl.hidden = true; return; }
+    var r = el.getBoundingClientRect();
+    if (i === 0) firstRect = r;
+    if (r.width < 4 || r.height < 4) { hl.hidden = true; return; }
+    hl.hidden = false;
+    hl.classList.add("gold");
+    var pad = 2;
+    hl.style.left = (r.left - pad) + "px";
+    hl.style.top = (r.top - pad) + "px";
+    hl.style.width = (r.width + pad * 2) + "px";
+    hl.style.height = (r.height + pad * 2) + "px";
+  });
+  if (!def.targets.length) {
+    ["tutorialHighlight", "tutorialHighlight2"].forEach(function (id) {
+      var hl = document.getElementById(id);
+      if (hl) hl.hidden = true;
+    });
+  } else if (def.targets.length < 2) {
+    var hl2 = document.getElementById("tutorialHighlight2");
+    if (hl2) hl2.hidden = true;
+  }
+  if (allowScroll && def.targets.length && firstRect) {
+    var el0 = document.querySelector(def.targets[0]);
+    var mostlyOut = firstRect.bottom < 80 ||
+      firstRect.top > vh - 80 || firstRect.top > vh * 0.55 ||
+      (firstRect.height < vh * 0.6 &&
+        (firstRect.top < 56 || firstRect.bottom > vh - 56));
+    if (el0 && mostlyOut && el0.scrollIntoView) {
+      el0.scrollIntoView({ behavior: "smooth", block: "center" });
+      var token = (g.layoutToken = (g.layoutToken || 0) + 1);
+      [140, 340, 600].forEach(function (ms) {
+        setTimeout(function () {
+          if (ctx.state.ptmTutorial === g && g.layoutToken === token) {
+            ctx.ui.layoutPtmTutorial(false);
+          }
+        }, ms);
+      });
+    }
+  }
+  /* 吹き出しと対象が重なる場合は上下を入れ替える（対象が画面の
+     大半を占める step4／6 は下部固定で主要部を見せる） */
+  if (g.step < 8 && firstRect && firstRect.height < vh * 0.6) {
+    var row = guide.querySelector(".tut-bubble-row");
+    if (row) {
+      var br = row.getBoundingClientRect();
+      var overlap = br.top < firstRect.bottom && br.bottom > firstRect.top;
+      if (overlap) {
+        guide.classList.toggle("ptm-guide-top",
+          firstRect.top + firstRect.height / 2 > vh / 2);
+      } else if (!guide.classList.contains("ptm-guide-top")) {
+        /* 重なっていない間は下部配置を維持する */
+      }
+    }
+  }
+};
+ctx.ui.ptmTutorialRefresh = function ptmTutorialRefresh() {
+  ctx.ui.layoutPtmTutorial(false);
+};
+ctx.ui.startPtmTutorial = function startPtmTutorial(replay, step) {
+  ctx.state.ptmTutorial = {
+    step: step, replay: !!replay, prepared: false, suspended: false,
+    awaitingMap: false, mapPending: false, layoutToken: 0
+  };
+  ctx.ui.showPtmTutorialStep(step);
+};
+/* ホーム表示時：条件を満たせば1回だけ自動発火（レイアウト確定後） */
+ctx.ui.maybeStartPtmTutorialOnHome = function maybeStartPtmTutorialOnHome() {
+  if (ctx.state.ptmTutorial) {
+    if (ctx.state.ptmTutorial.step === 1 &&
+        ctx.state.screen === "home") {
+      ctx.ui.showPtmTutorialStep(1);
+    }
+    return;
+  }
+  if (!ctx.ui.ptmTutorialPending() || ctx.state.screen !== "home") return;
+  setTimeout(function () {
+    if (ctx.state.screen === "home" && !ctx.ui.isMenuModalOpen() &&
+        ctx.ui.ptmTutorialPending()) {
+      ctx.ui.startPtmTutorial(false, 1);
+    }
+  }, 350);
+};
+/* ロビー入場時：ホームから来たらフェーズ2開始、未視聴で直接
+   入ってもフェーズ2から、編成等から戻ったら現在ステップ再開 */
+ctx.ui.ptmTutorialOnLobby = function ptmTutorialOnLobby() {
+  var g = ctx.state.ptmTutorial;
+  if (g) {
+    if (g.step === 1) { ctx.ui.showPtmTutorialStep(2); return; }
+    if (g.step >= 2 && g.step <= 5) {
+      if (g.prepared) { g.suspended = false; return; } // 自由準備を継続
+      ctx.ui.showPtmTutorialStep(g.step);
+      return;
+    }
+    ctx.ui.cancelPtmTutorial(); // マップ案内中にロビーへ来たら畳む
+  }
+  if (ctx.ui.ptmTutorialPending()) ctx.ui.startPtmTutorial(false, 2);
+};
+/* 編成・ガチャ・図鑑・覚醒への遷移：ロビー起点の往復は表示だけ
+   畳んで戻ったら再開し、それ以外の画面遷移はガイドを終了する */
+ctx.ui.ptmTutorialOnOverlay = function ptmTutorialOnOverlay(fromLobbyChain) {
+  var g = ctx.state.ptmTutorial;
+  if (!g) return;
+  if (g.step >= 2 && g.step <= 5 && (fromLobbyChain || g.suspended)) {
+    g.suspended = true;
+    ctx.ui.hidePtmTutorialBubble();
+  } else {
+    ctx.ui.cancelPtmTutorial();
+  }
+};
+/* 出撃確定時（空編成で失敗した場合は呼ばれない） */
+ctx.ui.ptmTutorialOnSortieStart = function ptmTutorialOnSortieStart() {
+  var g = ctx.state.ptmTutorial;
+  if (!g || g.step > 5) return;
+  g.awaitingMap = true;
+  g.mapPending = false;
+  g.prepared = false;
+  g.suspended = false;
+  ctx.ui.hidePtmTutorialBubble();
+};
+/* GO!!の瞬間：演出片付けを待たず専用停止ゲートを立てる */
+ctx.ui.ptmTutorialOnSortieGo = function ptmTutorialOnSortieGo() {
+  var g = ctx.state.ptmTutorial;
+  if (!g || !g.awaitingMap) return;
+  g.mapPending = true;
+  if (typeof ctx.battle.setPtmTutorialPause === "function") {
+    ctx.battle.setPtmTutorialPause(true);
+  } else ctx.state.ptmTutorialPause = true;
+};
+/* 出撃演出終了直後：完全フリーズ状態でフェーズ3を開始する */
+ctx.ui.ptmTutorialOnSortieDone = function ptmTutorialOnSortieDone() {
+  var g = ctx.state.ptmTutorial;
+  if (!g || (!g.awaitingMap && !g.mapPending) || g.step >= 6) return;
+  g.awaitingMap = false;
+  g.mapPending = false;
+  if (typeof ctx.battle.setPtmTutorialPause === "function") {
+    ctx.battle.setPtmTutorialPause(true);
+  } else ctx.state.ptmTutorialPause = true;
+  ctx.state.ptmLastTickAt = performance.now();
+  ctx.ui.showPtmTutorialStep(6);
+};
+ctx.ui.ptmTutorialNext = function ptmTutorialNext() {
+  var g = ctx.state.ptmTutorial;
+  if (!g) return;
+  ctx.audio.ensureAudio(true);
+  if (g.step === 1) { ctx.ptm.openPtmLobby(); return; } // フェーズ2へ
+  if (g.step >= 2 && g.step <= 4) {
+    ctx.ui.showPtmTutorialStep(g.step + 1);
+    return;
+  }
+  if (g.step === 5) {
+    /* 「準備する」：吹き出しを閉じて自由に作戦・控えを触れる。
+       そのまま出撃してもフェーズ3へ繋がる */
+    g.prepared = true;
+    ctx.ui.hidePtmTutorialBubble();
+    return;
+  }
+  if (g.step >= 6 && g.step <= 8) {
+    ctx.ui.showPtmTutorialStep(g.step + 1);
+    return;
+  }
+  if (g.step === 9) {
+    /* タップした瞬間に吹き出しを閉じ、停止解除してタイマー＆AIを
+       一斉スタート。本番時はここで完了を保存する */
+    ctx.ui.completePtmTutorial();
+    ctx.state.ptmLastTickAt = performance.now();
+  }
+};
+/* 設定からの再体験：セーブ非破壊でロビー（フェーズ2）から開始 */
+ctx.ui.startPtmTutorialReplay = function startPtmTutorialReplay() {
+  if (!ctx.save.profile || ctx.save.profile.rank < 10) return;
+  if (ctx.state.tutorial || ctx.state.prologue ||
+      ctx.state.postGachaGuide) return;
+  if (ctx.state.ptmRun && !ctx.state.ptmRun.finished) return;
+  ctx.audio.ensureAudio(true);
+  ctx.ui.cancelPtmTutorial();
+  ctx.ui.closeMenuModal();
+  ctx.state.ptmTutorial = {
+    step: 2, replay: true, prepared: false, suspended: false,
+    awaitingMap: false, mapPending: false, layoutToken: 0
+  };
+  ctx.ptm.openPtmLobby(); // 入場フックがフェーズ2を表示する
+};
+
+ctx.ui.showMissionScreen = function showMissionScreen(area, view) {
+  if (typeof ctx.ui.cancelPtmTutorial === "function") {
+    ctx.ui.cancelPtmTutorial(); // クエスト画面遷移で案内を畳む
+  }
+  /* 編成ガイド中にクエストへ進んだら下書き編成を確定しておく（Ver.-52） */
+  if (ctx.state.postGachaGuide &&
+      ctx.state.postGachaGuide.step !== "quest-talk" &&
+      document.getElementById("partyScreen").classList.contains("show")) {
+    ctx.ui.saveDraftParty();
+  }
+  ctx.ui.cancelResultOpening();
+  ctx.audio.ensureAudio(true);
+  ctx.audio.enterMenuBgm();
+  if (area && ctx.ui.areaUnlocked(area)) {
+    ctx.state.selectedArea = area; ctx.state.questView = "stages";
+  } else if (area) {
+    ctx.state.questView = "areas"; // ロック中エリア指定は一覧で条件表示
+  }
+  else if (view === "areas" || view === "stages") ctx.state.questView = view;
+  /* area/view省略時（編成・ガチャ・図鑑からの復帰）は階層を維持 */
+  ctx.ui.closePartyGachaScreens();
+  if (typeof ctx.ptm.ptmHideScreens === "function") ctx.ptm.ptmHideScreens();
+  document.getElementById("homeScreen").classList.remove("show");
+  document.getElementById("resultScreen").classList.remove("show");
+  document.getElementById("missionScreen").classList.add("show");
+  ctx.state.screen = "mission";
+  ctx.state.openingActive = true;
+  ctx.ui.renderMission(true); // 遷移時は先頭リセット＋scroll誘導再評価
+  ctx.ui.preloadAreaAssets(ctx.state.selectedArea);
+  ctx.ui.setBottomNav(true, "quest");
+  ctx.battle.syncBattleLoop();
+  /* クエスト画面到達で最後の背中押し（Ver.-52）。既存セーブでは
+     pendingがfalseのため出ない */
+  if (typeof ctx.ui.startPostGachaQuestGuide === "function") {
+    ctx.ui.startPostGachaQuestGuide();
+  }
+};
+
+/* 編成／ガチャを開く時の戻り先（ホーム／クエスト）を決める */
+ctx.ui.baseMenuScreen = function baseMenuScreen() {
+  if (document.getElementById("ptmLobbyScreen").classList.contains("show") &&
+      !document.getElementById("partyScreen").classList.contains("show") &&
+      !document.getElementById("gachaScreen").classList.contains("show") &&
+      !document.getElementById("dexScreen").classList.contains("show")) {
+    return "ptmLobby";
+  }
+  if (document.getElementById("awakenScreen").classList.contains("show")) {
+    return (typeof ctx.state.awakenReturnTo !== "undefined" &&
+      (ctx.state.awakenReturnTo === "home" || ctx.state.awakenReturnTo === "ptmLobby"))
+      ? ctx.state.awakenReturnTo : "mission";
+  }
+  if (document.getElementById("dexScreen").classList.contains("show")) {
+    return ctx.state.dexReturnTo === "home" ? "home" : "mission";
+  }
+  if (document.getElementById("partyScreen").classList.contains("show")) {
+    return (ctx.state.partyReturnTo === "home" || ctx.state.partyReturnTo === "mission" ||
+      ctx.state.partyReturnTo === "ptmLobby") ? ctx.state.partyReturnTo : "mission";
+  }
+  if (document.getElementById("gachaScreen").classList.contains("show")) {
+    if (ctx.state.gachaReturnTo === "home" || ctx.state.gachaReturnTo === "mission" ||
+        ctx.state.gachaReturnTo === "ptmLobby") return ctx.state.gachaReturnTo;
+    if (ctx.state.gachaReturnTo === "party" &&
+        (ctx.state.partyReturnTo === "home" || ctx.state.partyReturnTo === "mission" ||
+         ctx.state.partyReturnTo === "ptmLobby")) return ctx.state.partyReturnTo;
+    return "mission";
+  }
+  return ctx.state.screen === "home" ? "home" : "mission";
+};
+
+/* ホームカルーセルは解放済みエリアのみ（Ver.2026-12-27-50）。
+   初期状態はエリア1だけ。未解放スライドはDOMから隠し（hidden）、
+   矢印・ドットも解放数に合わせて出し分ける（1件時は非表示） */
+ctx.ui.homeCarouselAreas = function homeCarouselAreas() {
+  var areas = [1, 2, 3, 4].filter(function (a) {
+    return ctx.ui.areaUnlocked(a);
+  });
+  return areas.length ? areas : [1];
+};
+ctx.ui.setHomeCarousel = function setHomeCarousel(idx) {
+  var areas = ctx.ui.homeCarouselAreas();
+  var n = areas.length;
+  ctx.state.homeCarouselIndex = ((idx % n) + n) % n;
+  var curArea = areas[ctx.state.homeCarouselIndex];
+  document.querySelectorAll(".hm-slide").forEach(function (slide) {
+    var area = parseInt(slide.getAttribute("data-area"), 10);
+    var visible = areas.indexOf(area) >= 0;
+    var on = visible && area === curArea;
+    slide.hidden = !visible;
+    slide.classList.toggle("on", on);
+    slide.tabIndex = on ? 0 : -1;
+    if (on) slide.removeAttribute("aria-hidden");
+    else slide.setAttribute("aria-hidden", "true");
+    /* 解放済みスライド画像は表示する時に初めて取得する
+       （LTE軽快化Ver.2026-12-26-29。未解放分は取得しない） */
+    if (on) slide.querySelectorAll("img[data-src]").forEach(function (img) {
+      img.src = img.getAttribute("data-src");
+      img.removeAttribute("data-src");
+    });
+  });
+  document.getElementById("homeCarouselTrack").style.transform =
+    "translateX(" + (-ctx.state.homeCarouselIndex * 100) + "%)";
+  document.querySelectorAll("#homeCarDots button").forEach(function (btn, i) {
+    btn.hidden = i >= n;
+    btn.classList.toggle("on", i === ctx.state.homeCarouselIndex);
+    if (i < n) btn.setAttribute("aria-label",
+      "エリア" + areas[i] + "のバナー");
+  });
+  ["homeCarPrev", "homeCarNext"].forEach(function (id) {
+    var arrow = document.getElementById(id);
+    if (arrow) { arrow.hidden = n <= 1; arrow.disabled = n <= 1; }
+  });
+  var dots = document.getElementById("homeCarDots");
+  if (dots) dots.hidden = n <= 1;
+};
+
+/* PTMロビーは後段のPTMセクションで実装（openPtmLobby） */
+/* プレイ戦績＆設定モーダル（銀コインエンブレム） */
+ctx.ui.escapeHtmlText = function escapeHtmlText(t) {
+  return String(t).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;",
+      '"': "&quot;", "'": "&#39;" }[c];
+  });
+};
+
+ctx.ui.renderHomeStats = function renderHomeStats() {
+  var leader = ctx.save.leaderMonster();
+  var rows = [
+    ["プレイヤー", ctx.ui.escapeHtmlText(ctx.save.profile.name)],
+    ["総合ランク", "RANK " + ctx.save.profile.rank + "（EXPあと " +
+      ctx.battle.fmtNum(Math.max(0, ctx.save.profile.expNext - ctx.save.profile.exp)) + "）"],
+    ["図鑑収集率", ctx.save.ownedTypeCount() + "/" + Object.keys(ctx.save.MONSTERS).length],
+    ["エリア踏破", ctx.ui.clearedMissionCount() + "/" + ctx.save.MISSIONS.length],
+    ["所持銀コイン", ctx.battle.fmtNum(ctx.save.profile.coins)],
+    ["覚醒の結晶", ctx.battle.fmtNum(typeof ctx.ptm.ptmCrystals === "function" ? ctx.ptm.ptmCrystals()
+      : (ctx.save.saveData.awakeningMaterials || 0))],
+    ["PTM最深", (typeof ctx.ptm.ptmBestFloor === "function" && ctx.ptm.ptmBestFloor())
+      ? "B" + ctx.ptm.ptmBestFloor() + "F" : "--F（未挑戦）"],
+    ["現在のリーダー", leader.name + "（" + ctx.save.rarityLabel(leader) + "）"]
+  ];
+  document.getElementById("homeStatRows").innerHTML = rows.map(function (r) {
+    return '<div class="hm-stat-row"><span>' + r[0] + "</span><b>" + r[1] + "</b></div>";
+  }).join("");
+  document.getElementById("homeNameInput").value = ctx.save.profile.name;
+};
+
+ctx.ui.openHomeStats = function openHomeStats() {
+  ctx.audio.ensureAudio(true);
+  ctx.audio.enterMenuBgm();
+  ctx.ui.renderHomeStats();
+  document.getElementById("homeStatsModal").classList.add("open");
+};
+
+ctx.ui.closeHomeStats = function closeHomeStats() {
+  document.getElementById("homeStatsModal").classList.remove("open");
+};
+
+/* 横5列コンパクトアイコン（Ver.2026-12-26-28）：PTMの1P〜4P枠・
+   編成スロット・所持/覚醒グリッド用。キャラ名と属性テキストを出さず
+   立ち絵を大きく見せ、左下に属性アイコン・右下にコイン×N・
+   右上に濃ピルのレア度バッジだけを置く。他画面（ガチャ結果・
+   覚醒演出等の名前を見せるカード）は従来表示のまま */
+ctx.ui.monCompactFootHtml = function monCompactFootHtml(mon) {
+  return '<span class="attr-ico">' + ctx.save.elementIconSvg(mon.element) +
+    '</span><span class="mc-coin" aria-label="必要コイン' + mon.need +
+    '枚"><i aria-hidden="true"></i>×' + mon.need + "</span>";
+};
+
+ctx.ui.monCardHtml = function monCardHtml(mon, footHtml, compact) {
+  var info = ctx.save.ELEMENT_INFO[mon.element];
+  /* 名前はカード幅基準（cqw）で文字数に応じて自動縮小し、
+     「シャドウドラゴン」「フォレストウルフ」等の8文字でも
+     途中で切れずにカード幅いっぱいに収まるようにする */
+  var len = mon.name.length;
+  var nameSize = len >= 8 ? 11.8 : len === 7 ? 13.4 : len === 6 ? 15.4
+    : len === 5 ? 17.8 : 18.5;
+  var nameSpacing = len >= 7 ? -0.05 : len === 6 ? -0.04 : len === 5 ? -0.02 : 0;
+  return '<span class="mon-card' + (compact ? " compact" : "") +
+    (ctx.save.isAwakened(mon.id) ? " awakened" : "") +
+    '" style="--c:' + info.color + '">' +
+    '<img draggable="false" src="' + ctx.save.monsterArt(mon) + '" alt="' + mon.name + '"' +
+    ctx.save.monsterArtStyle(mon) + '>' +
+    '<span class="mc-rarity">' + ctx.save.rarityLabel(mon) + '</span>' +
+    (compact ? "" :
+      '<span class="mc-name" style="font-size:' + nameSize + 'cqw;letter-spacing:' +
+        nameSpacing + 'em">' + mon.name + '</span>') +
+    '<span class="mc-foot">' + footHtml + '</span></span>';
+};
+
+ctx.ui.monFootHtml = function monFootHtml(mon) {
+  /* レベル制なし方針：Lv表記は出さない（PTMロビーのAIカード含む） */
+  return '<span class="attr-ico">' + ctx.save.elementIconSvg(mon.element) + '</span>' +
+    '<span>' + ctx.save.ELEMENT_INFO[mon.element].label + '属性</span>' +
+    '<span>コイン×' + mon.need + '</span>';
+};
+
+ctx.ui.updateMenuActionButtons = function updateMenuActionButtons() {
+  var claimed = ctx.save.saveData.hasClaimedFreeTenPull;
+  var banner = document.getElementById("partyGachaBanner");
+  if (banner) banner.hidden = claimed;
+  /* クエスト画面の無料10連バナー廃止に伴う代替導線：
+     未受取の間だけフッター「ガチャ」に無料!バッジ */
+  var navBadge = document.getElementById("navFreeBadge");
+  if (navBadge) navBadge.hidden = claimed;
+  ["partyAwakenBtn", "dexAwakenBtn"].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.textContent = "💎 ＋覚醒（育成）　結晶×" + ctx.battle.fmtNum(ctx.save.ownedCrystals());
+  });
+  var ownedEl = document.getElementById("gachaOwnedCount");
+  if (ownedEl) ownedEl.textContent = "所持 " + ctx.save.ownedTypeCount() + "/" + Object.keys(ctx.save.MONSTERS).length;
+  ctx.ui.renderHome(); // ホームの図鑑数・リーダー・所持コインも追随させる
+};
+
+/* ガチャ表示ステートの完全初期化（Ver.2026-12-27-50）。
+   タブ遷移・戻る・再オープン時に10連リザルト／演出オーバーレイ／
+   SR詳細／確認・一覧モーダル／キャラ詳細を残留させない */
+ctx.ui.resetGachaState = function resetGachaState() {
+  if (typeof ctx.ui.cancelGachaFx === "function") ctx.ui.cancelGachaFx();
+  if (typeof ctx.ui.stopGachaShowcase === "function") ctx.ui.stopGachaShowcase();
+  if (typeof ctx.ui.closeMonDetail === "function") ctx.ui.closeMonDetail();
+  ctx.state.gachaResultEntries = null;
+  ctx.state.gachaResultIsSingle = false;
+  ctx.state.gachaResultLabel = null;
+  var screen = document.getElementById("gachaScreen");
+  if (screen) screen.classList.remove("showing-result");
+  var intro = document.getElementById("gachaIntro");
+  if (intro) intro.style.display = "";
+  ["gachaResultPanel", "gachaBtns", "gachaConfirm", "gachaLineup"]
+    .forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.classList.remove("show");
+    });
+  var grid = document.getElementById("gachaGrid");
+  if (grid) grid.innerHTML = "";
+  var summary = document.getElementById("gachaResultSummary");
+  if (summary) summary.innerHTML = "";
+  var srBox = document.getElementById("gachaSrStatus");
+  if (srBox) srBox.innerHTML = "";
+  var cap = document.getElementById("gachaFxCaption");
+  if (cap) cap.style.display = "none";
+};
+
+ctx.ui.closePartyGachaScreens = function closePartyGachaScreens() {
+  if (typeof ctx.ui.closePartyPresetModals === "function") {
+    ctx.ui.closePartyPresetModals();
+  }
+  ctx.ui.resetGachaState();
+  if (typeof ctx.ui.cancelAwakenFx === "function") ctx.ui.cancelAwakenFx();
+  document.getElementById("partyScreen").classList.remove("show");
+  document.getElementById("gachaScreen").classList.remove("show");
+  document.getElementById("dexScreen").classList.remove("show");
+  document.getElementById("awakenScreen").classList.remove("show");
+  ctx.state.overlayScreenOpen = false;
+};
+
+ctx.ui.renderPartyScreen = function renderPartyScreen() {
+  /* 枠1〜3＋おすすめバー（Ver.-57）：有効枠を金色強調。
+     postGachaGuide中は両方無効、バトルから開いた時は枠切替のみ無効 */
+  var presetLocked = typeof ctx.ui.partyPresetLocked === "function" &&
+    ctx.ui.partyPresetLocked();
+  document.querySelectorAll("[data-party-preset]").forEach(function (btn) {
+    var slot = parseInt(btn.getAttribute("data-party-preset"), 10);
+    var active = slot === ctx.save.saveData.activePartySlot;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+    btn.disabled = presetLocked || ctx.state.partyReturnTo === "battle";
+  });
+  var recommendBtn = document.getElementById("partyRecommendBtn");
+  if (recommendBtn) recommendBtn.disabled = presetLocked;
+  var awkBtn = document.getElementById("partyAwakenBtn");
+  if (awkBtn) awkBtn.style.display =
+    (ctx.state.partyReturnTo === "battle" || ctx.state.partyReturnTo === "result") ? "none" : "";
+  var totals = ctx.save.partyTotals(ctx.state.draftParty);
+  document.getElementById("partyTotalHp").textContent = ctx.battle.fmtNum(totals.hp);
+  document.getElementById("partyTotalAtk").textContent = ctx.battle.fmtNum(totals.atk);
+  var draftLeader = (ctx.state.draftLeaderIndex >= 0 &&
+    ctx.state.draftLeaderIndex < 5) ? ctx.state.draftLeaderIndex : 0;
+  document.getElementById("partySlots").innerHTML = ctx.state.draftParty.map(function (id, i) {
+    var mon = ctx.save.MONSTERS[id];
+    var isLeader = i === draftLeader;
+    if (!mon) { // 空き枠：リーダー指定不可だが枠選択は可（控えから補充）
+      return '<button type="button" class="pslot empty' +
+        (i === ctx.state.selectedSlot ? " selected" : "") +
+        '" data-slot="' + i + '" aria-label="レーン' + (i + 1) + ' 空き枠">' +
+        '<span class="lane-label leader-label disabled" aria-disabled="true">☆L' +
+        (i + 1) + '</span><span class="mon-card empty-card"></span></button>';
+    }
+    /* リーダー切替は上部L1〜L5バーへ統合（Ver.-52）。アイコン内
+       バッジは撤去して顔を見せ、リーダー枠は金枠で強調する。
+       上部ラベルタップで即切替＋保存し、枠本体の入れ替え・長押し
+       詳細とはstopPropagation／長押し除外で分離する */
+    return '<button type="button" class="pslot' + (i === ctx.state.selectedSlot ? " selected" : "") +
+      (isLeader ? " is-leader" : "") +
+      '" data-slot="' + i + '" aria-label="レーン' + (i + 1) + " " + mon.name +
+      (isLeader ? "（リーダー）" : "") +
+      (i === ctx.state.selectedSlot ? "（選択中）" : "") + '">' +
+      '<span class="lane-label leader-label' + (isLeader ? " on" : "") +
+      '" data-leader-slot="' + i + '" role="button" tabindex="0" aria-label="' +
+      mon.name + (isLeader ? "はリーダーです" : "をリーダーにする") + '">' +
+      (isLeader ? "★リーダー" : "☆L" + (i + 1)) + '</span>' +
+      ctx.ui.monCardHtml(mon, ctx.ui.monCompactFootHtml(mon), true) +
+      '</button>';
+  }).join("");
+  var sm = ctx.save.MONSTERS[ctx.state.statusMonsterId] || ctx.save.MONSTERS[ctx.state.draftParty[ctx.state.selectedSlot]] ||
+    ctx.save.MONSTERS[ctx.state.draftParty.filter(Boolean)[0]];
+  if (sm) {
+    var sinfo = ctx.save.ELEMENT_INFO[sm.element];
+    document.getElementById("partyStatus").innerHTML =
+      '<div class="ps-head"><span class="ps-name">' + sm.name + '</span>' +
+      '<span>' + sinfo.label + '属性・' + ctx.save.rarityLabel(sm) + '</span>' +
+      '<span class="ps-stats">HP ' + ctx.battle.fmtNum(ctx.save.effHp(sm)) + ' ／ 攻撃 ' + ctx.battle.fmtNum(ctx.save.effAtk(sm)) +
+      ' ／ 必要コイン ' + sm.need + '</span></div>' +
+      '<div class="ps-skill">' + ctx.ui.skillLineHtml(sm) + '</div>';
+  } else {
+    document.getElementById("partyStatus").innerHTML = "";
+  }
+  document.querySelectorAll("#invTabs button").forEach(function (btn) {
+    btn.classList.toggle("active", btn.getAttribute("data-filter") === ctx.state.invFilter);
+  });
+  document.getElementById("invCount").textContent =
+    "所持 " + ctx.save.ownedTypeCount() + "/" + Object.keys(ctx.save.MONSTERS).length;
+  var rarityOrder = { SSR: -1, SR: 0, R: 1, N: 2 };
+  var elementOrder = { fire: 0, water: 1, wood: 2, light: 3, dark: 4 };
+  var ids = Object.keys(ctx.save.MONSTERS).filter(function (id) {
+    return ctx.state.invFilter === "all" || ctx.save.MONSTERS[id].rarity === ctx.state.invFilter;
+  }).sort(function (a, b) {
+    var ma = ctx.save.MONSTERS[a], mb = ctx.save.MONSTERS[b];
+    return ((ctx.save.isOwned(a) ? 0 : 1) - (ctx.save.isOwned(b) ? 0 : 1)) ||
+      (rarityOrder[ma.rarity] - rarityOrder[mb.rarity]) ||
+      (elementOrder[ma.element] - elementOrder[mb.element]);
+  });
+  document.getElementById("invGrid").innerHTML = ids.map(function (id) {
+    var mon = ctx.save.MONSTERS[id];
+    if (!ctx.save.isOwned(id)) {
+      return '<div class="inv-card unowned" aria-label="未所持の' + mon.rarity + 'モンスター">' +
+        '<span class="mon-card"><span class="q-mark">？</span>' +
+        '<span class="mc-rarity">' + mon.rarity + '</span></span></div>';
+    }
+    var inTeam = ctx.state.draftParty.indexOf(id) >= 0;
+    var count = ctx.save.ownedCount(id);
+    return '<button type="button" class="inv-card" data-monster="' + id +
+      '" aria-label="' + mon.name + "（" + ctx.save.rarityLabel(mon) + "）" +
+      (inTeam ? "編成中" : "") + '">' +
+      (inTeam ? '<span class="team-badge">編成中</span>' : "") +
+      ctx.ui.monCardHtml(mon, ctx.ui.monCompactFootHtml(mon), true) +
+      (count >= 2 ? '<span class="count-badge">×' + count + '</span>' : "") +
+      '</button>';
+  }).join("");
+  ctx.ui.updateMenuActionButtons();
+};
+
+ctx.ui.openPartyScreen = function openPartyScreen(from) {
+  if (typeof ctx.ui.ptmTutorialOnOverlay === "function") {
+    ctx.ui.ptmTutorialOnOverlay(from === "ptmLobby");
+  }
+  if (from === "battle" && typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) return; // PTM中は編成不可
+  if (from === "battle" && (ctx.state.openingActive || ctx.state.cutinActive || ctx.state.waveTransition || ctx.state.finishPhase > 0)) return;
+  ctx.audio.ensureAudio(true);
+  ctx.audio.enterMenuBgm(); // メニュー系画面ではメニュー曲（バトル曲は止める）
+  ctx.state.partyReturnTo = from;
+  if (from === "result") ctx.ui.stopResultBallAutoSlide();
+  document.getElementById("partyTitle").textContent = "編成";
+  ctx.ui.setBottomNav(from === "home" || from === "mission" || from === "ptmLobby", "party");
+  if (typeof ctx.ui.closePartyPresetModals === "function") {
+    ctx.ui.closePartyPresetModals();
+  }
+  /* ドラフトは有効枠の保存済み編成から開始する（Ver.-57） */
+  var activePreset = ctx.save.activePartyPreset();
+  ctx.state.draftParty = activePreset.party.slice();
+  ctx.state.draftLeaderIndex = activePreset.leaderIndex;
+  ctx.state.selectedSlot = 0;
+  ctx.state.statusMonsterId = ctx.state.draftParty[0];
+  ctx.ui.resetGachaState(); // タブ遷移でガチャリザルトを残さない（Ver.-50）
+  document.getElementById("gachaScreen").classList.remove("show");
+  document.getElementById("dexScreen").classList.remove("show");
+  document.getElementById("awakenScreen").classList.remove("show");
+  document.getElementById("partyScreen").classList.add("show");
+  ctx.state.overlayScreenOpen = true;
+  ctx.ui.renderPartyScreen();
+  ctx.battle.syncBattleLoop(); // 編成表示中は描画ループ停止
+  /* 無料10連後の編成ガイド（Ver.-52）。バトル／リザルト経由では出さず、
+     クエスト案内中に編成へ戻ったら自由編成フェーズへ戻す */
+  if (from !== "battle" && from !== "result" &&
+      typeof ctx.ui.startPostGachaPartyGuide === "function") {
+    if (ctx.state.postGachaGuide &&
+        ctx.state.postGachaGuide.step === "quest-talk") {
+      ctx.ui.showPostGachaPartyPlay();
+    } else {
+      ctx.ui.startPostGachaPartyGuide();
+    }
+  }
+};
+
+ctx.ui.partyBack = function partyBack() {
+  ctx.ui.hidePartyToast(); // 別画面へ案内を持ち越さない（Ver.-58）
+  if (typeof ctx.ui.closePartyPresetModals === "function") {
+    ctx.ui.closePartyPresetModals();
+  }
+  ctx.audio.ensureAudio(true);
+  document.getElementById("partyScreen").classList.remove("show");
+  if (ctx.state.partyReturnTo === "battle") {
+    ctx.state.overlayScreenOpen = false;
+    ctx.ui.setBottomNav(false);
+    if (!ctx.state.battleOver && ctx.state.finishPhase === 0) ctx.audio.setBgm(ctx.battle.currentBattleBgmId());
+    ctx.battle.syncBattleLoop(); // バトルへ復帰：描画ループ再開
+  } else if (ctx.state.partyReturnTo === "gacha") {
+    if (ctx.state.postGachaGuide) ctx.ui.completePostGachaGuide();
+    document.getElementById("gachaScreen").classList.add("show");
+    ctx.ui.setBottomNav(ctx.state.gachaReturnTo === "home" || ctx.state.gachaReturnTo === "mission", "gacha");
+    ctx.ui.renderGachaScreen();
+  } else if (ctx.state.partyReturnTo === "result") {
+    ctx.state.overlayScreenOpen = false;
+    ctx.ui.setBottomNav(false);
+    ctx.audio.setBgm("clear"); // リザルトへ戻ったらクリア曲を再開
+    if (!ctx.state.resultSeqActive) ctx.ui.scheduleResultBallAutoSlide();
+  } else if (ctx.state.partyReturnTo === "home") {
+    ctx.ui.showHomeScreen();
+  } else if (ctx.state.partyReturnTo === "ptmLobby") {
+    if (ctx.state.postGachaGuide) ctx.ui.completePostGachaGuide();
+    ctx.ptm.openPtmLobby();
+  } else {
+    ctx.ui.showMissionScreen();
+  }
+};
+
+ctx.ui.partySave = function partySave() {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.saveDraftParty();
+  /* 編成ガイド中の保存決定はクエスト案内へ繋ぐ（Ver.-52） */
+  if (ctx.state.postGachaGuide &&
+      ctx.state.partyReturnTo !== "battle" &&
+      ctx.state.partyReturnTo !== "result") {
+    ctx.ui.showMissionScreen(null, "areas");
+    return;
+  }
+  if (ctx.state.partyReturnTo === "battle") {
+    ctx.ui.startMission(ctx.state.currentMissionIndex); // 新パーティでバトルをリスタート
+  } else if (ctx.state.partyReturnTo === "home") {
+    ctx.ui.showHomeScreen(); // リーダー表示へ新編成を反映してホームへ
+  } else if (ctx.state.partyReturnTo === "ptmLobby") {
+    ctx.ptm.openPtmLobby(); // 新編成を1Pへ反映してロビーへ
+  } else {
+    ctx.ui.goMissionSelect();
+  }
+};
+
+ctx.ui.dexAreaOf = function dexAreaOf(mon) {
+  if (mon.boxOnly) return 0; // 紅珠・金珠枠専用（全エリア共通）
+  return mon.snowMonster ? 4 : mon.volcanoMonster ? 3 : mon.seaMonster ? 2 : 1;
+};
+
+/* 入手先ラベル：STAGE_BOXES の実割り当てから判定する
+   （箱／コンプに無いR・SR・SSRは対象外のまま） */
+ctx.ui.obtainLabel = function obtainLabel(mon) {
+  if (mon.id === "cocogani") return "PTM B3F到達報酬";
+  if (mon.id === "obsiknight") return "PTM B6F到達報酬";
+  if (mon.id === "lunaowl") return "PTM B9F到達報酬";
+  if (mon.id === "fire_sr" || mon.id === "wood_sr") return "今後登場予定";
+  var inBlue = false, inRed = false, inGold = false, inComp = false;
+  Object.keys(ctx.save.STAGE_BOXES).forEach(function (key) {
+    var def = ctx.save.STAGE_BOXES[key];
+    def.boxes.forEach(function (b) {
+      if (b.id !== mon.id) return;
+      if (b.color === "gold") inGold = true;
+      else if (b.color === "red") inRed = true;
+      else inBlue = true;
+    });
+    if (def.comp === mon.id) inComp = true;
+  });
+  if (inRed || inGold) return "紅珠／金珠専用";
+  if (inBlue && inComp) return "蒼珠／コンプ報酬";
+  if (inBlue) return "蒼珠";
+  if (inComp) return "コンプ報酬";
+  return null;
+};
+
+ctx.ui.dexObtainHint = function dexObtainHint(mon) {
+  if (mon.boxOnly) return "ステージの紅珠・金珠で入手";
+  if (mon.id === "wood_r") return "エリア1初級コンプ報酬／初回無料10連ガチャで入手";
+  if (mon.id === "light_n") return "初期所持／エリア1の蒼珠等で入手";
+  if (mon.id === "cocogani") return "ソロPTM B3F初回到達報酬で入手";
+  if (mon.id === "obsiknight") return "ソロPTM B6F初回到達報酬で入手";
+  if (mon.id === "lunaowl") return "ソロPTM B9F初回到達報酬で入手";
+  if (mon.id === "fire_sr" || mon.id === "wood_sr") {
+    return "今後のガチャ等で登場予定";
+  }
+  var label = ctx.ui.obtainLabel(mon);
+  if (label) return "ステージの" + label + "で入手" +
+    (mon.seaMonster ? "" : "（初回無料10連ガチャでも入手可）");
+  if (mon.seaMonster) return "エリア" + ctx.ui.dexAreaOf(mon) + "の強敵（仲間にする方法は今後追加予定）";
+  return "初回無料10連ガチャで入手";
+};
+
+
+/* ===== 共通キャラ詳細カード（Ver.-37） =====
+   図鑑No.は図鑑一覧の並び（珠専用N4体→エリア1〜4、各エリア内は
+   属性→レア度順）で No.001〜037 を固定割当する。どの画面から
+   開いても同じモーダルで、未所持・未覚醒でも覚醒＋プレビュー可。
+   覚醒済み所持キャラは初期表示が覚醒＋側。セーブ・物理・
+   3点セットには一切触れない表示専用モーダル */
+ctx.ui.DEX_ORDER = [
+  "n_kinpikaryu", "n_jewelurn", "n_coinie", "n_pakabock",
+  "fire_n", "fire_r", "fire_sr", "water_n", "water_r", "water_sr",
+  "wood_n", "wood_r", "wood_sr", "light_n", "light_r", "light_sr",
+  "dark_n", "dark_r", "dark_sr",
+  "yadobarrel", "kamomeppo", "penguid", "leviard", "cocogani", "krakes",
+  "hinotokage", "magmadon", "volgadra", "sumibozu", "obsiknight",
+  "helberos",
+  "yukidama", "tsurarako", "snowhammer", "lunaowl", "lunafenrir",
+  "frostia"
+];
+ctx.ui.dexNo = function dexNo(id) {
+  var i = ctx.ui.DEX_ORDER.indexOf(id);
+  return "No." + ("00" + (i + 1)).slice(-3);
+};
+
+ctx.state.monDetailId = null;
+ctx.state.monDetailAwakened = false;
+ctx.state.monDetailReveal = false; // 例外開示枠（コンプ／PTM報酬／ガチャラインナップ）
+
+/* 未所持シルエットのCanvas焼き込み（Ver.2026-12-26-39）：
+   <img>＋CSS filter方式だとiOS Safariの長押し／ドラッグで
+   フィルタが外れたフルカラー元画像がポップアップ・保存され
+   正体がバレるため、DOMには元画像の<img>を一切出さず、黒
+   シルエットを焼き込んだ<canvas>だけを置く。あわせて
+   callout／select／drag抑止をCSSとイベントの両方で掛ける。
+   例外開示枠と所持済みは従来通り<img>表示 */
+ctx.state.silhouetteImgCache = {};
+ctx.ui.silhouetteCanvasHtml = function silhouetteCanvasHtml(mon, mode, alpha) {
+  return '<canvas class="silhouette-canvas" width="384" height="384"' +
+    ' data-silhouette-id="' + mon.id + '" data-silhouette-mode="' + mode +
+    '" data-silhouette-alpha="' + alpha + '" draggable="false"' +
+    ' aria-hidden="true"></canvas>';
+};
+ctx.ui.paintSilhouettes = function paintSilhouettes(root) {
+  if (!root) return;
+  root.querySelectorAll("canvas.silhouette-canvas").forEach(function (cv) {
+    if (cv.dataset.silhouettePainted) return;
+    cv.dataset.silhouettePainted = "1";
+    ["contextmenu", "dragstart"].forEach(function (type) {
+      cv.addEventListener(type, function (e) { e.preventDefault(); });
+    });
+    var mon = ctx.save.MONSTERS[cv.getAttribute("data-silhouette-id")];
+    if (!mon) return;
+    var mode = cv.getAttribute("data-silhouette-mode");
+    var alpha = parseFloat(cv.getAttribute("data-silhouette-alpha")) || 0.8;
+    function draw(img) {
+      if (!cv.isConnected && !document.contains(cv)) return;
+      var g = cv.getContext("2d");
+      if (!g || !img.naturalWidth) return;
+      var W = cv.width, H = cv.height;
+      g.clearRect(0, 0, W, H);
+      if (mode === "detail") {
+        /* 詳細カード：object-fit:contain 相当で全身を収める */
+        var sc = Math.min(W / img.naturalWidth, H / img.naturalHeight);
+        var dw = img.naturalWidth * sc, dh = img.naturalHeight * sc;
+        g.drawImage(img, (W - dw) / 2, H - dh, dw, dh);
+      } else {
+        /* 図鑑一覧：artPos／artScale の顔トリミング相当を再現する */
+        var pos = (mon.artPos || "50% 43%").split(/\s+/);
+        var px = parseFloat(pos[0]) / 100, py = parseFloat(pos[1]) / 100;
+        var zoom = mon.artScale || 2.1;
+        var sw = img.naturalWidth / zoom, sh = img.naturalHeight / zoom;
+        var sx = Math.max(0, Math.min(img.naturalWidth - sw,
+          px * img.naturalWidth - sw / 2));
+        var sy = Math.max(0, Math.min(img.naturalHeight - sh,
+          py * img.naturalHeight - sh / 2));
+        g.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+      }
+      /* 黒シルエットを焼き込む（この時点で色情報はcanvasから消える） */
+      g.globalCompositeOperation = "source-in";
+      g.fillStyle = "rgba(0,0,0," + alpha + ")";
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = "source-over";
+      cv.classList.add("ready"); // 正方形確定・焼き込み完了後にだけ表示
+    }
+    var cached = ctx.state.silhouetteImgCache[mon.id];
+    if (cached && cached.complete && cached.naturalWidth) { draw(cached); return; }
+    var img = cached || new Image();
+    ctx.state.silhouetteImgCache[mon.id] = img;
+    img.addEventListener("load", function () { draw(img); });
+    if (!img.src) img.src = ctx.save.monsterArt(mon);
+    else if (img.complete && img.naturalWidth) draw(img);
+  });
+};
+
+ctx.ui.renderMonDetail = function renderMonDetail() {
+  var mon = ctx.save.MONSTERS[ctx.state.monDetailId];
+  var card = document.getElementById("monDetailCard");
+  if (!mon || !card) return;
+  var info = ctx.save.ELEMENT_INFO[mon.element];
+  var owned = ctx.save.isOwned(mon.id);
+  /* 開示制御：未所持＋通常枠はシルエット＋？？？（入手方法のみ表示）。
+     例外枠（reveal）と所持済みは全表示＋覚醒切替可 */
+  var hidden = !owned && !ctx.state.monDetailReveal;
+  var awk = !hidden && !!ctx.state.monDetailAwakened;
+  var awakenedOwned = owned && ctx.save.isAwakened(mon.id);
+  var count = ctx.save.ownedCount(mon.id);
+  var stateText = awakenedOwned ? "＋覚醒済"
+    : owned ? "所持×" + count : "未所持";
+  var gauge = hidden ? "？？？" : mon.noSkill ? "なし"
+    : ctx.save.effChargeNeed(mon, awk) + "枚";
+  var skillName = hidden ? "？？？" : mon.noSkill ? "スキル：なし"
+    : mon.skillName + (awk ? "（覚醒＋）" : "");
+  var skillDesc = hidden ? "？？？" : mon.noSkill ? "通常攻撃のみで戦うモンスター。"
+    : ctx.save.skillDescEff(mon, awk);
+  var dispName = hidden ? "？？？" : mon.name;
+  card.innerHTML =
+    '<div class="md-head">' +
+    '<span class="md-no">' + ctx.ui.dexNo(mon.id) + '</span>' +
+    '<span class="md-name">' + dispName + '</span>' +
+    '<span class="md-rarity rarity-' + mon.rarity + '">' +
+    mon.rarity + (awk ? "+" : "") + '</span>' +
+    '<button type="button" class="md-close" id="monDetailClose"' +
+    ' aria-label="詳細を閉じる">×</button></div>' +
+    '<div class="md-tags">' +
+    '<span class="md-tag md-elem" style="--c:' + info.color +
+    ';--c2:' + info.color2 + '"><span class="attr-ico">' +
+    ctx.save.elementIconSvg(mon.element) + '</span>' + info.label +
+    '属性</span>' +
+    '<span class="md-tag">攻撃コイン ' + (hidden ? "？？？" : "×" + mon.need) + '</span>' +
+    '<span class="md-tag">必要ゲージ ' + gauge + '</span></div>' +
+    '<div class="md-art elem-' + mon.element +
+    (awk ? " awakened" : "") + (hidden ? " silhouette" : "") + '">' +
+    (hidden ? ctx.ui.silhouetteCanvasHtml(mon, "detail", 0.82)
+      /* iOS画像ドラッグ飛び出し防止（Ver.-41）：立ち絵は<img>でなく
+         background-image描画にし、iOSがドラッグ可能な画像として
+         認識できない構造にする。正方形スロット・containは維持 */
+      : '<span class="md-art-img" role="img" aria-label="' + dispName +
+        '" data-md-art-src="' + ctx.save.monsterArt(mon) +
+        '" style="background-image:url(\'' + ctx.save.monsterArt(mon) +
+        '\')"></span>') +
+    '<span class="md-art-guard" aria-hidden="true"></span>' +
+    (awk ? '<span class="md-awk-badge">覚醒＋</span>' : "") +
+    (hidden ? "" :
+    '<span class="md-toggle" role="group" aria-label="通常と覚醒プラスの切替">' +
+    '<button type="button" data-md-awk="0" aria-pressed="' + (!awk) +
+    '" class="' + (!awk ? "on" : "") + '">通常</button>' +
+    '<button type="button" data-md-awk="1" aria-pressed="' + awk +
+    '" class="' + (awk ? "on" : "") + '">覚醒＋</button></span>') + '</div>' +
+    '<div class="md-stats">' +
+    '<span><small>HP</small><b>' +
+    (hidden ? "？？？" : ctx.battle.fmtNum(ctx.save.effHp(mon, awk))) + '</b></span>' +
+    '<span><small>攻撃力</small><b>' +
+    (hidden ? "？？？" : ctx.battle.fmtNum(ctx.save.effAtk(mon, awk))) + '</b></span>' +
+    '<span><small>攻撃コイン</small><b>' +
+    (hidden ? "？？？" : "×" + mon.need) + '</b></span>' +
+    '<span><small>状態</small><b class="md-state">' + stateText +
+    '</b></span></div>' +
+    '<div class="md-scroll">' +
+    '<div class="md-skill-name">' + skillName + '</div>' +
+    '<div class="md-skill-desc">' + skillDesc + '</div>' +
+    '<div class="md-hint">入手：' + ctx.ui.dexObtainHint(mon) +
+    '</div></div>';
+  ctx.ui.paintSilhouettes(card); // 未所持はCanvas焼き込みシルエットのみ
+  /* 立ち絵は読込完了までopacity:0（正方形スロット確定後に表示し、
+     開いた瞬間・通常⇔覚醒＋切替時の横伸びを1フレームも出さない） */
+  var artImg = card.querySelector(".md-art-img");
+  if (artImg) {
+    var pre = new Image();
+    var markReady = function () { artImg.classList.add("ready"); };
+    pre.addEventListener("load", markReady, { once: true });
+    pre.src = artImg.getAttribute("data-md-art-src");
+    if (pre.complete && pre.naturalWidth) markReady();
+  }
+  document.getElementById("monDetailClose")
+    .addEventListener("click", ctx.ui.closeMonDetail);
+  card.querySelectorAll("[data-md-awk]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.state.monDetailAwakened =
+        btn.getAttribute("data-md-awk") === "1";
+      ctx.ui.renderMonDetail();
+    });
+  });
+};
+
+ctx.ui.openMonDetail = function openMonDetail(id, opts) {
+  if (!ctx.save.MONSTERS[id]) return;
+  /* ガチャFX演出中は詳細を開かない（早送りタップと競合させない） */
+  var fx = document.getElementById("gachaFx");
+  if (fx && fx.classList.contains("show")) return;
+  ctx.audio.ensureAudio(true);
+  ctx.state.monDetailId = id;
+  ctx.state.monDetailReveal = !!(opts &&
+    (opts === true || opts.revealUnowned));
+  ctx.state.monDetailAwakened =
+    ctx.save.isOwned(id) && ctx.save.isAwakened(id);
+  ctx.ui.renderMonDetail();
+  document.getElementById("monDetailModal").classList.add("open");
+};
+
+ctx.ui.closeMonDetail = function closeMonDetail() {
+  var modal = document.getElementById("monDetailModal");
+  if (modal) modal.classList.remove("open");
+  ctx.state.monDetailId = null;
+  ctx.state.monDetailReveal = false;
+};
+
+ctx.ui.renderDexScreen = function renderDexScreen() {
+  var total = Object.keys(ctx.save.MONSTERS).length;
+  document.getElementById("dexCount").textContent =
+    ctx.save.ownedTypeCount() + "/" + total;
+  document.querySelectorAll("#dexElementTabs button").forEach(function (btn) {
+    btn.classList.toggle("active",
+      btn.getAttribute("data-dex-element") === ctx.state.dexElementFilter);
+  });
+  document.querySelectorAll("#dexRarityTabs button").forEach(function (btn) {
+    btn.classList.toggle("active",
+      btn.getAttribute("data-dex-rarity") === ctx.state.dexRarityFilter);
+  });
+  var elementOrder = { fire: 0, water: 1, wood: 2, light: 3, dark: 4 };
+  var rarityOrder = { N: 0, R: 1, SR: 2, SSR: 3 };
+  var ids = Object.keys(ctx.save.MONSTERS).filter(function (id) {
+    var mon = ctx.save.MONSTERS[id];
+    return (ctx.state.dexElementFilter === "all" || mon.element === ctx.state.dexElementFilter) &&
+      (ctx.state.dexRarityFilter === "all" || mon.rarity === ctx.state.dexRarityFilter);
+  }).sort(function (a, b) {
+    var ma = ctx.save.MONSTERS[a], mb = ctx.save.MONSTERS[b];
+    return (ctx.ui.dexAreaOf(ma) - ctx.ui.dexAreaOf(mb)) ||
+      (elementOrder[ma.element] - elementOrder[mb.element]) ||
+      (rarityOrder[ma.rarity] - rarityOrder[mb.rarity]);
+  });
+  if (!ctx.state.dexSelectedId || !ctx.save.MONSTERS[ctx.state.dexSelectedId]) ctx.state.dexSelectedId = ctx.save.PARTY_IDS[0];
+  document.getElementById("dexShownCount").textContent =
+    ids.length + "体を表示中";
+  document.getElementById("dexGrid").innerHTML = ids.map(function (id) {
+    var mon = ctx.save.MONSTERS[id];
+    var owned = ctx.save.isOwned(id), count = ctx.save.ownedCount(id);
+    var info = ctx.save.ELEMENT_INFO[mon.element];
+    var name = owned ? mon.name : "？？？";
+    var len = name.length;
+    var nameSize = len >= 8 ? 12.2 : len === 7 ? 13.8 : len === 6 ? 15.8
+      : len === 5 ? 18 : 19;
+    /* カード内は顔／左上（属性＋レア度）／右上（所持数）／
+       下部黒帯（名前のみ）の4要素だけ（Lv・必要コインは出さない） */
+    var card = '<span class="mon-card dex-mon-card' +
+      (owned && ctx.save.isAwakened(id) ? " awakened" : "") +
+      '" style="--c:' + info.color + '">' +
+      (owned ? '<img draggable="false" src="' + ctx.save.monsterArt(mon) + '" alt="' + name +
+          '"' + ctx.save.monsterArtStyle(mon) + '>'
+        : ctx.ui.silhouetteCanvasHtml(mon, "dex", 0.5)) +
+      '<span class="mc-attr"><span class="attr-ico">' +
+      ctx.save.elementIconSvg(mon.element) + '</span>' +
+      '<span class="mc-rarity2">' + (owned ? ctx.save.rarityLabel(mon) : mon.rarity) +
+      '</span></span>' +
+      (owned && count >= 2
+        ? '<span class="mc-count">×' + count + '</span>' : "") +
+      '<span class="mc-nameband" style="font-size:' + nameSize + 'cqw">' +
+      name + '</span></span>';
+    return '<button type="button" class="inv-card dex-card' +
+      (owned ? "" : " unowned") +
+      (id === ctx.state.dexSelectedId ? " selected" : "") +
+      '" data-dex-monster="' + id + '" data-mon-detail="' + id +
+      '" aria-label="' +
+      (owned ? mon.name : "未所持の" + mon.rarity + "モンスター") + '">' +
+      card + '</button>';
+  }).join("");
+  ctx.ui.paintSilhouettes(document.getElementById("dexGrid"));
+  var sm = ctx.save.MONSTERS[ctx.state.dexSelectedId];
+  var sinfo = ctx.save.ELEMENT_INFO[sm.element];
+  if (ctx.save.isOwned(sm.id)) {
+    var entry = ctx.save.saveData.inventory[sm.id] ||
+      { count: ctx.save.ownedCount(sm.id) }; // 仮解放中の未所持でも落ちない
+    document.getElementById("dexDetail").innerHTML =
+      '<div class="ps-head"><span class="ps-name">' + sm.name + '</span>' +
+      '<span>' + sinfo.label + '属性・' + ctx.save.rarityLabel(sm) +
+      '・所持×' + entry.count + '</span>' +
+      '<span class="ps-stats">HP ' + ctx.battle.fmtNum(ctx.save.effHp(sm)) + ' ／ ATK ' +
+      ctx.battle.fmtNum(ctx.save.effAtk(sm)) + ' ／ 必要コイン ' + sm.need + '</span></div>' +
+      '<div class="ps-skill">' + ctx.ui.skillLineHtml(sm) + '</div>';
+  } else {
+    document.getElementById("dexDetail").innerHTML =
+      '<div class="ps-head"><span class="ps-name">？？？</span>' +
+      '<span>' + sinfo.label + '属性・' + sm.rarity + '・未所持</span></div>' +
+      '<div class="ps-skill">' + ctx.ui.dexObtainHint(sm) + '</div>';
+  }
+};
+
+ctx.ui.openDexScreen = function openDexScreen(from) {
+  if (typeof ctx.ui.ptmTutorialOnOverlay === "function") {
+    ctx.ui.ptmTutorialOnOverlay(from === "ptmLobby");
+  }
+  if (ctx.state.postGachaGuide) ctx.ui.completePostGachaGuide();
+  ctx.audio.ensureAudio(true);
+  ctx.audio.enterMenuBgm(); // メニュー系画面ではメニュー曲を継続
+  ctx.state.dexReturnTo = (from === "home" || from === "ptmLobby") ? from : "mission";
+  ctx.ui.resetGachaState(); // タブ遷移でガチャリザルトを残さない（Ver.-50）
+  document.getElementById("partyScreen").classList.remove("show");
+  document.getElementById("gachaScreen").classList.remove("show");
+  document.getElementById("awakenScreen").classList.remove("show");
+  document.getElementById("dexScreen").classList.add("show");
+  ctx.state.overlayScreenOpen = true;
+  ctx.ui.setBottomNav(true, "book");
+  ctx.ui.renderDexScreen();
+  ctx.battle.syncBattleLoop();
+};
+
+ctx.ui.dexBack = function dexBack() {
+  ctx.audio.ensureAudio(true);
+  document.getElementById("dexScreen").classList.remove("show");
+  if (ctx.state.dexReturnTo === "home") ctx.ui.showHomeScreen();
+  else if (ctx.state.dexReturnTo === "ptmLobby") ctx.ptm.openPtmLobby();
+  else ctx.ui.showMissionScreen();
+};
+
+ctx.ui.awakenSortedOwnedIds = function awakenSortedOwnedIds() {
+  var rarityOrder = { SSR: 0, SR: 1, R: 2, N: 3 };
+  var elementOrder = { fire: 0, water: 1, wood: 2, light: 3, dark: 4 };
+  function group(id) {
+    return ctx.save.isAwakened(id) ? 2 : ctx.save.canAwaken(ctx.save.MONSTERS[id]) ? 0 : 1;
+  }
+  return Object.keys(ctx.save.MONSTERS).filter(ctx.save.isOwned).sort(function (a, b) {
+    var ma = ctx.save.MONSTERS[a], mb = ctx.save.MONSTERS[b];
+    return (group(a) - group(b)) ||
+      (rarityOrder[ma.rarity] - rarityOrder[mb.rarity]) ||
+      (elementOrder[ma.element] - elementOrder[mb.element]);
+  });
+};
+
+ctx.ui.renderAwakenScreen = function renderAwakenScreen() {
+  var ids = ctx.ui.awakenSortedOwnedIds();
+  if (!ctx.state.awakenSelectedId || !ctx.save.isOwned(ctx.state.awakenSelectedId)) {
+    ctx.state.awakenSelectedId = ids[0] || ctx.save.PARTY_IDS[0];
+  }
+  var doneCount = ids.filter(ctx.save.isAwakened).length;
+  document.getElementById("awakenDoneCount").textContent =
+    doneCount + "/" + ids.length;
+  document.getElementById("awakenCrystalCount").textContent =
+    ctx.battle.fmtNum(ctx.save.ownedCrystals());
+  document.getElementById("awakenCoinCount").textContent =
+    ctx.battle.fmtNum(ctx.save.profile.coins);
+  var mon = ctx.save.MONSTERS[ctx.state.awakenSelectedId];
+  var info = ctx.save.ELEMENT_INFO[mon.element];
+  var done = ctx.save.isAwakened(mon.id);
+  var cost = ctx.save.awakenCostOf(mon);
+  var ready = ctx.save.canAwaken(mon);
+  var lackCrystal = ctx.save.ownedCrystals() < cost.crystals;
+  var lackCoin = ctx.save.profile.coins < cost.coins;
+  function flow(before, after) {
+    return done ? "<b>" + after + "</b>"
+      : before + " → <b class=\"awk-up\">" + after + "</b>";
+  }
+  var skillHtml = mon.noSkill
+    ? '<div class="awk-skill">' + ctx.ui.skillLineHtml(mon) + '</div>'
+    : done
+    ? '<div class="awk-skill"><b>' + mon.skillName + '</b>：' +
+      ctx.save.skillDescEff(mon, true) + '</div>'
+    : '<div class="awk-skill"><b>' + mon.skillName + '</b>：' +
+      ctx.save.skillDescEff(mon, false) + '<br><span class="awk-skill-after">＋覚醒後：' +
+      ctx.save.skillDescEff(mon, true) + '</span></div>';
+  document.getElementById("awakenDetail").innerHTML =
+    '<div class="awk-card-wrap">' + ctx.ui.monCardHtml(mon, ctx.ui.monFootHtml(mon)) + '</div>' +
+    '<div class="awk-main">' +
+    '<div class="awk-name-row"><span class="awk-name">' + mon.name + '</span>' +
+    '<span>' + info.label + '属性</span>' +
+    '<span class="awk-rarity-flow">' +
+    flow(mon.rarity, mon.rarity + "+") + '</span></div>' +
+    '<div class="awk-rows">' +
+    '<span>HP ' + flow(ctx.battle.fmtNum(ctx.save.effHp(mon, false)), ctx.battle.fmtNum(ctx.save.effHp(mon, true))) + '</span>' +
+    '<span>ATK ' + flow(ctx.battle.fmtNum(ctx.save.effAtk(mon, false)), ctx.battle.fmtNum(ctx.save.effAtk(mon, true))) + '</span>' +
+    '<span>ゲージ ' + (mon.noSkill ? "<b>なし</b>"
+      : flow(ctx.save.effChargeNeed(mon, false) + "枚",
+        ctx.save.effChargeNeed(mon, true) + "枚")) + '</span>' +
+    '<span>必要コイン <b>' + mon.need + '</b></span>' +
+    '</div>' + skillHtml +
+    (done
+      ? '<div class="awk-cost">✨ ＋覚醒済み（ホログラム枠）</div>' +
+        '<button id="awakenDoBtn" class="done" type="button" disabled>覚醒済み</button>'
+      : '<div class="awk-cost">コスト：💎 <span' +
+        (lackCrystal ? ' class="lack"' : "") + '>所持' + ctx.battle.fmtNum(ctx.save.ownedCrystals()) +
+        "／必要" + cost.crystals + '</span>　🪙 <span' +
+        (lackCoin ? ' class="lack"' : "") + '>所持' + ctx.battle.fmtNum(ctx.save.profile.coins) +
+        "／必要" + ctx.battle.fmtNum(cost.coins) + '</span></div>' +
+        '<button id="awakenDoBtn" type="button"' + (ready ? "" : " disabled") +
+        '>' + (ready ? "覚醒する！" : "素材が足りない") + '</button>') +
+    '</div>';
+  var doBtn = document.getElementById("awakenDoBtn");
+  if (doBtn && ready) doBtn.addEventListener("click", ctx.ui.openAwakenConfirm);
+  document.getElementById("awakenGrid").innerHTML = ids.map(function (id) {
+    var m = ctx.save.MONSTERS[id];
+    var badge = ctx.save.isAwakened(id)
+      ? '<span class="awk-badge done">覚醒済み</span>'
+      : ctx.save.canAwaken(m)
+        ? '<span class="awk-badge ready">覚醒可能！</span>'
+        : '<span class="awk-badge">💎' + ctx.save.awakenCostOf(m).crystals + '</span>';
+    return '<button type="button" class="awk-cell' +
+      (id === ctx.state.awakenSelectedId ? " selected" : "") +
+      '" data-awaken-monster="' + id + '" aria-label="' + m.name + "（" +
+      ctx.save.rarityLabel(m) + "）" + (ctx.save.isAwakened(id) ? "覚醒済み"
+        : ctx.save.canAwaken(m) ? "覚醒可能" : "未覚醒") + '">' +
+      ctx.ui.monCardHtml(m, ctx.ui.monCompactFootHtml(m), true) + badge + '</button>';
+  }).join("");
+};
+
+ctx.ui.openAwakenScreen = function openAwakenScreen(from) {
+  if (typeof ctx.ui.ptmTutorialOnOverlay === "function") {
+    ctx.ui.ptmTutorialOnOverlay(from === "ptmLobby");
+  }
+  ctx.audio.ensureAudio(true);
+  ctx.audio.enterMenuBgm(); // メニュー系画面ではメニュー曲を継続
+  ctx.state.awakenReturnTo = from || "home";
+  ctx.ui.stopGachaShowcase();
+  document.getElementById("partyScreen").classList.remove("show");
+  document.getElementById("gachaScreen").classList.remove("show");
+  document.getElementById("dexScreen").classList.remove("show");
+  document.getElementById("homeScreen").classList.remove("show");
+  document.getElementById("missionScreen").classList.remove("show");
+  document.getElementById("resultScreen").classList.remove("show");
+  if (typeof ctx.ptm.ptmHideScreens === "function") ctx.ptm.ptmHideScreens();
+  document.getElementById("awakenScreen").classList.add("show");
+  ctx.state.overlayScreenOpen = true;
+  ctx.ui.setBottomNav(true, ctx.state.awakenReturnTo === "ptmLobby" ? "ptm"
+    : ctx.state.awakenReturnTo === "dex" ? "book"
+    : ctx.state.awakenReturnTo === "party" ? "party" : "home");
+  ctx.ui.renderAwakenScreen();
+  ctx.battle.syncBattleLoop();
+};
+
+ctx.ui.awakenBack = function awakenBack() {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.cancelAwakenFx();
+  document.getElementById("awakenScreen").classList.remove("show");
+  if (ctx.state.awakenReturnTo === "party") {
+    document.getElementById("partyScreen").classList.add("show");
+    ctx.state.overlayScreenOpen = true;
+    ctx.ui.setBottomNav(ctx.state.partyReturnTo === "home" || ctx.state.partyReturnTo === "mission" ||
+      ctx.state.partyReturnTo === "ptmLobby", "party");
+    ctx.ui.renderPartyScreen();
+    ctx.battle.syncBattleLoop();
+  } else if (ctx.state.awakenReturnTo === "dex") {
+    document.getElementById("dexScreen").classList.add("show");
+    ctx.state.overlayScreenOpen = true;
+    ctx.ui.setBottomNav(true, "book");
+    ctx.ui.renderDexScreen();
+    ctx.battle.syncBattleLoop();
+  } else if (ctx.state.awakenReturnTo === "ptmLobby") {
+    ctx.ptm.openPtmLobby();
+  } else {
+    ctx.ui.showHomeScreen();
+  }
+};
+
+ctx.ui.openAwakenConfirm = function openAwakenConfirm() {
+  var mon = ctx.save.MONSTERS[ctx.state.awakenSelectedId];
+  if (!ctx.save.canAwaken(mon)) return;
+  ctx.audio.ensureAudio(true);
+  var cost = ctx.save.awakenCostOf(mon);
+  document.getElementById("awakenConfirmTitle").textContent =
+    mon.name + "を＋覚醒しますか？";
+  document.getElementById("awakenConfirmText").innerHTML =
+    mon.rarity + " → <b>" + mon.rarity + "+</b>／HP " +
+    ctx.battle.fmtNum(ctx.save.effHp(mon, false)) + " → " + ctx.battle.fmtNum(ctx.save.effHp(mon, true)) +
+    "／ATK " + ctx.battle.fmtNum(ctx.save.effAtk(mon, false)) + " → " +
+    ctx.battle.fmtNum(ctx.save.effAtk(mon, true)) + "<br>コスト：💎覚醒の結晶 " +
+    cost.crystals + "個＋🪙銀コイン " + ctx.battle.fmtNum(cost.coins) +
+    "（所持 💎" + ctx.battle.fmtNum(ctx.save.ownedCrystals()) + "／🪙" +
+    ctx.battle.fmtNum(ctx.save.profile.coins) + "）";
+  document.getElementById("awakenConfirmModal").classList.add("open");
+};
+
+ctx.ui.closeAwakenConfirm = function closeAwakenConfirm() {
+  document.getElementById("awakenConfirmModal").classList.remove("open");
+};
+
+ctx.ui.executeAwaken = function executeAwaken() {
+  var mon = ctx.save.MONSTERS[ctx.state.awakenSelectedId];
+  ctx.ui.closeAwakenConfirm();
+  if (!ctx.save.canAwaken(mon)) { ctx.ui.renderAwakenScreen(); return; }
+  var cost = ctx.save.awakenCostOf(mon);
+  ctx.save.saveData.awakeningCrystals = ctx.save.ownedCrystals() - cost.crystals;
+  ctx.save.saveData.awakeningMaterials = ctx.save.saveData.awakeningCrystals;
+  ctx.save.profile.coins -= cost.coins;
+  if (!ctx.save.saveData.awakened) ctx.save.saveData.awakened = {};
+  ctx.save.saveData.awakened[mon.id] = true;
+  ctx.save.persistSave();
+  ctx.save.applyParty(ctx.save.PARTY_IDS); // 総HP・バトル下部カード（+表記・ホログラム）へ即反映
+  ctx.ui.updateMenuActionButtons(); // ホームの結晶・コイン・編成合計へ反映
+  ctx.ui.renderAwakenScreen();
+  ctx.ui.playAwakenFx(mon);
+};
+
+ctx.ui.playAwakenFx = function playAwakenFx(mon) {
+  var fx = document.getElementById("awakenFx");
+  document.getElementById("awakenFxCard").innerHTML =
+    ctx.ui.monCardHtml(mon, ctx.ui.monFootHtml(mon));
+  document.getElementById("awakenFxTitle").textContent =
+    mon.rarity + "+ 覚醒!!";
+  document.getElementById("awakenFxSub").textContent =
+    mon.name + "が＋覚醒した！（タップで進む）";
+  fx.classList.remove("show", "play");
+  void fx.offsetWidth;
+  fx.classList.add("show", "play");
+  ctx.audio.boxFanfare(); // 光を溜める音（既存SE）
+  clearTimeout(ctx.state.awakenFxSoundTimer);
+  ctx.state.awakenFxSoundTimer = setTimeout(function () {
+    if (typeof ctx.audio.taipanSound === "function") ctx.audio.taipanSound(); // ドンッ
+    ctx.audio.waveClearSound(true);
+  }, 680);
+  clearTimeout(ctx.state.awakenFxTimer);
+  ctx.state.awakenFxTimer = setTimeout(ctx.ui.cancelAwakenFx, 1400);
+};
+
+ctx.ui.cancelAwakenFx = function cancelAwakenFx() {
+  clearTimeout(ctx.state.awakenFxTimer);
+  clearTimeout(ctx.state.awakenFxSoundTimer);
+  var fx = document.getElementById("awakenFx");
+  if (fx) fx.classList.remove("show", "play");
+};
+
+
+/* ガチャ排出対象は13体のみ（Ver.2026-12-27-50）：
+   SR三大ドラゴン3体＋R5体＋N5体。フォレストウルフ・
+   フレアインプ（将来枠）・エリア2〜4・珠専用N4体・SSRは対象外 */
+ctx.ui.GACHA_SR_IDS = ["light_sr", "water_sr", "dark_sr"];
+ctx.ui.gachaPoolIds = function gachaPoolIds(rarity) {
+  return Object.keys(ctx.save.MONSTERS).filter(function (id) {
+    if (rarity === "SR") return ctx.ui.GACHA_SR_IDS.indexOf(id) >= 0;
+    return ctx.save.MONSTERS[id].rarity === rarity &&
+      !ctx.save.MONSTERS[id].seaMonster && !ctx.save.MONSTERS[id].boxOnly;
+  });
+};
+ctx.ui.rollGachaRarity = function rollGachaRarity(rarity) {
+  var pool = ctx.ui.gachaPoolIds(rarity);
+  return pool[Math.floor(Math.random() * pool.length)];
+};
+/* 通常ガチャ：通常枠 SR4%／R31%／N65%、
+   10連10枠目（R以上確定）SR5%／R95%（Ver.-50） */
+ctx.ui.rollGachaMonsterId = function rollGachaMonsterId(isLastSlot) {
+  var r = Math.random(), rarity;
+  if (isLastSlot) rarity = r < 0.05 ? "SR" : "R";
+  else rarity = r < 0.04 ? "SR" : (r < 0.35 ? "R" : "N");
+  return ctx.ui.rollGachaRarity(rarity);
+};
+/* 初回無料10連（Ver.-50）：SR三大ドラゴンを必ず1体・上限1体。
+   SR枠はランダム配置し、残り9枠はR/Nのみ（10枠目がSRでなければ
+   R確定）で、結果は必ず「SR1体＋R/N9体（R最低1体保証）」 */
+ctx.ui.rollFreeTenGachaIds = function rollFreeTenGachaIds() {
+  var srSlot = Math.floor(Math.random() * 10);
+  var ids = [], hasR = false;
+  for (var i = 0; i < 10; i++) {
+    var rarity;
+    if (i === srSlot) rarity = "SR";
+    else if (i === 9) rarity = "R"; // R以上確定枠（SRは確定枠で消費済み）
+    else rarity = Math.random() < 31 / 96 ? "R" : "N"; // 通常比31:65
+    if (rarity === "R") hasR = true;
+    ids.push(ctx.ui.rollGachaRarity(rarity));
+  }
+  if (!hasR) { // SRが10枠目＋残り全Nの時だけ1枠をRへ振り替える
+    var candidates = [];
+    for (var j = 0; j < 10; j++) if (j !== srSlot) candidates.push(j);
+    var at = candidates[Math.floor(Math.random() * candidates.length)];
+    ids[at] = ctx.ui.rollGachaRarity("R");
+  }
+  return ids;
+};
+
+/* --- SRスライドショー --- */
+ctx.ui.renderGachaShowcase = function renderGachaShowcase() {
+  var mon = ctx.save.MONSTERS[ctx.ui.GACHA_SR_SHOWCASE[ctx.state.gachaShowcaseIdx]];
+  var img = document.getElementById("gachaShowcaseImg");
+  img.src = mon.battleSprite;
+  img.alt = mon.name;
+  document.getElementById("gachaShowcasePlate").innerHTML =
+    '<div class="gp-name">' + mon.name + '</div>' +
+    '<div class="gp-stats">HP ' + ctx.battle.fmtNum(ctx.save.effHp(mon)) + ' ／ ATK ' + ctx.battle.fmtNum(ctx.save.effAtk(mon)) +
+    ' ／ 必要コイン ' + mon.need + '</div>' +
+    '<div class="gp-skill">スキル：' + mon.skillName + '</div>';
+  document.getElementById("gachaShowcaseDots").innerHTML =
+    ctx.ui.GACHA_SR_SHOWCASE.map(function (id, i) {
+      return '<i class="' + (i === ctx.state.gachaShowcaseIdx ? "on" : "") + '"></i>';
+    }).join("");
+};
+
+ctx.ui.stopGachaShowcase = function stopGachaShowcase() {
+  if (ctx.state.gachaShowcaseTimer) { clearInterval(ctx.state.gachaShowcaseTimer); ctx.state.gachaShowcaseTimer = null; }
+  if (ctx.state.gachaShowcaseSwapTimer) { clearTimeout(ctx.state.gachaShowcaseSwapTimer); ctx.state.gachaShowcaseSwapTimer = null; }
+};
+
+ctx.ui.startGachaShowcase = function startGachaShowcase() {
+  ctx.ui.stopGachaShowcase();
+  ctx.ui.GACHA_SR_SHOWCASE.forEach(function (id) { // 切替時のちらつき防止に先読み
+    var pre = new Image(); pre.src = ctx.save.MONSTERS[id].battleSprite;
+  });
+  ctx.ui.renderGachaShowcase();
+  if (ctx.state.prefersReduced) return; // 動きを減らす設定では静止表示
+  ctx.state.gachaShowcaseTimer = setInterval(function () {
+    var box = document.getElementById("gachaShowcase");
+    box.classList.remove("flash");
+    void box.offsetWidth; // フラッシュアニメを再始動させる
+    box.classList.add("flash");
+    ctx.state.gachaShowcaseSwapTimer = setTimeout(function () {
+      ctx.state.gachaShowcaseIdx = (ctx.state.gachaShowcaseIdx + 1) % ctx.ui.GACHA_SR_SHOWCASE.length;
+      ctx.ui.renderGachaShowcase();
+    }, 170); // フラッシュのピークで差し替える
+  }, 2500);
+};
+
+/* --- 獲得可能モンスター一覧 --- */
+ctx.ui.renderGachaLineup = function renderGachaLineup() {
+  var groups = [
+    { rarity: "SR", rate: "初回無料10連で三大ドラゴンから必ず1体（通常ガチャは準備中）" },
+    { rarity: "R", rate: "初回無料10連の排出対象（R最低1体保証）" },
+    { rarity: "N", rate: "初回無料10連の排出対象" }
+  ];
+  // このガチャから実際に排出される13体のみ（SR3＋R5＋N5）
+  var elementOrder = { fire: 0, water: 1, wood: 2, light: 3, dark: 4 };
+  document.getElementById("gachaLineupList").innerHTML = groups.map(function (g) {
+    var ids = ctx.ui.gachaPoolIds(g.rarity).sort(function (a, b) {
+      return elementOrder[ctx.save.MONSTERS[a].element] - elementOrder[ctx.save.MONSTERS[b].element];
+    });
+    return '<div class="lu-group-head"><span class="lu-rarity">' + g.rarity + '</span>' +
+      '<span class="lu-rate">' + g.rate + '</span></div>' +
+      ids.map(function (id) {
+        var mon = ctx.save.MONSTERS[id], info = ctx.save.ELEMENT_INFO[mon.element];
+        var owned = ctx.save.isOwned(id), count = ctx.save.ownedCount(id);
+        return '<div class="lu-row" data-mon-detail="' + id +
+          '" data-mon-detail-reveal="1"' +
+          '" role="button" tabindex="0" aria-label="' + mon.name + 'の詳細">' +
+          '<span class="lu-thumb" style="--c:' + info.color + '">' +
+          '<img draggable="false" src="' + ctx.save.monsterArt(mon) + '" alt="' + mon.name + '"' +
+          ctx.save.monsterArtStyle(mon) + '></span>' +
+          '<span class="lu-main"><span class="lu-name">' + mon.name +
+          '（' + info.label + '属性）</span>' +
+          '<span class="lu-sub" style="display:block">HP ' + ctx.battle.fmtNum(ctx.save.effHp(mon)) +
+          ' ／ ATK ' + ctx.battle.fmtNum(ctx.save.effAtk(mon)) + ' ／ 必要コイン ' + mon.need +
+          ' ／ ' + (mon.noSkill ? "スキル：なし" : mon.skillName) + '</span></span>' +
+          (owned ? '<span class="lu-owned">所持 ×' + count + '</span>'
+                 : '<span class="lu-owned none">未所持</span>') +
+          '</div>';
+      }).join("");
+  }).join("");
+};
+
+/* --- トップ／結果の描画 --- */
+ctx.ui.renderGachaScreen = function renderGachaScreen() {
+  ctx.ui.updateMenuActionButtons();
+  var claimed = ctx.save.saveData.hasClaimedFreeTenPull;
+  var showResult = !!ctx.state.gachaResultEntries;
+  document.getElementById("gachaScreen").classList.toggle("showing-result", showResult);
+  document.getElementById("gachaIntro").style.display = showResult ? "none" : "";
+  document.getElementById("gachaResultPanel").classList.toggle("show", showResult);
+  document.getElementById("gachaBtns").classList.toggle("show", showResult);
+  /* Ver.-59：初回無料10連の消化後は通常ガチャを「準備中」として
+     UI・内部処理の両方で完全ロックする。未消化時の初回無料10連と
+     postGachaGuide は従来通り。データリセットで未消化へ戻る */
+  var pullBtn = document.getElementById("gachaPullBtn");
+  pullBtn.classList.toggle("claimed", claimed);
+  pullBtn.textContent = claimed ? "10連を引く（準備中）" : "初回無料 10連ガチャる！";
+  pullBtn.disabled = claimed;
+  pullBtn.setAttribute("aria-disabled", claimed ? "true" : "false");
+  var singleBtn = document.getElementById("gachaTestSingleBtn");
+  if (singleBtn) {
+    singleBtn.textContent = claimed ? "1回引く（準備中）" : "テスト単発ガチャ";
+    singleBtn.disabled = claimed;
+    singleBtn.setAttribute("aria-disabled", claimed ? "true" : "false");
+    /* 公開時（ENABLE_DEV_TAB=false）は初回10連受取前のテスト単発を
+       非表示にする（Ver.-58）。消化後は準備中ボタンとして表示し、
+       DEV有効時の未消化テスト単発だけ従来通り使える */
+    singleBtn.hidden = !claimed && !D.ENABLE_DEV_TAB;
+  }
+  var lockedNotice = document.getElementById("gachaLockedNotice");
+  if (lockedNotice) lockedNotice.hidden = !claimed;
+  var bannerTitle = document.getElementById("gachaBannerTitle");
+  if (bannerTitle) bannerTitle.textContent = claimed ? "通常コインガチャ（準備中）" : "初回無料10連ガチャ";
+  var ratesLine = document.getElementById("gachaRatesLine");
+  if (ratesLine) ratesLine.innerHTML = claimed
+    ? "通常ガチャは <b>準備中</b>（今後のアップデートで解放予定）"
+    : "初回無料10連は <b>SR三大ドラゴン必ず1体</b>（上限1体）＋R最低1体保証";
+  var ribbon = document.getElementById("gachaRibbon");
+  ribbon.textContent = claimed ? "準備中" : "初回無料！";
+  ribbon.classList.toggle("claimed", claimed);
+  var fxOpen = document.getElementById("gachaFx").classList.contains("show");
+  if (!showResult && !fxOpen &&
+      document.getElementById("gachaScreen").classList.contains("show")) {
+    ctx.ui.startGachaShowcase();
+  } else {
+    ctx.ui.stopGachaShowcase();
+  }
+  if (!showResult) return;
+  document.getElementById("gachaResultHead").textContent =
+    ctx.state.gachaResultLabel ||
+    (ctx.state.gachaResultIsSingle ? "単発ガチャ 結果" : "10連ガチャ 結果");
+  document.getElementById("gachaGrid").classList.toggle("single", ctx.state.gachaResultIsSingle);
+  var counts = { SR: 0, R: 0, N: 0 }, newCount = 0;
+  ctx.state.gachaResultEntries.forEach(function (e) {
+    counts[ctx.save.MONSTERS[e.id].rarity]++;
+    if (e.isNew) newCount++;
+  });
+  document.getElementById("gachaResultSummary").innerHTML =
+    "SR " + counts.SR + "体 ／ R " + counts.R + "体 ／ N " + counts.N + "体" +
+    (newCount ? "　・　<b>NEW! " + newCount + "体</b>" : "");
+  document.getElementById("gachaGrid").innerHTML =
+    ctx.state.gachaResultEntries.map(function (entry, i) {
+      var mon = ctx.save.MONSTERS[entry.id];
+      var isGuarantee = !ctx.state.gachaResultIsSingle && i === 9;
+      return '<div class="gacha-card' + (entry.isNew ? " is-new" : "") +
+        (isGuarantee ? " is-guarantee" : "") +
+        '" data-mon-detail="' + entry.id + '" role="button" tabindex="0"' +
+        ' aria-label="' + mon.name + 'の詳細"' +
+        ' style="animation-delay:' + (i * 70) + 'ms">' +
+        (entry.isNew ? '<span class="new-badge">NEW!</span>'
+                     : '<span class="plus-badge">所持数 +1</span>') +
+        ctx.ui.monCardHtml(mon, "<span>" + ctx.save.ELEMENT_INFO[mon.element].label + "属性・" +
+          mon.rarity + "</span>") +
+        (isGuarantee
+          ? '<span class="guarantee-badge">R以上確定</span>' : "") +
+        '</div>';
+    }).join("");
+};
+
+ctx.ui.prefetchPartyCutinImages = function prefetchPartyCutinImages() {
+  ctx.save.PARTY.forEach(function (mon) {
+    if (ctx.state.cutinPrefetched[mon.battleSprite]) return;
+    ctx.state.cutinPrefetched[mon.battleSprite] = true;
+    var pre = new Image();
+    pre.decoding = "async";
+    pre.src = mon.battleSprite;
+  });
+};
+
+ctx.ui.preloadGachaChestImages = function preloadGachaChestImages() {
+  if (ctx.state.gachaChestPreloaded.length) return;
+  Object.keys(ctx.ui.GACHA_CHEST_IMAGES).forEach(function (key) {
+    var pre = new Image();
+    pre.src = ctx.ui.GACHA_CHEST_IMAGES[key];
+    ctx.state.gachaChestPreloaded.push(pre); // 参照を保持してデコード済み状態を保つ
+  });
+};
+
+ctx.ui.openGachaScreen = function openGachaScreen(from) {
+  if (typeof ctx.ui.ptmTutorialOnOverlay === "function") {
+    ctx.ui.ptmTutorialOnOverlay(from === "ptmLobby" ||
+      (from === "party" && ctx.state.partyReturnTo === "ptmLobby"));
+  }
+  if (from === "battle" && (ctx.state.openingActive || ctx.state.cutinActive || ctx.state.waveTransition || ctx.state.finishPhase > 0)) return;
+  if (ctx.state.postGachaGuide) ctx.ui.completePostGachaGuide();
+  ctx.audio.ensureAudio(true);
+  ctx.ui.preloadGachaChestImages(); // 演出開始前に宝箱イラスト3枚を先読み
+  ctx.audio.enterMenuBgm(); // メニュー系画面ではメニュー曲を継続
+  ctx.ui.resetGachaState(); // 開くたびトップから（前回リザルト残留なし）
+  ctx.state.gachaReturnTo = from;
+  ctx.ui.setBottomNav(from === "home" || from === "mission" || from === "ptmLobby" ||
+    (from === "party" && (ctx.state.partyReturnTo === "home" || ctx.state.partyReturnTo === "mission" ||
+      ctx.state.partyReturnTo === "ptmLobby")),
+    "gacha");
+  document.getElementById("partyScreen").classList.remove("show");
+  document.getElementById("dexScreen").classList.remove("show");
+  document.getElementById("awakenScreen").classList.remove("show");
+  document.getElementById("gachaScreen").classList.add("show");
+  ctx.state.overlayScreenOpen = true;
+  ctx.ui.renderGachaScreen();
+  ctx.battle.syncBattleLoop(); // ガチャ表示中は描画ループ停止
+};
+
+ctx.ui.gachaBack = function gachaBack() {
+  /* 無料10連リザルトを閉じたら編成ガイドへ（Ver.-52） */
+  if (typeof ctx.ui.postGachaResultExitToParty === "function" &&
+      ctx.ui.postGachaResultExitToParty()) return;
+  ctx.audio.ensureAudio(true);
+  ctx.ui.resetGachaState(); // クローズ時にリザルト・演出・詳細を初期化
+  document.getElementById("gachaScreen").classList.remove("show");
+  if (ctx.state.gachaReturnTo === "battle") {
+    ctx.state.overlayScreenOpen = false;
+    ctx.ui.setBottomNav(false);
+    if (!ctx.state.battleOver && ctx.state.finishPhase === 0) ctx.audio.setBgm(ctx.battle.currentBattleBgmId());
+    ctx.battle.syncBattleLoop();
+  } else if (ctx.state.gachaReturnTo === "party") {
+    document.getElementById("partyScreen").classList.add("show");
+    ctx.ui.setBottomNav(ctx.state.partyReturnTo === "home" || ctx.state.partyReturnTo === "mission" ||
+      ctx.state.partyReturnTo === "ptmLobby", "party");
+    ctx.ui.renderPartyScreen(); // ガチャで増えた所持を編成一覧へ反映
+  } else if (ctx.state.gachaReturnTo === "home") {
+    ctx.ui.showHomeScreen();
+  } else if (ctx.state.gachaReturnTo === "ptmLobby") {
+    ctx.ptm.openPtmLobby();
+  } else {
+    ctx.ui.showMissionScreen();
+  }
+};
+
+/* --- 召喚演出（宝箱→玉を一つずつ開封→SRステータス） --- */
+ctx.ui.gachaLater = function gachaLater(fn, ms) { ctx.state.gachaFxTimers.push(setTimeout(fn, ms)); };
+
+ctx.ui.orbHtml = function orbHtml(rarity) {
+  var mark = rarity === "SR"
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5z"/></svg>'
+    : (rarity === "R"
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg>'
+      : "");
+  return '<span class="orb rarity-' + rarity + '">' + mark + '</span>';
+};
+
+ctx.ui.setGachaCaption = function setGachaCaption(text) {
+  var cap = document.getElementById("gachaFxCaption");
+  document.getElementById("gachaFxCaptionTxt").textContent = text;
+  cap.style.display = text ? "" : "none";
+};
+
+ctx.ui.cancelGachaFx = function cancelGachaFx() {
+  ctx.state.gachaFxTimers.forEach(function (t) { clearTimeout(t); });
+  ctx.state.gachaFxTimers = [];
+  ctx.state.gachaFxState = null;
+  var fx = document.getElementById("gachaFx");
+  if (fx) fx.className = "";
+};
+
+ctx.ui.finishGachaFx = function finishGachaFx() {
+  ctx.ui.cancelGachaFx();
+  /* 演出中は下部ナビを隠していたため、結果一覧で戻す。
+     ナビ（z39）がSR詳細の閉じる／スキップ（ガチャ画面z38内）の
+     下部に被ってタップを奪い進行停止していた根治（Ver.-50） */
+  var from = ctx.state.gachaReturnTo;
+  ctx.ui.setBottomNav(from === "home" || from === "mission" ||
+    from === "ptmLobby" || (from === "party" &&
+      (ctx.state.partyReturnTo === "home" ||
+       ctx.state.partyReturnTo === "mission" ||
+       ctx.state.partyReturnTo === "ptmLobby")), "gacha");
+  ctx.ui.renderGachaScreen(); // 結果一覧へ
+};
+
+ctx.ui.playGachaFx = function playGachaFx(entries) {
+  ctx.ui.stopGachaShowcase();
+  ctx.ui.setBottomNav(false); // 演出中は下部ナビを隠し閉じる／スキップを開放
+  ctx.ui.preloadGachaChestImages();
+  var fx = document.getElementById("gachaFx");
+  var hasSr = entries.some(function (e) { return ctx.save.MONSTERS[e.id].rarity === "SR"; });
+  ctx.state.gachaFxState = {
+    entries: entries, phase: "chest", hasSr: hasSr,
+    isSingle: entries.length === 1,
+    ballIndex: 0, openedCount: 0, fast: false, pending: null,
+    srQueue: [], srShown: {}
+  };
+  /* Step2 開封絵は結果で分岐（SRなし=通常／SR1体以上=激アツ）。
+     非表示のうちに差し替えておき、白フラッシュの瞬間に見せる */
+  document.getElementById("gachaChestOpen").src =
+    hasSr ? ctx.ui.GACHA_CHEST_IMAGES.openSr : ctx.ui.GACHA_CHEST_IMAGES.openNormal;
+  /* 開封時の光の粒（通常は金・白・水色を軽く、SRは金・虹色を多めに。
+     SR絵自体の!!・金玉・魔法陣と二重にならない控えめな粒のみ） */
+  var sparkleColors = hasSr
+    ? ["#ffd75e", "#fff3b0", "#ff8a80", "#ffb74d", "#a5d6a7", "#81d4fa", "#ce93d8"]
+    : ["#ffd75e", "#fff8dc", "#bfe3ff"];
+  var sparkleCount = hasSr ? 30 : 16;
+  document.getElementById("gachaChestParticles").innerHTML =
+    Array.from({ length: sparkleCount }, function (_, i) {
+      var angle = (i / sparkleCount) * Math.PI * 2 + Math.random() * 0.5;
+      var dist = 90 + Math.random() * (hasSr ? 170 : 120);
+      var dx = Math.round(Math.cos(angle) * dist);
+      var dy = Math.round(Math.sin(angle) * dist * 0.82 - 34);
+      return '<i style="--dx:' + dx + 'px;--dy:' + dy + 'px;--s:' +
+        (5 + Math.round(Math.random() * 6)) + 'px;--delay:' +
+        Math.round(Math.random() * 260) + 'ms;--c:' +
+        sparkleColors[i % sparkleColors.length] + '"></i>';
+    }).join("");
+  /* Step3 の玉グリッドを先に組み立て、カード絵（サムネイル）と
+     SRのMONSTER STATUS用フル画像を宝箱演出の間に先読みしておく */
+  ctx.ui.buildGachaBalls(entries);
+  entries.forEach(function (e) {
+    var mon = ctx.save.MONSTERS[e.id];
+    var pre = new Image(); pre.src = ctx.save.monsterArt(mon);
+    if (mon.rarity === "SR") { var preSr = new Image(); preSr.src = mon.battleSprite; }
+  });
+  fx.className = "show phase-chest";
+  ctx.ui.setGachaCaption("召喚の宝箱が現れた！");
+  if (ctx.state.prefersReduced) { // 動きを減らす設定では宝箱を短く見せて玉開封へ
+    ctx.ui.gachaLater(ctx.ui.enterGachaBallsPhase, 380);
+    return;
+  }
+  /* Step1：コイン投入（着地で硬貨クリック音）→ ガタガタ震えて発光する溜め */
+  ctx.ui.gachaLater(function () { ctx.audio.playInsertSound(); }, 1080);
+  ctx.ui.gachaLater(function () {
+    if (!ctx.state.gachaFxState) return;
+    fx.classList.add("charging");
+    ctx.ui.setGachaCaption("宝箱が震えている…！");
+    ctx.audio.resultBallChargeSound(hasSr);
+  }, 1150);
+  /* SR確定時は開封直前に強い振動＋虹の光柱＋強めの予兆SEを挟む */
+  if (hasSr) {
+    ctx.ui.gachaLater(function () {
+      if (!ctx.state.gachaFxState) return;
+      fx.classList.remove("charging");
+      fx.classList.add("hot-pre");
+      ctx.ui.setGachaCaption("宝箱が激しく光る…！！");
+      ctx.audio.ballAppearSound(true);
+      ctx.audio.resultBallChargeSound(true);
+    }, 2300);
+  }
+  /* Step2：真っ白フラッシュの瞬間に開封イラストへ切替 */
+  var openAt = hasSr ? 2800 : 2350;
+  ctx.ui.gachaLater(function () {
+    if (!ctx.state.gachaFxState) return;
+    fx.classList.add("opening"); // 白フラッシュを立ち上げる
+  }, openAt - 95);
+  ctx.ui.gachaLater(function () {
+    if (!ctx.state.gachaFxState) return;
+    ctx.state.gachaFxState.phase = "open";
+    fx.className = "show phase-open " + (hasSr ? "open-sr" : "open-normal");
+    if (hasSr) {
+      ctx.ui.setGachaCaption("激アツ！ SR確定！！");
+      ctx.audio.resultBallOpenSound(true, true);
+      ctx.ui.gachaLater(function () { ctx.audio.waveClearSound(true); }, 200);
+    } else {
+      ctx.ui.setGachaCaption("宝箱が開いた！");
+      ctx.audio.skillSound();
+      ctx.audio.ballAppearSound(false);
+    }
+  }, openAt);
+  /* Step3：市松模様の玉グリッドへ切り替え、左から自動開封を始める
+     （通常オープン約1.5秒／SRオープンは約1.9秒しっかり見せる） */
+  ctx.ui.gachaLater(ctx.ui.enterGachaBallsPhase, openAt + (hasSr ? 1900 : 1500));
+};
+
+/* --- Step3：玉を左から一つずつ自動開封 ---
+   テンポはクリア後リザルトのボール自動開封に合わせる
+   （表示から約0.5秒後に左端から、Nは溜め約0.42秒・間隔約0.65秒、
+   Rは溜め約0.58秒・間隔約0.8秒。SR黄金は溜め約0.85秒＋閃光・
+   金オーラのあとMONSTER STATUSを挟む）。
+   進行は常に「次の1手」だけをタイマー予約する単線チェーンで、
+   タップ早送り時は予約を短い待ちに差し替える */
+ctx.ui.buildGachaBalls = function buildGachaBalls(entries) {
+  var stage = document.getElementById("gachaBallsStage");
+  stage.classList.remove("fast", "shake");
+  var grid = document.getElementById("gachaBallsGrid");
+  grid.classList.toggle("single", entries.length === 1);
+  grid.innerHTML = entries.map(function (entry, i) {
+    var mon = ctx.save.MONSTERS[entry.id];
+    var isGuarantee = entries.length > 1 && i === 9;
+    return '<div class="fx-ball gacha-card rarity-' + mon.rarity +
+      (entry.isNew ? " is-new" : "") + (isGuarantee ? " is-guarantee" : "") +
+      '" data-idx="' + i + '" role="img" aria-label="' + (i + 1) +
+      '番目の玉（' + mon.rarity + '）" style="animation-delay:' + (i * 55) + 'ms">' +
+      ctx.ui.orbHtml(mon.rarity) +
+      '<span class="fx-ball-label">' + mon.rarity + '</span>' +
+      '<span class="fx-ball-card">' +
+      (entry.isNew ? '<span class="new-badge">NEW!</span>'
+                   : '<span class="plus-badge">所持数 +1</span>') +
+      ctx.ui.monCardHtml(mon, "<span>" + ctx.save.ELEMENT_INFO[mon.element].label + "属性・" +
+        mon.rarity + "</span>") +
+      (isGuarantee ? '<span class="guarantee-badge">R以上確定</span>' : "") +
+      '</span></div>';
+  }).join("");
+  document.getElementById("gachaBallsTitle").textContent =
+    entries.length === 1 ? "玉が開くよ！" : "玉が開いていくよ！";
+  ctx.ui.updateGachaBallsHud();
+};
+
+ctx.ui.gachaBallCell = function gachaBallCell(idx) {
+  return document.querySelector('#gachaBallsGrid .fx-ball[data-idx="' + idx + '"]');
+};
+
+ctx.ui.updateGachaBallsHud = function updateGachaBallsHud() {
+  if (!ctx.state.gachaFxState) return;
+  var st = ctx.state.gachaFxState, total = st.entries.length;
+  document.getElementById("gachaBallsCount").textContent =
+    st.openedCount + " / " + total + " 開封";
+  var hint = document.getElementById("gachaBallsHint");
+  if (st.openedCount >= total) hint.textContent = "ぜんぶ開けた！";
+  else if (st.fast) hint.textContent = "早送り中…（もう一度タップで一斉オープン）";
+  else if (st.isSingle) hint.textContent = "玉が開くよ…（タップで早送り）";
+  else hint.textContent = "左から一つずつ開くよ（タップで早送り）";
+  document.getElementById("gachaAllOpenBtn").disabled = st.openedCount >= total;
+};
+
+ctx.ui.clearGachaFxTimers = function clearGachaFxTimers() {
+  ctx.state.gachaFxTimers.forEach(function (t) { clearTimeout(t); });
+  ctx.state.gachaFxTimers = [];
+};
+
+/* 次の1手（kind: next=次の玉の溜め開始／reveal=割れる／
+   sr=MONSTER STATUS／finish=結果一覧）を予約する */
+ctx.ui.scheduleGachaPending = function scheduleGachaPending(kind, idx, ms) {
+  if (!ctx.state.gachaFxState) return;
+  ctx.state.gachaFxState.pending = { kind: kind, idx: idx };
+  ctx.ui.gachaLater(function () {
+    if (!ctx.state.gachaFxState) return;
+    ctx.state.gachaFxState.pending = null;
+    if (kind === "next") ctx.ui.openNextGachaBall(idx);
+    else if (kind === "reveal") ctx.ui.revealAndContinueGachaBall(idx);
+    else if (kind === "sr") ctx.ui.showGachaSrStatus(idx);
+    else ctx.ui.finishGachaFx();
+  }, ms);
+};
+
+ctx.ui.gachaBallTimings = function gachaBallTimings(rarity) {
+  var fast = ctx.state.gachaFxState && ctx.state.gachaFxState.fast;
+  if (ctx.state.prefersReduced) return { shake: 60, gap: 90, srHold: 240 };
+  if (fast) return rarity === "SR" ? { shake: 340, gap: 80, srHold: 400 }
+    : rarity === "R" ? { shake: 200, gap: 80, srHold: 0 }
+    : { shake: 170, gap: 70, srHold: 0 };
+  return rarity === "SR" ? { shake: 850, gap: 220, srHold: 730 }
+    : rarity === "R" ? { shake: 580, gap: 220, srHold: 0 }
+    : { shake: 420, gap: 230, srHold: 0 };
+};
+
+ctx.ui.enterGachaBallsPhase = function enterGachaBallsPhase() {
+  if (!ctx.state.gachaFxState) return;
+  ctx.state.gachaFxState.phase = "balls";
+  document.getElementById("gachaFx").className = "show phase-balls";
+  ctx.ui.setGachaCaption("");
+  ctx.ui.updateGachaBallsHud();
+  ctx.ui.scheduleGachaPending("next", ctx.state.gachaFxState.ballIndex,
+    ctx.state.prefersReduced ? 160 : 520);
+};
+
+/* SRステータスを閉じたあと玉グリッドへ戻り、次の玉（または
+   全部開けていれば少し見せてから結果一覧）へ進む */
+ctx.ui.returnToGachaBalls = function returnToGachaBalls() {
+  if (!ctx.state.gachaFxState) return;
+  ctx.state.gachaFxState.phase = "balls";
+  document.getElementById("gachaFx").className = "show phase-balls";
+  document.getElementById("gachaBallsStage").classList.remove("shake");
+  ctx.ui.setGachaCaption("");
+  ctx.ui.updateGachaBallsHud();
+  var st = ctx.state.gachaFxState;
+  if (st.openedCount >= st.entries.length) {
+    ctx.ui.scheduleGachaPending("finish", -1,
+      ctx.state.prefersReduced ? 220 : (st.fast ? 380 : 780));
+  } else {
+    ctx.ui.scheduleGachaPending("next", st.ballIndex,
+      ctx.state.prefersReduced ? 120 : (st.fast ? 260 : 480));
+  }
+};
+
+ctx.ui.openNextGachaBall = function openNextGachaBall(idx) {
+  if (!ctx.state.gachaFxState || ctx.state.gachaFxState.phase !== "balls") return;
+  if (idx >= ctx.state.gachaFxState.entries.length) return;
+  var cell = ctx.ui.gachaBallCell(idx);
+  if (!cell || cell.classList.contains("opened")) {
+    ctx.ui.openNextGachaBall(idx + 1);
+    return;
+  }
+  ctx.state.gachaFxState.ballIndex = idx;
+  cell.classList.add("opening");
+  var rarity = ctx.save.MONSTERS[ctx.state.gachaFxState.entries[idx].id].rarity;
+  ctx.audio.resultBallChargeSound(rarity !== "N"); // R／SRは高めの溜め音
+  ctx.ui.scheduleGachaPending("reveal", idx, ctx.ui.gachaBallTimings(rarity).shake);
+};
+
+/* 玉が割れてカード出現（閃光＋星の飛散。SRは多め＋金色）。
+   戻り値は新しく開けたかどうか */
+ctx.ui.revealGachaBall = function revealGachaBall(idx, withSound, popDelayMs) {
+  var st = ctx.state.gachaFxState;
+  var cell = ctx.ui.gachaBallCell(idx);
+  if (!st || !cell || cell.classList.contains("opened")) return false;
+  var entry = st.entries[idx], mon = ctx.save.MONSTERS[entry.id];
+  cell.classList.remove("opening");
+  cell.classList.add("opened");
+  var card = cell.querySelector(".fx-ball-card");
+  if (card) card.style.setProperty("--pop-delay", (popDelayMs || 0) + "ms");
+  st.openedCount++;
+  if (st.ballIndex < idx + 1) st.ballIndex = idx + 1;
+  cell.setAttribute("aria-label", mon.name + "（" + mon.rarity + "）をゲット" +
+    (entry.isNew ? "。初めての獲得" : ""));
+  if (!ctx.state.prefersReduced) {
+    var flash = document.createElement("span");
+    flash.className = "fx-flash-dot";
+    cell.appendChild(flash);
+    setTimeout(function () { flash.remove(); }, 900);
+    if (cell.animate) {
+      var sparkCount = mon.rarity === "SR" ? 16 : mon.rarity === "R" ? 12 : 8;
+      for (var i = 0; i < sparkCount; i++) {
+        var sp = document.createElement("span");
+        sp.className = "fx-spark";
+        sp.textContent = "★";
+        sp.style.color = mon.rarity === "SR" ? (i % 2 ? "#ffb300" : "#fff3b0")
+          : mon.rarity === "R" ? (i % 2 ? "#ff8a50" : "#ffca28")
+          : (i % 2 ? "#81d4fa" : "#ffca28");
+        cell.appendChild(sp);
+        var ang = i / sparkCount * Math.PI * 2;
+        var dist = 42 + Math.random() * 26;
+        (function (el, dx, dy) {
+          el.animate([
+            { transform: "translate(-50%,-50%) scale(.5)", opacity: 1 },
+            { transform: "translate(calc(-50% + " + dx + "px), calc(-50% + " + dy +
+              "px)) scale(1.25) rotate(120deg)", opacity: 0 }
+          ], { duration: 640, easing: "ease-out" }).onfinish =
+            function () { el.remove(); };
+        })(sp, Math.cos(ang) * dist, Math.sin(ang) * dist - 12);
+      }
+    }
+  }
+  if (withSound) ctx.audio.resultBallOpenSound(mon.rarity !== "N", entry.isNew);
+  ctx.ui.updateGachaBallsHud();
+  return true;
+};
+
+/* 一つずつ開封の続き：SRなら閃光＋シェイクのあとステータスへ、
+   それ以外は次の玉へ。最後の玉なら少し見せて結果一覧へ */
+ctx.ui.revealAndContinueGachaBall = function revealAndContinueGachaBall(idx) {
+  if (!ctx.state.gachaFxState || ctx.state.gachaFxState.phase !== "balls") return;
+  var st = ctx.state.gachaFxState;
+  var mon = ctx.save.MONSTERS[st.entries[idx].id];
+  ctx.ui.revealGachaBall(idx, true, 0);
+  if (mon.rarity === "SR") {
+    var fx = document.getElementById("gachaFx");
+    fx.classList.add("sr-bursting"); // 全画面の強い閃光
+    var stage = document.getElementById("gachaBallsStage");
+    stage.classList.remove("shake");
+    void stage.offsetWidth;
+    if (!ctx.state.prefersReduced) stage.classList.add("shake");
+    ctx.ui.gachaLater(function () { ctx.audio.waveClearSound(true); }, 240);
+    ctx.ui.scheduleGachaPending("sr", idx, ctx.ui.gachaBallTimings("SR").srHold);
+  } else if (idx + 1 < st.entries.length) {
+    ctx.ui.scheduleGachaPending("next", idx + 1, ctx.ui.gachaBallTimings(mon.rarity).gap);
+  } else {
+    ctx.ui.scheduleGachaPending("finish", -1,
+      ctx.state.prefersReduced ? 220 : (st.fast ? 380 : 780));
+  }
+};
+
+/* タップ早送り：1回目で残りの開封テンポを速め（予約中の1手も
+   短い待ちに差し替える）、早送り中の2回目で一斉オープン。
+   SRステータス待ちのタップはステータス表示を早めるだけにし、
+   全部開けたあとのタップは結果一覧へすぐ進む */
+ctx.ui.fastForwardGachaBalls = function fastForwardGachaBalls() {
+  var st = ctx.state.gachaFxState;
+  if (!st || st.phase !== "balls") return;
+  if (st.pending && st.pending.kind === "sr") {
+    var srIdx = st.pending.idx;
+    ctx.ui.clearGachaFxTimers();
+    st.pending = null;
+    ctx.ui.scheduleGachaPending("sr", srIdx, 60);
+    return;
+  }
+  if (st.openedCount >= st.entries.length) { ctx.ui.finishGachaFx(); return; }
+  if (st.fast) { ctx.ui.allOpenGachaBalls(); return; }
+  st.fast = true;
+  document.getElementById("gachaBallsStage").classList.add("fast");
+  ctx.ui.updateGachaBallsHud();
+  if (st.pending) {
+    var p = st.pending;
+    ctx.ui.clearGachaFxTimers();
+    st.pending = null;
+    ctx.ui.scheduleGachaPending(p.kind, p.idx,
+      p.kind === "reveal" ? 90 : p.kind === "next" ? 50 : 220);
+  }
+};
+
+/* 一斉オープン：残りの玉を左から少しずつずらして全部割る。
+   その中にSRがあれば（開封済みでステータス待ちのSRも含め）
+   カードを見せたあとMONSTER STATUSを1体ずつ挟んでから結果へ */
+ctx.ui.allOpenGachaBalls = function allOpenGachaBalls() {
+  var st = ctx.state.gachaFxState;
+  if (!st || st.phase !== "balls" || st.openedCount >= st.entries.length) return;
+  var queue = [];
+  if (st.pending && st.pending.kind === "sr") queue.push(st.pending.idx);
+  ctx.ui.clearGachaFxTimers();
+  st.pending = null;
+  st.fast = true;
+  document.getElementById("gachaBallsStage").classList.add("fast");
+  var newly = 0, anySr = false, anyRed = false, anyNew = false;
+  st.entries.forEach(function (entry, idx) {
+    if (!ctx.ui.revealGachaBall(idx, false, newly * 45)) return;
+    newly++;
+    var rarity = ctx.save.MONSTERS[entry.id].rarity;
+    if (rarity === "SR") { anySr = true; queue.push(idx); }
+    if (rarity === "R") anyRed = true;
+    if (entry.isNew) anyNew = true;
+  });
+  if (newly) {
+    ctx.audio.resultBallOpenSound(anySr || anyRed, anyNew);
+    if (anySr) {
+      document.getElementById("gachaFx").classList.add("sr-bursting");
+      var stage = document.getElementById("gachaBallsStage");
+      stage.classList.remove("shake");
+      void stage.offsetWidth;
+      if (!ctx.state.prefersReduced) stage.classList.add("shake");
+      ctx.ui.gachaLater(function () { ctx.audio.waveClearSound(true); }, 240);
+    }
+  }
+  st.srQueue = queue.filter(function (idx) { return !st.srShown[idx]; });
+  ctx.ui.updateGachaBallsHud();
+  if (st.srQueue.length) {
+    ctx.ui.scheduleGachaPending("sr", st.srQueue.shift(), ctx.state.prefersReduced ? 240 : 840);
+  } else {
+    ctx.ui.scheduleGachaPending("finish", -1, ctx.state.prefersReduced ? 260 : 920);
+  }
+};
+
+/* SR MONSTER STATUS：その玉が開いた瞬間に挟む。閉じたら
+   次の玉の開封へ戻る（一斉オープン時は残りのSRを続けて表示） */
+ctx.ui.showGachaSrStatus = function showGachaSrStatus(idx) {
+  if (!ctx.state.gachaFxState) return;
+  var st = ctx.state.gachaFxState;
+  var entry = st.entries[idx];
+  var mon = ctx.save.MONSTERS[entry.id], info = ctx.save.ELEMENT_INFO[mon.element];
+  st.phase = "sr";
+  st.srShown[idx] = true;
+  var fx = document.getElementById("gachaFx");
+  fx.className = "show phase-sr";
+  ctx.ui.setGachaCaption("");
+  var box = document.getElementById("gachaSrStatus");
+  box.style.setProperty("--elem-glow", info.color + "8c");
+  var closeLabel = st.srQueue.length ? "閉じる（次へ）"
+    : st.openedCount < st.entries.length ? "閉じる（次の玉へ）" : "閉じる";
+  box.innerHTML =
+    '<div class="sr-head">' +
+    (entry.isNew ? '<span class="sr-new">NEW!</span>' : "") +
+    '<span><span class="sr-label">MONSTER STATUS</span><br>' +
+    '<span class="sr-name">' + mon.name + '</span></span>' +
+    '<span class="sr-rarity">' + ctx.save.rarityLabel(mon) + '</span></div>' +
+    '<div class="sr-art"><img draggable="false" src="' + mon.battleSprite + '" alt="' + mon.name + '"></div>' +
+    '<div class="sr-panel"><div class="sr-stats">' +
+    '<span>HP<b>' + ctx.battle.fmtNum(ctx.save.effHp(mon)) + '</b></span>' +
+    '<span>攻撃力<b>' + ctx.battle.fmtNum(ctx.save.effAtk(mon)) + '</b></span>' +
+    '<span>必要コイン<b>' + mon.need + '</b></span></div>' +
+    '<div class="sr-skill">' + ctx.ui.skillLineHtml(mon) + '</div></div>' +
+    '<button class="sr-close-btn" id="gachaSrCloseBtn" type="button">' +
+    closeLabel + '</button>';
+  box.classList.remove("pop");
+  void box.offsetWidth;
+  box.classList.add("pop");
+  document.getElementById("gachaSrCloseBtn").addEventListener("click", function (e) {
+    e.stopPropagation();
+    ctx.ui.advanceGachaSrStatus();
+  });
+};
+
+/* SR詳細を閉じて次枠へ（Ver.-50）。閉じるボタンでも詳細画面
+   どこをタップしても進み、SRが複数枚でも1体ずつ完走する。
+   phase遷移を先に確定させるため二重タップでも飛ばない */
+ctx.ui.advanceGachaSrStatus = function advanceGachaSrStatus() {
+  ctx.audio.ensureAudio(true);
+  var st = ctx.state.gachaFxState;
+  if (!st || st.phase !== "sr") return;
+  ctx.ui.clearGachaFxTimers();
+  st.pending = null;
+  if (st.srQueue.length) {
+    ctx.ui.showGachaSrStatus(st.srQueue.shift());
+  } else {
+    ctx.ui.returnToGachaBalls(); // 次の玉の開封（または結果一覧）へ戻る
+  }
+};
+
+/* 抽選済みID列を所持へ登録して演出へ。NEW!判定は引く前の所持
+   状態を基準にし、同じキャラの2枠目以降は所持数+1になる */
+ctx.ui.grantGachaIds = function grantGachaIds(rolledIds, isSingle, label) {
+  var ownedBefore = {};
+  Object.keys(ctx.save.MONSTERS).forEach(function (id) {
+    if (ctx.save.isOwned(id)) ownedBefore[id] = true;
+  });
+  var seenInPull = {};
+  var entries = rolledIds.map(function (id) {
+    var isNew = !ownedBefore[id] && !seenInPull[id];
+    seenInPull[id] = true;
+    var granted = ctx.save.grantMonster(id); // 新規owned／被りcount+1
+    return { id: id, isNew: isNew, count: granted.count };
+  });
+  ctx.save.persistSave();
+  ctx.state.gachaResultEntries = entries;
+  ctx.state.gachaResultIsSingle = !!isSingle;
+  ctx.state.gachaResultLabel = label;
+  ctx.ui.updateMenuActionButtons();
+  ctx.ui.playGachaFx(entries); // 宝箱→玉を一つずつ開封→結果一覧（スキップ可）
+};
+ctx.ui.pullFreeTenGacha = function pullFreeTenGacha() {
+  if (ctx.save.saveData.hasClaimedFreeTenPull) return;
+  var rolledIds = ctx.ui.rollFreeTenGachaIds(); // SR必ず1体・上限1体＋R最低1体
+  ctx.save.saveData.hasClaimedFreeTenPull = true;
+  ctx.ui.grantGachaIds(rolledIds, false, "初回無料10連ガチャ 結果");
+};
+/* 通常ガチャ準備中ロック（Ver.-59）：初回無料10連の消化後はもちろん、
+   Ver.1.0では通常単発・通常10連とも抽選／付与関数側で必ず止める。
+   将来解放時はこのガードと画面表示を対で外すこと。初回無料10連と
+   DEV用テスト単発（未消化時のみ）はこのガードの対象外 */
+ctx.ui.normalGachaLocked = function normalGachaLocked() {
+  return true;
+};
+ctx.ui.pullNormalTenGacha = function pullNormalTenGacha() {
+  if (ctx.ui.normalGachaLocked()) return false;
+  var rolledIds = [];
+  for (var i = 0; i < 10; i++) rolledIds.push(ctx.ui.rollGachaMonsterId(i === 9));
+  ctx.ui.grantGachaIds(rolledIds, false, "通常10連ガチャ 結果");
+  return true;
+};
+ctx.ui.pullNormalSingleGacha = function pullNormalSingleGacha() {
+  if (ctx.ui.normalGachaLocked()) return false;
+  ctx.ui.grantGachaIds([ctx.ui.rollGachaMonsterId(false)], true,
+    "通常単発ガチャ 結果");
+  return true;
+};
+ctx.ui.pullTestSingleGacha = function pullTestSingleGacha() {
+  ctx.ui.grantGachaIds([ctx.ui.rollGachaMonsterId(false)], true,
+    "テスト単発ガチャ 結果");
+};
+
+ctx.ui.resultLater = function resultLater(fn, ms, gen) {
+  var t = setTimeout(function () {
+    if (gen === ctx.state.resultSeqGen && ctx.state.screen === "result") fn();
+  }, ms);
+  ctx.state.resultSeqTimers.push(t);
+  return t;
+};
+
+ctx.ui.cancelResultOpening = function cancelResultOpening() {
+  ctx.state.resultSeqGen++;
+  ctx.state.resultSeqTimers.forEach(function (t) { clearTimeout(t); });
+  ctx.state.resultSeqTimers = [];
+  ctx.state.resultSeqActive = false;
+  ctx.ui.stopResultBallAutoSlide(); // 画面を離れる／早送りで自動スライドも止める
+};
+
+/* 獲得5個以上の横スクロール（Ver.2026-12-25-25）。
+   Ver.-24は表示1.2秒後から自動往復を始めていたため、開封中の
+   「タップで全部開ける」pointerdownで停止フラグが立ち、全開封後も
+   二度と再開しなかった。-25では開封中は今開くカードへ追従し、
+   全開封完了から1秒後にだけ往復を開始する。往復開始後の
+   pointerdown／touchstart／wheelで手動操作へ切り替える */
+ctx.ui.stopResultBallAutoSlide = function stopResultBallAutoSlide() {
+  ctx.state.resultBallSlideStopped = true;
+  ctx.state.resultBallSlideArmed = false;
+  if (ctx.state.resultBallSlideTimer) {
+    clearTimeout(ctx.state.resultBallSlideTimer);
+    ctx.state.resultBallSlideTimer = null;
+  }
+  if (ctx.state.resultBallSlideRaf) {
+    cancelAnimationFrame(ctx.state.resultBallSlideRaf);
+    ctx.state.resultBallSlideRaf = null;
+  }
+  if (ctx.state.resultBallFollowRaf) {
+    cancelAnimationFrame(ctx.state.resultBallFollowRaf);
+    ctx.state.resultBallFollowRaf = null;
+  }
+};
+
+ctx.ui.updateResultBallScrollHints = function updateResultBallScrollHints(list) {
+  var wrap = list && list.parentElement;
+  if (!wrap || !wrap.classList.contains("result-ball-scroll-wrap")) return;
+  var max = Math.max(0, list.scrollWidth - list.clientWidth);
+  var scrollable = list.classList.contains("scrollable") && max > 2;
+  wrap.classList.toggle("can-left", scrollable && list.scrollLeft > 2);
+  wrap.classList.toggle("can-right",
+    scrollable && list.scrollLeft < max - 2);
+};
+
+ctx.ui.setupResultBallScroll = function setupResultBallScroll(list, count) {
+  ctx.ui.stopResultBallAutoSlide();
+  ctx.state.resultBallSlideStopped = false;
+  ctx.state.resultBallSlideCount = count;
+  list.classList.toggle("scrollable", count >= 5);
+  list.scrollLeft = 0;
+  if (count >= 5) {
+    list.setAttribute("aria-label",
+      "獲得モンスター" + count + "個。横にスライドできます");
+  } else {
+    list.removeAttribute("aria-label");
+  }
+  if (!list.dataset.slideBound) {
+    list.dataset.slideBound = "1";
+    ["pointerdown", "touchstart", "wheel"].forEach(function (type) {
+      list.addEventListener(type, function () {
+        ctx.ui.stopResultBallAutoSlide(); // 触れた瞬間に自動を止める
+      }, { passive: true });
+    });
+    list.addEventListener("scroll", function () {
+      ctx.ui.updateResultBallScrollHints(list);
+    }, { passive: true });
+  }
+  requestAnimationFrame(function () {
+    ctx.ui.updateResultBallScrollHints(list);
+  });
+};
+
+/* 開封中の追従：今開くカードが中央付近へ来るよう滑らかに寄せる */
+ctx.ui.followResultBall = function followResultBall(btn) {
+  var list = document.getElementById("resultBallList");
+  if (!list || !btn || !list.classList.contains("scrollable") ||
+      ctx.state.resultBallSlideStopped || ctx.state.screen !== "result") return;
+  var max = Math.max(0, list.scrollWidth - list.clientWidth);
+  if (max <= 2) return;
+  var target = Math.max(0, Math.min(max,
+    btn.offsetLeft - (list.clientWidth - btn.offsetWidth) / 2));
+  if (ctx.state.resultBallFollowRaf) {
+    cancelAnimationFrame(ctx.state.resultBallFollowRaf);
+    ctx.state.resultBallFollowRaf = null;
+  }
+  if (ctx.state.prefersReduced) {
+    list.scrollLeft = target;
+    ctx.ui.updateResultBallScrollHints(list);
+    return;
+  }
+  var from = list.scrollLeft, start = performance.now(), dur = 450;
+  var step = function (now) {
+    ctx.state.resultBallFollowRaf = null;
+    if (ctx.state.resultBallSlideStopped || ctx.state.screen !== "result") return;
+    var p = Math.max(0, Math.min(1, (now - start) / dur));
+    var eased = 1 - Math.pow(1 - p, 3);
+    list.scrollLeft = from + (target - from) * eased;
+    ctx.ui.updateResultBallScrollHints(list);
+    if (p < 1) ctx.state.resultBallFollowRaf = requestAnimationFrame(step);
+  };
+  ctx.state.resultBallFollowRaf = requestAnimationFrame(step);
+};
+
+/* 全開封完了後に呼ぶ。開封中の早送りタップで立った停止フラグは
+   ここで解除し、1秒待って左端⇄右端を片道約3.5秒・端で1秒休止で
+   往復する。開始後に触れたら stopResultBallAutoSlide で即停止 */
+ctx.ui.scheduleResultBallAutoSlide = function scheduleResultBallAutoSlide() {
+  var list = document.getElementById("resultBallList");
+  if (!list || ctx.state.resultBallSlideCount < 5 ||
+      ctx.state.prefersReduced || ctx.state.screen !== "result") return;
+  ctx.ui.stopResultBallAutoSlide();
+  ctx.state.resultBallSlideStopped = false;
+  ctx.state.resultBallSlideArmed = true;
+  ctx.state.resultBallSlideTimer = setTimeout(function () {
+    ctx.state.resultBallSlideTimer = null;
+    if (ctx.state.resultBallSlideStopped || !ctx.state.resultBallSlideArmed ||
+        ctx.state.screen !== "result") return;
+    var max = Math.max(0, list.scrollWidth - list.clientWidth);
+    if (max <= 2) return;
+    var dir = list.scrollLeft >= max - 2 ? -1 : 1;
+    var last = performance.now(), pauseUntil = 0;
+    var step = function (now) {
+      ctx.state.resultBallSlideRaf = null;
+      if (ctx.state.resultBallSlideStopped ||
+          !ctx.state.resultBallSlideArmed ||
+          ctx.state.screen !== "result") return;
+      var dt = Math.min(50, Math.max(0, now - last));
+      last = now;
+      max = Math.max(0, list.scrollWidth - list.clientWidth);
+      if (max <= 2) return;
+      if (!document.hidden && !ctx.ui.isMenuModalOpen() && now >= pauseUntil) {
+        list.scrollLeft += dir * dt * max / 3500; // 片道約3.5秒
+        if (list.scrollLeft >= max) {
+          list.scrollLeft = max; dir = -1; pauseUntil = now + 1000;
+        } else if (list.scrollLeft <= 0) {
+          list.scrollLeft = 0; dir = 1; pauseUntil = now + 1000;
+        }
+        ctx.ui.updateResultBallScrollHints(list);
+      }
+      ctx.state.resultBallSlideRaf = requestAnimationFrame(step);
+    };
+    ctx.state.resultBallSlideRaf = requestAnimationFrame(step);
+  }, 1000);
+};
+ctx.ui.setResultButtonsEnabled = function setResultButtonsEnabled(enabled, pop) {
+  ["resultPartyBtn", "resultMissionBtn", "resultRetryBtn"].forEach(function (id) {
+    document.getElementById(id).disabled = !enabled;
+  });
+  var btns = document.querySelector(".result-btns");
+  if (btns) {
+    btns.classList.remove("ready");
+    if (enabled && pop && !ctx.state.prefersReduced) {
+      void btns.offsetWidth;
+      btns.classList.add("ready");
+    }
+  }
+};
+
+ctx.ui.animateCount = function animateCount(el, to, dur, fmt) {
+  if (!el) return;
+  var target = Math.max(0, to); // 獲得量は0未満にしない
+  el.textContent = fmt(0); // 初期表示も0から（前回の値やマイナスを出さない）
+  if (ctx.state.prefersReduced || dur <= 0) { el.textContent = fmt(target); return; }
+  var start = performance.now();
+  function tick(now) {
+    /* rAFのタイムスタンプはフレーム時刻のため start より前になることが
+       あり、そのまま補間すると一瞬マイナス表示になる。進捗と結果の
+       両方に0以上の下限クランプを掛ける */
+    var p = Math.max(0, Math.min(1, (now - start) / dur));
+    var eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(Math.max(0, Math.round(target * eased)));
+    if (p < 1 && ctx.state.screen === "result") requestAnimationFrame(tick);
+    else el.textContent = fmt(target);
+  }
+  requestAnimationFrame(tick);
+};
+
+/* リザルトの珠枠開放状況（蒼／紅／金フレーム＋コンプ報酬枠）。
+   開封のたびに再描画し、開いた枠が点灯していく */
+ctx.ui.renderResultBoxRow = function renderResultBoxRow(justOpenedIdx) {
+  var row = document.getElementById("resultBoxRow");
+  if (!row) return;
+  var mission = ctx.save.MISSIONS[ctx.state.currentMissionIndex];
+  if (!mission) { row.innerHTML = ""; return; }
+  var def = ctx.save.STAGE_BOXES[mission.difficulty];
+  var openedCount = 0;
+  var html = def.boxes.map(function (box, bi) {
+    var opened = !!(mission.boxes && mission.boxes[bi]);
+    if (opened) openedCount++;
+    return ctx.ui.boxSlotHtml(box, opened,
+      bi === justOpenedIdx ? " just-opened" : "");
+  }).join("") + ctx.ui.compSlotHtml(def, !!mission.compClaimed);
+  row.innerHTML = '<div class="result-box-progress">コンプ進捗 ' + openedCount +
+    "／" + def.boxes.length + '</div>' +
+    '<div class="result-box-slots">' + html + "</div>";
+};
+
+ctx.ui.showResult = function showResult() {
+  ctx.battle.clearSleepSave(); // クリア後のリザルトではスリープ保存を残さない
+  // 全回収中から流れているクリア曲は止めず・再生し直さずそのまま継続
+  // （同一曲の再要求はマネージャーがスキップする。開封SEはこの上で鳴る）
+  ctx.audio.setBgm("clear");
+  ctx.ui.cancelResultOpening(); // 前回の自動開封タイマーを残さない
+  var mission = ctx.save.MISSIONS[ctx.state.currentMissionIndex];
+  if (!ctx.state.resultCounted) {
+    ctx.state.resultCounted = true;
+    var expGain = mission.exp + Math.min(200, ctx.state.maxCombo); // 基本EXP＋コンボボーナス
+    var expBefore = ctx.save.profile.exp, rankBefore = ctx.save.profile.rank;
+    ctx.save.profile.exp += expGain;
+    ctx.save.profile.expNext =
+      ctx.save.nextExpForRank(ctx.save.profile.rank);
+    var rankGuard = 0; // 安全上限ガード付き繰り上がり（案C）
+    while (ctx.save.profile.exp >= ctx.save.profile.expNext &&
+           rankGuard < 100) {
+      ctx.save.profile.exp -= ctx.save.profile.expNext;
+      ctx.save.profile.rank++;
+      ctx.save.profile.expNext =
+        ctx.save.nextExpForRank(ctx.save.profile.rank);
+      rankGuard++;
+    }
+    ctx.save.profile.coins += ctx.state.fallenCount;
+    mission.cleared = true;
+    if (ctx.state.fallenCount >= mission.recordCoins) {
+      mission.recordCoins = ctx.state.fallenCount;
+      mission.recordTimeMs = ctx.state.clearTimeMs;
+    }
+    /* 所持コイン・RANK/EXP・ミッション進捗レコードを同期保存 */
+    ctx.save.syncProgressToSave();
+    ctx.save.persistSave();
+    ctx.state.resultSnapshot = {
+      missionName: mission.name + "・" + mission.level,
+      expGain: expGain, expBefore: expBefore, rankBefore: rankBefore,
+      coins: ctx.state.fallenCount, combo: ctx.state.maxCombo, timeMs: ctx.state.clearTimeMs,
+      balls: ctx.state.heldBallColors.slice()
+    };
+  }
+  var snap = ctx.state.resultSnapshot;
+  ctx.state.screen = "result";
+  ctx.battle.syncBattleLoop(); // リザルト表示中は描画ループ完全停止
+  document.getElementById("homeScreen").classList.remove("show");
+  ctx.ui.setBottomNav(false); // リザルト中は下部ナビ非表示
+  ctx.state.resultOpened = 0; ctx.state.resultNewCount = 0; ctx.state.lastMonsterImg = "";
+  /* NEW!判定は「このリザルトを開く直前に持っていたか」で行う。
+     開封と同時に図鑑へ登録しても判定が既所持に化けず、リザルトの
+     再表示でも初獲得のバッジが消えない */
+  ctx.state.resultOwnedBefore = {};
+  var ownedNow = ctx.save.loadOwnedMonsters();
+  Object.keys(ownedNow).forEach(function (id) { ctx.state.resultOwnedBefore[id] = true; });
+  ctx.state.resultNewIds = {};
+  document.getElementById("resultMissionName").textContent = snap.missionName;
+  var counts = { blue: 0, red: 0, gold: 0 };
+  snap.balls.forEach(function (c) { if (counts[c] != null) counts[c]++; });
+  document.getElementById("resultBlueCount").textContent = counts.blue;
+  document.getElementById("resultRedCount").textContent = counts.red;
+  document.getElementById("resultGoldCount").textContent = counts.gold;
+  document.getElementById("resultBallTotal").textContent =
+    counts.blue + counts.red + counts.gold; // 盤面一掃で回収した分も含む獲得珠数
+  var list = document.getElementById("resultBallList");
+  list.innerHTML = "";
+  ctx.state.resultBallEntries = snap.balls.map(function (color) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "result-ball " + color;
+    btn.setAttribute("aria-label",
+      (color === "gold" ? "金珠" : color === "red" ? "紅珠" : "蒼珠") +
+      "。自動で開きます");
+    btn.innerHTML = '<span class="rb-ball"><span class="q-mark">?</span></span>' +
+      '<span class="rb-hint">？？？</span>' +
+      '<span class="rb-card"></span>';
+    // 開封中タップ＝早送り／開封完了後のタップ＝キャラ詳細（Ver.-37）
+    btn.addEventListener("click", function () {
+      var entry = ctx.state.resultBallEntries.filter(function (e) {
+        return e.btn === btn;
+      })[0];
+      if (entry && entry.opened && entry.monId && !ctx.state.resultSeqActive) {
+        ctx.ui.openMonDetail(entry.monId);
+      } else {
+        ctx.ui.fastForwardResultOpening();
+      }
+    });
+    list.appendChild(btn);
+    return { btn: btn, color: color, opened: false };
+  });
+  document.getElementById("resultBallHint").textContent = snap.balls.length
+    ? "珠が開いていくよ…（タップで全部開ける）"
+    : "珠は手に入らなかった…次こそゲットしよう！";
+  ctx.state.resultCompGranted = null; // このリザルトで付与したコンプ報酬
+  var compBanner = document.getElementById("resultCompBanner");
+  if (compBanner) { compBanner.className = ""; compBanner.innerHTML = ""; }
+  var resultContent = document.querySelector(".result-content");
+  if (resultContent) resultContent.classList.remove("comp-complete");
+  ctx.ui.setupResultBallScroll(list, snap.balls.length);
+  ctx.ui.renderResultBoxRow();
+  // 全部開き終わるまで下部ボタンは押せない（ボール0個なら即押せる）
+  ctx.ui.setResultButtonsEnabled(snap.balls.length === 0, false);
+  var rankUp = ctx.save.profile.rank > snap.rankBefore;
+  document.getElementById("rankUpBadge").classList.toggle("show", rankUp);
+  document.getElementById("resultExpSub").textContent =
+    "ランク " + ctx.save.profile.rank + " ／ 次のランクまであと " +
+    ctx.battle.fmtNum(Math.max(0, ctx.save.profile.expNext - ctx.save.profile.exp));
+  var fill = document.getElementById("resultExpFill");
+  fill.style.transition = "none";
+  fill.style.width = (rankUp ? 0
+    : Math.min(100, snap.expBefore / ctx.save.profile.expNext * 100)) + "%";
+  var resultScreen = document.getElementById("resultScreen");
+  resultScreen.scrollTop = 0;
+  resultScreen.classList.remove("show");
+  void resultScreen.offsetWidth; // 巻物が開くアニメーションを最初から
+  resultScreen.classList.add("show");
+  document.getElementById("resultTime").textContent = ctx.ui.fmtTime(snap.timeMs); // 確定済みタイムは数え上げず固定表示
+  /* スイープ確定済みの数値を最初から最終値で1回だけ描画する
+     （Ver.2026-12-25-24。途中で書き換わらない）。ボール開封だけ
+     約0.4秒の一呼吸＋0.65秒を置いて始める */
+  document.getElementById("resultExp").textContent = ctx.battle.fmtNum(snap.expGain);
+  document.getElementById("resultCoins").textContent = ctx.battle.fmtNum(snap.coins);
+  document.getElementById("resultCombo").textContent = ctx.battle.fmtNum(snap.combo);
+  var resultGen = ctx.state.resultSeqGen;
+  setTimeout(function () {
+    if (resultGen !== ctx.state.resultSeqGen || ctx.state.screen !== "result") return;
+    fill.style.transition = "width 1s ease";
+    fill.style.width = Math.min(100, ctx.save.profile.exp / ctx.save.profile.expNext * 100) + "%";
+    setTimeout(function () {
+      if (resultGen !== ctx.state.resultSeqGen || ctx.state.screen !== "result") return;
+      ctx.ui.startResultAutoOpen(80);
+    }, 650);
+  }, 400);
+};
+
+/* 自動開封シーケンス開始：指定の間を置いて左端から開き始める */
+ctx.ui.startResultAutoOpen = function startResultAutoOpen(delayMs) {
+  if (!ctx.state.resultBallEntries.length) { ctx.state.resultSeqActive = false; return; }
+  ctx.state.resultSeqActive = true;
+  var gen = ctx.state.resultSeqGen;
+  ctx.ui.resultLater(function () { ctx.ui.openNextResultBall(0, gen); },
+    ctx.state.prefersReduced ? 60 : (delayMs == null ? 500 : delayMs), gen);
+};
+
+/* 左から順に1個ずつ：ブルブルッと揺れて発光 → 閃光＋開封SEで弾け、
+   モンスターがポンッとバウンドして出現。次の珠は約0.65秒間隔
+   （紅珠は溜めが少し長く約0.8秒、金珠は約0.95秒間隔）で始まる */
+ctx.ui.openNextResultBall = function openNextResultBall(idx, gen) {
+  if (gen !== ctx.state.resultSeqGen || ctx.state.screen !== "result") return;
+  if (idx >= ctx.state.resultBallEntries.length) return;
+  var entry = ctx.state.resultBallEntries[idx];
+  if (entry.opened) { ctx.ui.openNextResultBall(idx + 1, gen); return; }
+  var tier = entry.color === "gold" ? 2 : entry.color === "red" ? 1 : 0;
+  ctx.ui.followResultBall(entry.btn); // 5個以上は今開くカードへ追従
+  entry.btn.classList.add("opening");
+  ctx.audio.resultBallChargeSound(entry.color);
+  var shakeMs = ctx.state.prefersReduced ? 60 : [420, 580, 700][tier];
+  var intervalMs = ctx.state.prefersReduced ? 180 : [650, 800, 950][tier];
+  ctx.ui.resultLater(function () { ctx.ui.revealResultBall(entry, true); }, shakeMs, gen);
+  ctx.ui.resultLater(function () { ctx.ui.openNextResultBall(idx + 1, gen); }, intervalMs, gen);
+};
+
+/* ボールが弾けてモンスター出現。初獲得なら NEW! バッジを付け、
+   開封完了時点で図鑑（localStorage）へ登録する */
+ctx.ui.revealResultBall = function revealResultBall(entry, withSound) {
+  if (entry.opened) return null;
+  entry.opened = true;
+  var btn = entry.btn, color = entry.color;
+  var special = color !== "blue"; // 紅珠・金珠は派手演出
+  var colorLabel = color === "gold" ? "金珠" : color === "red" ? "紅珠" : "蒼珠";
+  /* 3色珠開封：色に対応する枠を抽選（蒼珠は中・上級のみ左75%・
+     右25%、紅珠・金珠と初級蒼珠は該当枠100%確定）。既開放枠でも
+     モンスターは通常どおり獲得し、未開放枠は開放済みとして保存する */
+  var mission = ctx.save.MISSIONS[ctx.state.currentMissionIndex];
+  var def = ctx.save.STAGE_BOXES[mission.difficulty];
+  var boxIdx = ctx.save.drawStageBoxIndex(mission.difficulty, color);
+  var box = def.boxes[boxIdx];
+  var monDef = ctx.save.MONSTERS[box.id];
+  entry.monId = monDef.id;
+  var mon = { id: monDef.id, name: monDef.name, rarity: monDef.rarity,
+    img: ctx.save.monsterArt(monDef), artStyle: ctx.save.monsterArtStyle(monDef) };
+  var boxNew = !(mission.boxes && mission.boxes[boxIdx]);
+  if (!Array.isArray(mission.boxes)) mission.boxes = def.boxes.map(function () { return false; });
+  mission.boxes[boxIdx] = true;
+  var before = ctx.state.resultOwnedBefore || ctx.save.loadOwnedMonsters();
+  var isNew = !before[mon.id] && !ctx.state.resultNewIds[mon.id];
+  if (isNew) {
+    ctx.state.resultNewIds[mon.id] = true; // 同じリザルト内の2体目には NEW! を付けない
+    ctx.state.resultNewCount++;
+  }
+  ctx.save.grantMonster(mon.id); // 所持へ反映（新規owned／被りcount+1）。判定の後に登録する
+  /* 全箱コンプリート：初回のみコンプ報酬を付与（2回目以降は再付与なし） */
+  var compMon = null;
+  if (!mission.compClaimed &&
+      def.boxes.every(function (_, bi) { return mission.boxes[bi]; })) {
+    mission.compClaimed = true;
+    compMon = ctx.save.MONSTERS[def.comp];
+    var compIsNew = !before[compMon.id] && !ctx.state.resultNewIds[compMon.id];
+    if (compIsNew) {
+      ctx.state.resultNewIds[compMon.id] = true;
+      ctx.state.resultNewCount++;
+    }
+    ctx.save.grantMonster(compMon.id);
+    ctx.state.resultCompGranted = { id: compMon.id, isNew: compIsNew };
+    var banner = document.getElementById("resultCompBanner");
+    if (banner) {
+      banner.className = "show";
+      var contentEl = document.querySelector(".result-content");
+      if (contentEl) contentEl.classList.add("comp-complete"); // 余白を締めて見切れ防止
+      banner.innerHTML = '<span class="comp-banner-title">コンプリート報酬GET!!</span>' +
+        '<span class="comp-banner-mon" data-mon-detail="' + compMon.id +
+        '" data-mon-detail-reveal="1"' +
+        '" role="button" tabindex="0" aria-label="' + compMon.name +
+        'の詳細"><img draggable="false" src="' + ctx.save.monsterArt(compMon) +
+        '" alt="' + compMon.name + '"' + ctx.save.monsterArtStyle(compMon) + ">" +
+        "<span>" + compMon.name + "（" + compMon.rarity + "）" +
+        (compIsNew ? " NEW!" : "") + "</span></span>";
+    }
+  }
+  ctx.ui.renderResultBoxRow(boxIdx);
+  var card = btn.querySelector(".rb-card");
+  card.innerHTML = '<span class="rb-img"><img draggable="false" src="' + mon.img +
+    '" alt="' + mon.name + '"' + (mon.artStyle || "") + '></span>' +
+    (isNew ? '<span class="rb-new">NEW!</span>' : "") +
+    '<span class="rb-rarity">' + ctx.save.rarityLabel(ctx.save.MONSTERS[mon.id]) + "</span>" +
+    '<span class="rb-name">' + mon.name + "</span>" +
+    '<span class="rb-boxlabel ' + color + '">' +
+    colorLabel + (boxNew ? " NEW!" : " 開放済") +
+    "</span>";
+  btn.classList.remove("opening");
+  btn.classList.add("opened");
+  /* 長いモンスター名はカード幅に収まるまで文字を自動縮小する */
+  var nameEl = card.querySelector(".rb-name");
+  if (nameEl && nameEl.scrollWidth > btn.clientWidth && btn.clientWidth > 0) {
+    var fit = Math.max(9.5, 13 * btn.clientWidth / nameEl.scrollWidth);
+    nameEl.style.fontSize = fit.toFixed(1) + "px";
+  }
+  if (isNew) btn.classList.add("is-new");
+  btn.setAttribute("aria-label",
+    mon.name + "（" + mon.rarity + "）をゲット" + (isNew ? "。初めての獲得" : "") +
+    "。" + colorLabel + "枠" + (boxNew ? "を開放" : "は開放済み") +
+    (compMon ? "。コンプリート報酬" + compMon.name + "もゲット" : ""));
+  if (!ctx.state.prefersReduced) { // 閃光フラッシュ＋星の飛散（紅・金／NEW! は多め）
+    var flash = document.createElement("span");
+    flash.className = "rb-flash";
+    btn.appendChild(flash);
+    setTimeout(function () { flash.remove(); }, 560);
+    if (btn.animate) {
+      var sparkCount = special || isNew ? 12 : 8;
+      for (var i = 0; i < sparkCount; i++) {
+        var sp = document.createElement("span");
+        sp.className = "rb-spark";
+        sp.textContent = "★";
+        if (special || isNew) sp.style.color = color === "gold" ? (i % 2 ? "#ffd75e" : "#fff3b0") : (i % 2 ? "#ff8a50" : "#ffca28");
+        btn.appendChild(sp);
+        var ang = i / sparkCount * Math.PI * 2;
+        var dist = 46 + Math.random() * 26;
+        (function (el, dx, dy) {
+          el.animate([
+            { transform: "translate(-50%,-50%) scale(.5)", opacity: 1 },
+            { transform: "translate(calc(-50% + " + dx + "px), calc(-50% + " + dy +
+              "px)) scale(1.25) rotate(120deg)", opacity: 0 }
+          ], { duration: 640, easing: "ease-out" }).onfinish =
+            function () { el.remove(); };
+        })(sp, Math.cos(ang) * dist, Math.sin(ang) * dist - 12);
+      }
+    }
+  }
+  if (withSound) ctx.audio.resultBallOpenSound(compMon ? "gold" : color, isNew || !!compMon);
+  ctx.save.syncProgressToSave(); // 箱開放・コンプ受取を永続化
+  ctx.save.persistSave();
+  ctx.state.resultOpened++;
+  var total = ctx.state.resultBallEntries.length;
+  if (ctx.state.resultOpened >= total) ctx.ui.finishResultOpening();
+  else document.getElementById("resultBallHint").textContent =
+    "あと " + (total - ctx.state.resultOpened) + " 個…（タップで全部開ける）";
+  return { color: compMon ? "gold" : color, isNew: isNew || !!compMon };
+};
+
+/* 全部開き終わったら下部ボタンを活性化する */
+ctx.ui.finishResultOpening = function finishResultOpening() {
+  ctx.state.resultSeqActive = false;
+  ctx.state.resultSeqTimers.forEach(function (t) { clearTimeout(t); });
+  ctx.state.resultSeqTimers = [];
+  /* 最下部の旧メッセージ（「ぜんぶ開けた！…」等）は表示しない。
+     獲得・保存処理は開封時に完了済みで、コンプ達成は
+     コンプリート報酬GET!!バナー側で伝える */
+  document.getElementById("resultBallHint").textContent = "";
+  ctx.ui.setResultButtonsEnabled(true, true);
+  ctx.ui.scheduleResultBallAutoSlide(); // 全開封の1秒後から往復開始
+};
+
+/* タップ早送り：残りの未開珠を左から一斉に即時オープン。
+   開封SEは重ねず1回だけ（金＞紅＞蒼／NEW! があればそちらに合わせる） */
+ctx.ui.fastForwardResultOpening = function fastForwardResultOpening() {
+  if (ctx.state.screen !== "result" || !ctx.state.resultSeqActive) return;
+  ctx.state.resultFastForwardAt = Date.now();
+  ctx.ui.cancelResultOpening(); // 予約済みの自動開封を止める
+  ctx.audio.ensureAudio(true);
+  var bestColor = "blue", anyNew = false, openedAny = false;
+  ctx.state.resultBallEntries.forEach(function (entry) {
+    var r = ctx.ui.revealResultBall(entry, false);
+    if (r) {
+      openedAny = true;
+      if (r.color === "gold") bestColor = "gold";
+      else if (r.color === "red" && bestColor !== "gold") bestColor = "red";
+      if (r.isNew) anyNew = true;
+    }
+  });
+  if (openedAny) ctx.audio.resultBallOpenSound(bestColor, anyNew);
+  // 最後の reveal で finishResultOpening が走り、ボタンが活性化する
+};
+
+ctx.ui.resultButtonGuard = function resultButtonGuard() {
+  if (ctx.state.resultSeqActive) { ctx.ui.fastForwardResultOpening(); return false; }
+  if (Date.now() - ctx.state.resultFastForwardAt < 500) return false;
+  return true;
+};
+
+
+ctx.ui.applyDefaultsToUI = function applyDefaultsToUI() {
+  document.getElementById("thick").value = ctx.phys.DEFAULTS.thick;
+  document.getElementById("thickOut").textContent = ctx.phys.DEFAULTS.thick.toFixed(2);
+  document.getElementById("coinWeight").value = ctx.phys.DEFAULTS.coinWeight;
+  document.getElementById("coinWeightOut").textContent = "×" + ctx.phys.DEFAULTS.coinWeight.toFixed(2);
+  document.getElementById("fric").value = ctx.phys.DEFAULTS.friction;
+  document.getElementById("fricOut").textContent = ctx.phys.DEFAULTS.friction.toFixed(2);
+  document.getElementById("landSlide").value = ctx.phys.DEFAULTS.landSlide;
+  document.getElementById("landSlideOut").textContent = "ピタッと";
+  document.getElementById("speed").value = ctx.phys.DEFAULTS.pusherSpeed;
+  document.getElementById("speedOut").textContent = "×" + ctx.phys.DEFAULTS.pusherSpeed.toFixed(2);
+  document.getElementById("stroke").value = ctx.phys.DEFAULTS.stroke;
+  document.getElementById("strokeOut").textContent = ctx.phys.DEFAULTS.stroke.toFixed(2);
+  document.getElementById("slope").value = ctx.phys.DEFAULTS.slope;
+  document.getElementById("slopeOut").textContent = ctx.phys.DEFAULTS.slope.toFixed(2);
+};
+
+ctx.ui.applyParamsToUI = function applyParamsToUI() {
+  document.getElementById("thick").value = ctx.phys.P.thick;
+  document.getElementById("thickOut").textContent = ctx.phys.P.thick.toFixed(2);
+  document.getElementById("coinWeight").value = ctx.phys.P.coinWeight;
+  document.getElementById("coinWeightOut").textContent = "×" + ctx.phys.P.coinWeight.toFixed(2);
+  document.getElementById("fric").value = ctx.phys.P.friction;
+  document.getElementById("fricOut").textContent = ctx.phys.P.friction.toFixed(2);
+  document.getElementById("landSlide").value = ctx.phys.P.landSlide;
+  document.getElementById("landSlideOut").textContent =
+    ctx.phys.P.landSlide <= 0 ? "ピタッと" : Math.round(ctx.phys.P.landSlide * 100) + "%";
+  document.getElementById("speed").value = ctx.phys.P.pusherSpeed;
+  document.getElementById("speedOut").textContent = "×" + ctx.phys.P.pusherSpeed.toFixed(2);
+  document.getElementById("stroke").value = ctx.phys.P.stroke;
+  document.getElementById("strokeOut").textContent = ctx.phys.P.stroke.toFixed(2);
+  document.getElementById("slope").value = ctx.phys.P.slope;
+  document.getElementById("slopeOut").textContent = ctx.phys.P.slope.toFixed(2);
+};
+
+ctx.ui.hideGuide = function hideGuide() {
+  if (ctx.state.guideHidden) return;
+  ctx.state.guideHidden = true;
+  ctx.state.toastEl.classList.remove("show");
+  ctx.state.toastEl.remove(); // 完全に撤去し、二度と表示しない
+};
+
+ctx.ui.bindSlider = function bindSlider(id, outId, fmt, apply) {
+  var el = document.getElementById(id), out = document.getElementById(outId);
+  el.addEventListener("input", function () {
+    var v = parseFloat(el.value);
+    out.textContent = fmt(v);
+    apply(v);
+  });
+};
+
+ctx.ui.init = function () {
+/* ===== ホーム画面・下部固定ナビ =====
+   ホーム／クエスト（ミッション選択）／編成／ガチャ／図鑑はメニュー系
+   画面として下部ナビを共通表示し、メニュー曲を途切れさせない。
+   バトル中・リザルト中（およびバトルから開いた編成／ガチャ）は
+   ナビを隠す。PTMは未実装のため案内モーダルのみ表示する */
+ctx.state.bottomNavActive = "home";
+ctx.state.bottomNavPrevActive = "home";
+
+
+/* ===== TOP画面＆ロード画面 =====
+   タイトル名・案内役名はこの定数1か所の書き換えで変更できる */
+ctx.ui.GAME_TITLE = D.GAME_TITLE;
+
+ctx.ui.GAME_SUBTITLE = D.GAME_SUBTITLE;
+
+ctx.ui.GUIDE_NAME = D.GUIDE_NAME;
+
+/* TIPSは現行仕様に準拠（ココガニ／オブシナイト撃破は銀コイン15枚＝
+   通常10枚の1.5倍、ヴォルガドラの灼熱覚醒は上級のみ） */
+ctx.ui.GUIDE_TIPS = D.GUIDE_TIPS;
+
+(function initTitleLoadingText() {
+  var words = ctx.ui.GAME_TITLE.split(" ");
+  var logo = document.getElementById("titleLogo");
+  if (logo) {
+    logo.innerHTML = words.length >= 3
+      ? words.slice(0, -1).join(" ") + "<br>" + words[words.length - 1]
+      : ctx.ui.GAME_TITLE;
+  }
+  var sub = document.getElementById("titleSub");
+  if (sub) sub.textContent = ctx.ui.GAME_SUBTITLE;
+  var name = document.getElementById("guideName");
+  if (name) name.textContent = ctx.ui.GUIDE_NAME;
+})();
+
+/* ロード画面：最低1.45秒表示し、タップで即スキップ。
+   opts.waitBgm（曲ID）を渡した場合は、その曲が実際に鳴り始めるまで
+   ロード画面で待ち、鳴り始めてから（最低表示時間も満たして）進む。
+   通信が遅くても無限待ちにならないよう上限10秒で進むフォールバック付き
+   （読み込み自体は継続し、ホームで鳴り始める）。音OFF時は鳴らさない
+   設定なので待たない。終了後に done() を1回だけ呼ぶ */
+ctx.state.loadingTimer = null;
+ctx.state.loadingDone = null;
+
+ctx.state.loadingWaitBgm = null;
+ctx.state.loadingMinUntil = 0;
+ctx.state.loadingDeadline = 0;
+
+document.getElementById("loadingScreen")
+  .addEventListener("click", ctx.ui.skipLoadingScreen);
+
+document.getElementById("loadingScreen")
+  .addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctx.ui.skipLoadingScreen(); }
+  });
+
+/* TOP画面：どこをタップしても開幕SE＋メニューBGM開始→
+   ロード画面を経由してホームへ（自動再生制限の解除導線）。
+   ロード画面ではメニュー曲が実際に鳴り始めるまで待ち、
+   鳴り始めてからホームへ遷移する（通信遅延時はロード画面で待つ） */
+ctx.state.titleStarted = false;
+
+document.getElementById("titleScreen").addEventListener("click", ctx.ui.startFromTitle);
+
+/* 新規導入フロー結線（Ver.-48） */
+document.getElementById("introNameDecideBtn").addEventListener("click", ctx.ui.submitPlayerName);
+document.getElementById("introNameCloseBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closeNameModal();
+});
+document.getElementById("introNameInput").addEventListener("keydown", function (e) {
+  if (e.key === "Enter") { e.preventDefault(); ctx.ui.submitPlayerName(); }
+});
+document.getElementById("tutorialNextBtn").addEventListener("click", ctx.ui.tutorialNext);
+document.getElementById("tutorialSkipBtn").addEventListener("click", ctx.ui.askTutorialSkip);
+/* 無料10連後の導線：右上×でいつでも終了、クエストへ進むで編成を
+   確定してクエスト案内へ（Ver.-52） */
+document.getElementById("postGuideCloseBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.completePostGachaGuide();
+});
+document.getElementById("postGuideQuestBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  if (document.getElementById("partyScreen").classList.contains("show")) {
+    ctx.ui.partySave(); // ガイド中は保存→クエスト案内へ繋がる
+  } else {
+    ctx.ui.showMissionScreen(null, "areas");
+  }
+});
+document.getElementById("tutorialSkipCancelBtn").addEventListener("click", ctx.ui.cancelTutorialSkip);
+document.getElementById("tutorialSkipOkBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.finishTutorial(true);
+});
+document.getElementById("menuNameChangeBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closeMenuModal();
+  ctx.ui.openNameModal("rename");
+});
+document.getElementById("menuPtmTutorialReplayBtn").addEventListener("click", function () {
+  ctx.ui.startPtmTutorialReplay(); // PTM遊び方再体験（セーブ非破壊・Ver.-54）
+});
+document.getElementById("menuTutorialReplayBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  /* 再体験もプロローグ紙芝居→出発前タップ待ち→バトル（名前登録は
+     省略・セーブ非破壊。Ver.-51） */
+  ctx.ui.startPrologue(true);
+});
+/* プロローグ紙芝居のタップ送り／スキップ／キー送り */
+document.getElementById("prologueScreen").addEventListener("click", function () {
+  ctx.ui.prologueNext();
+});
+document.getElementById("prologueSkipBtn").addEventListener("click", function (e) {
+  e.stopPropagation();
+  ctx.ui.prologueSkip();
+});
+document.getElementById("prologueScreen").addEventListener("keydown", function (e) {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctx.ui.prologueNext(); }
+});
+/* 登録証入力時はキーボードで見切れないよう入力欄へ寄せる */
+document.getElementById("introNameInput").addEventListener("focus", function () {
+  var input = this;
+  setTimeout(function () {
+    if (input.scrollIntoView) input.scrollIntoView({ block: "center" });
+  }, 300);
+});
+window.addEventListener("resize", function () {
+  var t = ctx.state.tutorial;
+  if (t && t.hlSelector) ctx.ui.positionTutorialHighlight(t.hlSelector, t.hlGold);
+  if (typeof ctx.ui.ptmTutorialRefresh === "function") {
+    ctx.ui.ptmTutorialRefresh();
+  }
+});
+/* ロビー等の内側スクロールでも黄色枠を対象へ追従させる（Ver.-54） */
+document.addEventListener("scroll", function () {
+  if (ctx.state.ptmTutorial &&
+      typeof ctx.ui.ptmTutorialRefresh === "function") {
+    ctx.ui.ptmTutorialRefresh();
+  }
+}, { passive: true, capture: true });
+/* コレット先生画像の長押し飛び出し防止（iOS） */
+["introNameModal", "tutorialGuide", "prologueScreen"].forEach(function (id) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  el.addEventListener("dragstart", function (e) { e.preventDefault(); });
+});
+
+document.getElementById("titleScreen").addEventListener("keydown", function (e) {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctx.ui.startFromTitle(); }
+});
+
+/* ニュースティッカー（同じ内容を2回並べて途切れなく流す） */
+(function buildHomeTicker() {
+  var messages = [
+    "エリア4「月夜の雪原」はエリア3上級クリアで解放！凍結中は6枚投入で氷結クラッシュ、満月中の撃破はコイン1.3倍",
+    "エリア3「灼熱の溶岩神殿」はエリア2上級クリアで解放！マグマ玉は熱いうちに落として解除しよう",
+    "所持モンスターを編成して強敵に挑もう",
+    "スタミナ無制限・オフラインでいつでも出撃できるよ",
+    "ソロPTMはRANK 10で解放！制限時間3:00で12マスを探索し、B3F・B6F・B9F到達で仲間が増えるよ",
+    "＋覚醒はPTMで💎覚醒の結晶を集めてモンスターをN+／R+／SR+／SSR+へ育てよう"
+  ];
+  var html = messages.map(function (m) {
+    return "<span><i>◆</i>" + m + "</span>";
+  }).join("");
+  document.getElementById("homeTickerTrack").innerHTML = html + html;
+})();
+
+/* ピックアップカルーセル（矢印・ドット・スワイプ、タップでエリアへ） */
+ctx.state.homeCarouselIndex = 0;
+ctx.state.homeCarouselSwipedAt = 0;
+
+(function initHomeCarousel() {
+  var dots = document.getElementById("homeCarDots");
+  dots.innerHTML = [0, 1, 2, 3].map(function (i) {
+    return '<button type="button" aria-label="エリア' + (i + 1) +
+      'のバナー"><i></i></button>';
+  }).join("");
+  dots.querySelectorAll("button").forEach(function (btn, i) {
+    btn.addEventListener("click", function () {
+      ctx.audio.ensureAudio(true); ctx.audio.enterMenuBgm(); ctx.ui.setHomeCarousel(i);
+    });
+  });
+  document.getElementById("homeCarPrev").addEventListener("click", function () {
+    ctx.audio.ensureAudio(true); ctx.audio.enterMenuBgm(); ctx.ui.setHomeCarousel(ctx.state.homeCarouselIndex - 1);
+  });
+  document.getElementById("homeCarNext").addEventListener("click", function () {
+    ctx.audio.ensureAudio(true); ctx.audio.enterMenuBgm(); ctx.ui.setHomeCarousel(ctx.state.homeCarouselIndex + 1);
+  });
+  var box = document.getElementById("homeCarousel"), startX = null;
+  box.addEventListener("pointerdown", function (e) { startX = e.clientX; });
+  box.addEventListener("pointerup", function (e) {
+    if (startX === null) return;
+    var dx = e.clientX - startX;
+    startX = null;
+    if (Math.abs(dx) >= 42) {
+      ctx.state.homeCarouselSwipedAt = Date.now();
+      ctx.audio.ensureAudio(true); ctx.audio.enterMenuBgm();
+      ctx.ui.setHomeCarousel(ctx.state.homeCarouselIndex + (dx < 0 ? 1 : -1));
+    }
+  });
+  box.addEventListener("pointercancel", function () { startX = null; });
+  document.querySelectorAll(".hm-slide").forEach(function (slide) {
+    slide.addEventListener("click", function () {
+      if (Date.now() - ctx.state.homeCarouselSwipedAt < 350) return; // スワイプ直後の誤タップ防止
+      ctx.ui.showMissionScreen(parseInt(slide.getAttribute("data-area"), 10));
+    });
+  });
+  ctx.ui.setHomeCarousel(0);
+})();
+
+document.getElementById("homeEmblemBtn").addEventListener("click", ctx.ui.openHomeStats);
+
+document.getElementById("homeStatsClose").addEventListener("click", ctx.ui.closeHomeStats);
+
+document.getElementById("homeStatsModal").addEventListener("pointerdown", function (e) {
+  if (e.target === this) ctx.ui.closeHomeStats();
+});
+
+document.getElementById("homeStatsSettingsBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closeHomeStats();
+  ctx.ui.openMenuModal();
+});
+
+document.getElementById("homeNameSaveBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  var name = document.getElementById("homeNameInput").value.trim().slice(0, 10);
+  if (!name) return;
+  ctx.save.profile.name = name;
+  ctx.save.saveData.playerName = name;
+  ctx.save.persistSave();
+  ctx.ui.renderHome();
+  ctx.ui.renderMission();
+  ctx.ui.renderHomeStats();
+});
+
+window.addEventListener("keydown", function (e) {
+  if (e.key !== "Escape") return;
+  if (typeof ctx.ptm.closePtmConfirm === "function") ctx.ptm.closePtmConfirm();
+  if (typeof ctx.ptm.closePtmPicker === "function") ctx.ptm.closePtmPicker();
+  if (typeof ctx.ui.closeAwakenConfirm === "function") ctx.ui.closeAwakenConfirm();
+  ctx.ui.closeHomeStats();
+});
+
+/* ホームの各ボタン */
+document.getElementById("homeGearBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.audio.enterMenuBgm();
+  ctx.ui.openMenuModal();
+});
+
+document.getElementById("homeQuestBtn").addEventListener("click", function () {
+  ctx.ui.showMissionScreen(null, "areas"); // クエスト入口はエリア一覧
+});
+
+document.getElementById("homePtmBtn").addEventListener("click", ctx.ptm.openPtmLobby);
+
+document.getElementById("homePartyBtn").addEventListener("click", function () {
+  ctx.ui.openPartyScreen("home");
+});
+
+/* ホーム画面追加は設定メニュー内ボタン（#menuPwaBtn）へ一本化し、
+   クリック処理はindex.html末尾のPWAスクリプトが担当する（Ver.-59） */
+
+/* リーダーバナー：タップで跳ねる／ガチャ・図鑑への導線 */
+document.getElementById("homeLeader").addEventListener("click", function (e) {
+  ctx.audio.ensureAudio(true);
+  ctx.audio.enterMenuBgm();
+  var link = e.target.closest("[data-leader-link]");
+  if (link) {
+    if (link.getAttribute("data-leader-link") === "gacha") ctx.ui.openGachaScreen("home");
+    else ctx.ui.openDexScreen("home");
+    return;
+  }
+  var img = document.getElementById("homeLeaderImg");
+  img.classList.remove("bounce");
+  void img.offsetWidth;
+  img.classList.add("bounce");
+});
+
+/* 下部固定ナビ（6タブ） */
+document.querySelectorAll("#bottomNav button").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    ctx.audio.ensureAudio(true);
+    ctx.audio.enterMenuBgm(); // メニュー内の移動ではメニュー曲を止めずに継続
+    var nav = btn.getAttribute("data-nav");
+    /* 編成画面から別画面（ホーム・クエスト・ガチャ・PTM・図鑑）へ
+       遷移する瞬間にドラフト案内を即消去する（Ver.-58） */
+    if (document.getElementById("partyScreen").classList.contains("show")) {
+      ctx.ui.hidePartyToast();
+    }
+    /* 編成→クエスト導線（Ver.-52）：編成／クエストタブは導線を継続し、
+       他タブへ移動したら詰まらず終了。無料10連リザルトからガチャ
+       タブを押した場合はリザルトを閉じた扱いで編成ガイドへ */
+    if (nav === "gacha" && !ctx.state.postGachaGuide &&
+        typeof ctx.ui.postGachaResultExitToParty === "function" &&
+        ctx.ui.postGachaResultExitToParty()) return;
+    if (nav !== "party" && nav !== "quest" &&
+        (ctx.state.postGachaGuide ||
+         (ctx.state.gachaResultEntries &&
+          typeof ctx.ui.postGachaGuidePending === "function" &&
+          ctx.ui.postGachaGuidePending()))) {
+      ctx.ui.completePostGachaGuide();
+    }
+    if (nav === "home") { ctx.ui.showHomeScreen(); return; }
+    if (nav === "quest") { ctx.ui.showMissionScreen(null, "areas"); return; }
+    if (nav === "party") { ctx.ui.openPartyScreen(ctx.ui.baseMenuScreen()); return; }
+    if (nav === "gacha") { ctx.ui.openGachaScreen(ctx.ui.baseMenuScreen()); return; }
+    if (nav === "ptm") { ctx.ptm.openPtmLobby(); return; }
+    if (nav === "book") { ctx.ui.openDexScreen(ctx.ui.baseMenuScreen()); return; }
+  });
+});
+
+/* 戻る：第1層＝ホームへ／第2層＝エリア一覧へ */
+document.getElementById("areaBackBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.audio.enterMenuBgm();
+  if (ctx.state.questView === "stages") {
+    ctx.state.questView = "areas";
+    ctx.ui.renderMission(true);
+  } else {
+    ctx.ui.showHomeScreen();
+  }
+});
+
+/* scroll誘導：リストのスクロール・画面リサイズで表示判定を更新 */
+document.getElementById("missionList").addEventListener("scroll",
+  ctx.ui.updateQuestScrollGuide, { passive: true });
+window.addEventListener("resize", ctx.ui.updateQuestScrollGuide);
+
+
+/* ===== パーティ編成・初回無料10連ガチャ画面 =====
+   編成は下書き（draftParty）を編集し、保存で初めてセーブへ反映する。
+   バトル中に開いた間は盤面を一時停止し、保存したら新パーティで
+   バトルをリスタート、戻るだけならそのまま再開する。
+   ガチャは確認→宝箱イラスト（閉→開封、SR有無で絵が分岐）→
+   玉が並んで左から一つずつ開封（SRはその場でステータス）→結果一覧
+   の演出で、右下スキップでいつでも結果へ進める */
+ctx.state.overlayScreenOpen = false;
+ // 編成／ガチャ表示中はバトルを止める
+ctx.state.partyReturnTo = "mission";
+ctx.state.gachaReturnTo = "mission";
+
+ctx.state.draftParty = ctx.save.PARTY_IDS.slice();
+ctx.state.draftLeaderIndex = ctx.save.leaderIndex();
+ctx.state.selectedSlot = 0;
+ctx.state.statusMonsterId = ctx.save.PARTY_IDS[0];
+
+ctx.state.invFilter = "all";
+
+ctx.state.gachaResultEntries = null;
+ // [{ id, isNew, count }] 直近の10連結果
+ctx.state.gachaFxTimers = [];
+
+
+/* ===== 共通キャラ詳細カードの起動結線（Ver.-37） =====
+   data-mon-detail を付けた見えているアイコン（リザルト獲得・
+   コンプ進捗／報酬、クエスト、PTM到達報酬・1P〜4P、ガチャ結果・
+   ラインナップ、図鑑）はタップで詳細。未開放珠には属性を付けず
+   秘匿維持。ガチャFX中は openMonDetail 側でもガードする。
+   編成画面だけは通常タップ＝入れ替えを守るため長押し起動 */
+document.addEventListener("click", function (e) {
+  var el = e.target.closest ? e.target.closest("[data-mon-detail]") : null;
+  if (!el) return;
+  if (el.closest("#gachaFx")) return; // FX演出中は対象外
+  if (e.target.closest && e.target.closest(".ptm-slot-plus")) return;
+  ctx.ui.openMonDetail(el.getAttribute("data-mon-detail"),
+    { revealUnowned: el.getAttribute("data-mon-detail-reveal") === "1" });
+});
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  var el = e.target.closest ? e.target.closest("[data-mon-detail]") : null;
+  if (!el || el.tagName === "BUTTON") return; // buttonはclick経由
+  if (el.closest("#gachaFx")) return;
+  e.preventDefault();
+  ctx.ui.openMonDetail(el.getAttribute("data-mon-detail"),
+    { revealUnowned: el.getAttribute("data-mon-detail-reveal") === "1" });
+});
+/* 背景タップで閉じる。pointerdown判定なので、編成長押しで開いた
+   直後に指を離しても、その離し動作で即閉じしない */
+document.getElementById("monDetailModal")
+  .addEventListener("pointerdown", function (e) {
+    if (e.target === this) ctx.ui.closeMonDetail();
+  });
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") ctx.ui.closeMonDetail();
+});
+
+/* iOS画像長押し飛び出し完全禁止（Ver.-41）：詳細モーダル・編成
+   アイコン領域・全画面キャラアイコンで contextmenu／dragstart を
+   抑止する。タップ／長押しは親コンテナ側で受ける（imgはCSSで
+   pointer-events:none＋draggable=false）。長押しで開いた直後の
+   指離しで閉じないよう、閉じる判定は従来通りpointerdownのみ */
+["contextmenu", "dragstart"].forEach(function (type) {
+  document.addEventListener(type, function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest("#monDetailModal") || t.closest("#partySlots") ||
+        t.closest("#invGrid") || t.closest("[data-mon-detail]") ||
+        t.closest(".mon-card") || t.tagName === "IMG" ||
+        t.tagName === "CANVAS") e.preventDefault();
+  });
+});
+
+/* 編成長押し（500ms・移動10pxで取消・発火後のclick抑止）。
+   縦スクロールは touch-action:pan-y＋pointercancel／移動取消で
+   誤爆させず、iOS標準長押しメニューはCSSで抑止する */
+ctx.state.partyLongPress = null;
+ctx.state.partyLongPressSuppressUntil = 0;
+function partyLongPressTarget(e) {
+  if (e.target.closest && e.target.closest("[data-leader-slot]")) return null;
+  var slot = e.target.closest ? e.target.closest("[data-slot]") : null;
+  if (slot && slot.closest("#partySlots")) {
+    return ctx.state.draftParty[parseInt(slot.getAttribute("data-slot"), 10)];
+  }
+  var inv = e.target.closest ? e.target.closest("[data-monster]") : null;
+  if (inv && inv.closest("#invGrid")) {
+    return inv.getAttribute("data-monster");
+  }
+  return null;
+}
+function cancelPartyLongPress() {
+  var lp = ctx.state.partyLongPress;
+  if (lp && lp.timer) clearTimeout(lp.timer);
+  ctx.state.partyLongPress = null;
+}
+["partySlots", "invGrid"].forEach(function (cid) {
+  var box = document.getElementById(cid);
+  box.addEventListener("pointerdown", function (e) {
+    if (e.button != null && e.button > 0) return;
+    var id = partyLongPressTarget(e);
+    if (!id || !ctx.save.isOwned(id)) return;
+    cancelPartyLongPress();
+    var lp = { id: id, x: e.clientX, y: e.clientY,
+      pointerId: e.pointerId, timer: null };
+    lp.timer = setTimeout(function () {
+      if (ctx.state.partyLongPress !== lp) return;
+      ctx.state.partyLongPress = null;
+      /* 発火直後のclick（編成入れ替え誤爆）を抑止 */
+      ctx.state.partyLongPressSuppressUntil = Date.now() + 800;
+      ctx.ui.openMonDetail(id);
+    }, 500);
+    ctx.state.partyLongPress = lp;
+  });
+  box.addEventListener("pointermove", function (e) {
+    var lp = ctx.state.partyLongPress;
+    if (!lp || e.pointerId !== lp.pointerId) return;
+    var dx = e.clientX - lp.x, dy = e.clientY - lp.y;
+    if (dx * dx + dy * dy > 100) cancelPartyLongPress(); // 10px超＝スクロール
+  }, { passive: true });
+  ["pointerup", "pointercancel", "touchmove"].forEach(function (type) {
+    box.addEventListener(type, function (e) {
+      var lp = ctx.state.partyLongPress;
+      if (!lp) return;
+      if (type === "touchmove") {
+        var t = e.touches && e.touches[0];
+        if (t) {
+          var dx = t.clientX - lp.x, dy = t.clientY - lp.y;
+          if (dx * dx + dy * dy <= 100) return;
+        }
+      }
+      cancelPartyLongPress();
+    }, { passive: true });
+  });
+  box.addEventListener("contextmenu", function (e) {
+    if (partyLongPressTarget(e)) e.preventDefault();
+  });
+});
+/* 長押し発火後のclickをキャプチャ段階で止め、背後の編成
+   入れ替え・スロット選択を誤爆させない */
+document.addEventListener("click", function (e) {
+  if (Date.now() >= ctx.state.partyLongPressSuppressUntil) return;
+  if (e.target.closest &&
+      (e.target.closest("#partySlots") || e.target.closest("#invGrid"))) {
+    e.preventDefault();
+    e.stopPropagation();
+    ctx.state.partyLongPressSuppressUntil = 0;
+  }
+}, true);
+
+function setDraftLeader(slot) {
+  if (!(slot >= 0 && slot < 5) || !ctx.state.draftParty[slot]) slot = 0;
+  if (!ctx.state.draftParty[slot]) return;
+  /* 未保存ドラフトが無ければ従来通り即保存（有効枠＋ミラー）。
+     おすすめ仮反映等でドラフトに未保存変更がある時は
+     draftLeaderIndex のみ更新し、保存で確定・リセットで復元 */
+  var wasDirty = typeof ctx.ui.draftPartyDirty === "function" &&
+    ctx.ui.draftPartyDirty();
+  ctx.state.draftLeaderIndex = slot;
+  if (!wasDirty) {
+    ctx.save.commitActiveParty(ctx.state.draftParty, slot);
+    ctx.save.persistSave(); // DEV中は既存ルールで本セーブ停止
+    ctx.save.applyParty(ctx.save.PARTY_IDS); // バトル／PTMの★表示へ即反映
+  }
+  ctx.ui.renderPartyScreen(); // 編成強調＋ホーム現在リーダーも追随
+}
+document.getElementById("partySlots").addEventListener("click", function (e) {
+  var badge = e.target.closest ? e.target.closest("[data-leader-slot]") : null;
+  if (badge) {
+    e.stopPropagation(); // 枠本体の選択・入れ替えと干渉させない
+    e.preventDefault();
+    ctx.audio.ensureAudio(true);
+    setDraftLeader(parseInt(badge.getAttribute("data-leader-slot"), 10));
+    return;
+  }
+  var btn = e.target.closest("[data-slot]");
+  if (!btn) return;
+  ctx.audio.ensureAudio(true);
+  ctx.state.selectedSlot = parseInt(btn.getAttribute("data-slot"), 10);
+  ctx.state.statusMonsterId = ctx.state.draftParty[ctx.state.selectedSlot];
+  ctx.ui.renderPartyScreen();
+});
+document.getElementById("partySlots").addEventListener("keydown", function (e) {
+  var badge = e.target.closest ? e.target.closest("[data-leader-slot]") : null;
+  if (!badge || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault();
+  e.stopPropagation();
+  ctx.audio.ensureAudio(true);
+  setDraftLeader(parseInt(badge.getAttribute("data-leader-slot"), 10));
+});
+
+document.getElementById("invGrid").addEventListener("click", function (e) {
+  var btn = e.target.closest("[data-monster]");
+  if (!btn) return;
+  ctx.audio.ensureAudio(true);
+  var id = btn.getAttribute("data-monster");
+  if (!ctx.save.isOwned(id)) return;
+  var existing = ctx.state.draftParty.indexOf(id);
+  if (existing >= 0 && existing !== ctx.state.selectedSlot) {
+    // すでに別スロットに編成中なら位置を入れ替える（スワップ）。
+    // リーダーはキャラに追随して枠を移し、空き・不正を指さない
+    if (ctx.state.draftLeaderIndex === ctx.state.selectedSlot) {
+      ctx.state.draftLeaderIndex = existing;
+    } else if (ctx.state.draftLeaderIndex === existing) {
+      ctx.state.draftLeaderIndex = ctx.state.selectedSlot;
+    }
+    ctx.state.draftParty[existing] = ctx.state.draftParty[ctx.state.selectedSlot];
+    ctx.state.draftParty[ctx.state.selectedSlot] = id;
+  } else {
+    ctx.state.draftParty[ctx.state.selectedSlot] = id;
+  }
+  ctx.state.statusMonsterId = id;
+  ctx.ui.renderPartyScreen();
+});
+
+document.getElementById("invTabs").addEventListener("click", function (e) {
+  var btn = e.target.closest("[data-filter]");
+  if (!btn) return;
+  ctx.audio.ensureAudio(true);
+  ctx.state.invFilter = btn.getAttribute("data-filter");
+  ctx.ui.renderPartyScreen();
+});
+
+
+/* ===== モンスター図鑑（全37体・編成画面とは分離） =====
+   収集率・属性／レア度フィルタ・タップで詳細（未所持はシルエット
+   ＋入手方法のみ）。右上歯車から設定（音・手触り・テスト設定・
+   ホーム画面追加案内）を開ける */
+ctx.state.dexReturnTo = "home";
+
+ctx.state.dexElementFilter = "all";
+ctx.state.dexRarityFilter = "all";
+
+ctx.state.dexSelectedId = null;
+
+document.getElementById("dexBackBtn").addEventListener("click", ctx.ui.dexBack);
+
+document.getElementById("dexSettingsBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.openMenuModal();
+});
+
+document.getElementById("dexElementTabs").addEventListener("click", function (e) {
+  var btn = e.target.closest("[data-dex-element]");
+  if (!btn) return;
+  ctx.audio.ensureAudio(true);
+  ctx.state.dexElementFilter = btn.getAttribute("data-dex-element");
+  ctx.ui.renderDexScreen();
+});
+
+document.getElementById("dexRarityTabs").addEventListener("click", function (e) {
+  var btn = e.target.closest("[data-dex-rarity]");
+  if (!btn) return;
+  ctx.audio.ensureAudio(true);
+  ctx.state.dexRarityFilter = btn.getAttribute("data-dex-rarity");
+  ctx.ui.renderDexScreen();
+});
+
+document.getElementById("dexGrid").addEventListener("click", function (e) {
+  var btn = e.target.closest("[data-dex-monster]");
+  if (!btn) return;
+  ctx.audio.ensureAudio(true);
+  ctx.state.dexSelectedId = btn.getAttribute("data-dex-monster");
+  ctx.ui.renderDexScreen();
+});
+
+
+/* ===== ＋覚醒画面 =====
+   ホーム（結晶プレート）／編成／図鑑／PTMロビーから開ける。
+   所持一覧（覚醒可能→未覚醒→覚醒済み順）→ビフォー/アフター→
+   確認→約1.35秒の覚醒演出（タップ即進行） */
+ctx.state.awakenReturnTo = "home";
+
+ctx.state.awakenSelectedId = null;
+
+ctx.state.awakenFxTimer = null;
+ctx.state.awakenFxSoundTimer = null;
+
+document.getElementById("awakenFx").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.cancelAwakenFx();
+});
+
+document.getElementById("awakenFx").addEventListener("keydown", function (e) {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    ctx.ui.cancelAwakenFx();
+  }
+});
+
+document.getElementById("awakenBackBtn").addEventListener("click", ctx.ui.awakenBack);
+
+document.getElementById("awakenGrid").addEventListener("click", function (e) {
+  var btn = e.target.closest("[data-awaken-monster]");
+  if (!btn) return;
+  ctx.audio.ensureAudio(true);
+  ctx.state.awakenSelectedId = btn.getAttribute("data-awaken-monster");
+  ctx.ui.renderAwakenScreen();
+});
+
+document.getElementById("awakenConfirmOk")
+  .addEventListener("click", ctx.ui.executeAwaken);
+
+document.getElementById("awakenConfirmCancel")
+  .addEventListener("click", ctx.ui.closeAwakenConfirm);
+
+document.getElementById("awakenConfirmModal")
+  .addEventListener("pointerdown", function (e) {
+    if (e.target === this) ctx.ui.closeAwakenConfirm();
+  });
+
+document.getElementById("homeAwakenBtn").addEventListener("click", function () {
+  ctx.ui.openAwakenScreen("home");
+});
+
+document.getElementById("partyAwakenBtn").addEventListener("click", function () {
+  ctx.ui.hidePartyToast(); // 別画面へ案内を持ち越さない（Ver.-58）
+  ctx.ui.openAwakenScreen("party");
+});
+
+document.getElementById("dexAwakenBtn").addEventListener("click", function () {
+  ctx.ui.openAwakenScreen("dex");
+});
+
+document.getElementById("ptmLobbyWallet").addEventListener("click", function () {
+  ctx.ui.openAwakenScreen("ptmLobby");
+});
+
+
+document.getElementById("partyBackBtn").addEventListener("click", ctx.ui.partyBack);
+
+document.getElementById("partySettingsBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.openMenuModal();
+});
+
+document.getElementById("partySaveBtn").addEventListener("click", ctx.ui.partySave);
+document.getElementById("partyResetBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.resetDraftParty();
+});
+document.getElementById("partyPresetBar").addEventListener("click", function (e) {
+  var presetBtn = e.target.closest ? e.target.closest("[data-party-preset]") : null;
+  if (presetBtn && !presetBtn.disabled) {
+    ctx.audio.ensureAudio(true);
+    ctx.ui.switchPartyPreset(
+      parseInt(presetBtn.getAttribute("data-party-preset"), 10), false);
+    return;
+  }
+  if (e.target.closest && e.target.closest("#partyRecommendBtn")) {
+    var recommendBtn = document.getElementById("partyRecommendBtn");
+    if (recommendBtn.disabled) return;
+    ctx.audio.ensureAudio(true);
+    ctx.ui.openRecommendModal();
+  }
+});
+document.getElementById("partyRecommendModal").addEventListener("click", function (e) {
+  var areaBtn = e.target.closest ? e.target.closest("[data-recommend-area]") : null;
+  if (areaBtn && !areaBtn.disabled) {
+    ctx.audio.ensureAudio(true);
+    ctx.ui.applyRecommendParty("gimmick",
+      parseInt(areaBtn.getAttribute("data-recommend-area"), 10));
+    return;
+  }
+  var modeBtn = e.target.closest ? e.target.closest("[data-recommend]") : null;
+  if (modeBtn && !modeBtn.disabled) {
+    ctx.audio.ensureAudio(true);
+    ctx.ui.applyRecommendParty(modeBtn.getAttribute("data-recommend"), null);
+  }
+});
+document.getElementById("partyRecommendClose").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closePartyPresetModals();
+});
+document.getElementById("partyRecommendModal")
+  .addEventListener("pointerdown", function (e) {
+    if (e.target === this) ctx.ui.closePartyPresetModals();
+  });
+document.getElementById("partyPresetConfirmOk").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  var slot = ctx.state.pendingPartyPresetSlot;
+  ctx.ui.closePartyPresetModals();
+  if (slot != null) ctx.ui.switchPartyPreset(slot, true);
+});
+document.getElementById("partyPresetConfirmCancel").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closePartyPresetModals();
+});
+document.getElementById("partyPresetConfirmModal")
+  .addEventListener("pointerdown", function (e) {
+    if (e.target === this) ctx.ui.closePartyPresetModals();
+  });
+
+document.getElementById("partyGachaBanner").addEventListener("click", function () {
+  ctx.ui.hidePartyToast(); // 別画面へ案内を持ち越さない（Ver.-58）
+  ctx.ui.openGachaScreen("party");
+});
+
+
+/* Ver.2026-12-25-24：バトル上段の「編成」ボタンは削除
+   （誤タップ防止。編成導線は下部フッター／リザルトに一本化） */
+
+/* Ver.-23：メニュー内の「編成を開く」「初回無料10連ガチャ」は
+   下部フッターと重複するため削除（導線はフッターに一本化） */
+
+
+/* ===== ガチャ（トップ／召喚演出／結果） =====
+   トップ：金装飾バナー＋白〜水色の後光で回るSR5体スライドショー
+   （約2.5秒ごとにフラッシュを挟んで切替、右下に黒枠金縁プレート）。
+   演出：Step1 宝箱イラスト（閉）が全画面でゆっくりズームし、
+   コイン投入→震えて発光（SR入りは開封直前に虹の光柱＋強振動）→
+   Step2 白フラッシュで開封イラストへ切替（SRなし=通常絵＋軽い
+   キラキラ約1.5秒／SR入り=激アツ絵＋強シェイク・金虹の粒約1.9秒。
+   SR絵の!!・金玉と二重になる玉アニメは宝箱段階では出さない）→
+   Step3 黒×金市松模様＋黄金エンブレムの上に引いた玉（N青／R赤／
+   SR黄金）が並び、クリア後リザルトの赤・青ボール自動開封と同じ
+   テンポで左から一つずつ割れてカードが出る（タップで早送り、
+   もう一度タップ／「一斉オープン」で全部開ける）。
+   SRの玉が開いた瞬間は強い閃光＋金オーラのあと MONSTER STATUS を
+   挟み、閉じたら次の玉の開封へ戻る（SR複数ならその都度）。
+   全部開き終わったら結果一覧。右下スキップは全段階で有効。
+   単発テストも玉1個で同じ流れ。
+   通常確率はSR4%／R31%／N65%、10枠目R以上確定（SR5%/R95%）。初回無料10連はSR必ず1体・上限1体＋R最低1体（Ver.-50） */
+ctx.ui.GACHA_SR_SHOWCASE = D.GACHA_SR_SHOWCASE;
+
+ctx.state.gachaShowcaseIdx = 0;
+ctx.state.gachaShowcaseTimer = null;
+ctx.state.gachaShowcaseSwapTimer = null;
+
+ctx.state.gachaFxState = null;
+ // { entries, phase, ballIndex, openedCount, fast, pending, srQueue, srShown }
+ctx.state.gachaResultIsSingle = false;
+
+ctx.ui.GACHA_CHEST_IMAGES = D.GACHA_CHEST_IMAGES;
+
+/* 編成中5体のカットイン画像（フルサイズ）は、最初の画面の表示を
+   邪魔しないようアイドル時／バトル開始時に先読みする */
+ctx.state.cutinPrefetched = {};
+
+ctx.state.gachaChestPreloaded = [];
+
+document.getElementById("gachaFx").addEventListener("click", function (e) {
+  ctx.audio.ensureAudio(true);
+  // SR詳細中はどこをタップしても次枠へ進む（Ver.-50）
+  if (ctx.state.gachaFxState && ctx.state.gachaFxState.phase === "sr") {
+    ctx.ui.advanceGachaSrStatus();
+    return;
+  }
+  // 玉開封中のタップは早送り（早送り中にもう一度で一斉オープン）
+  if (ctx.state.gachaFxState && ctx.state.gachaFxState.phase === "balls") ctx.ui.fastForwardGachaBalls();
+});
+
+document.getElementById("gachaSkipBtn").addEventListener("click", function (e) {
+  e.stopPropagation();
+  ctx.audio.ensureAudio(true);
+  ctx.ui.finishGachaFx();
+});
+
+document.getElementById("gachaAllOpenBtn").addEventListener("click", function (e) {
+  e.stopPropagation();
+  ctx.audio.ensureAudio(true);
+  ctx.ui.allOpenGachaBalls();
+});
+
+document.getElementById("gachaPullBtn").addEventListener("click", function () {
+  /* 消化後はdisabled表示に加え、ハンドラ側でも確認を開かない */
+  if (ctx.save.saveData.hasClaimedFreeTenPull) return;
+  ctx.audio.ensureAudio(true);
+  ctx.state.gachaConfirmMode = "freeTen";
+  document.getElementById("gachaConfirmTitle").innerHTML =
+    "初回無料で10連ガチャるよ！<br>よろしいですか？";
+  document.getElementById("gachaConfirmBody").innerHTML =
+    "SR三大ドラゴンが必ず1体（上限1体）<br>残り9体はR/N（R最低1体保証）";
+  document.getElementById("gachaConfirm").classList.add("show");
+});
+
+document.getElementById("gachaConfirmCancel").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  document.getElementById("gachaConfirm").classList.remove("show");
+});
+
+document.getElementById("gachaConfirmOk").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  document.getElementById("gachaConfirm").classList.remove("show");
+  if (ctx.state.gachaConfirmMode === "normalTen") ctx.ui.pullNormalTenGacha();
+  else ctx.ui.pullFreeTenGacha();
+});
+
+document.getElementById("gachaLineupBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.renderGachaLineup();
+  document.getElementById("gachaLineup").classList.add("show");
+});
+
+document.getElementById("gachaLineupClose").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  document.getElementById("gachaLineup").classList.remove("show");
+});
+
+document.getElementById("gachaTestSingleBtn").addEventListener("click", function () {
+  /* 消化後は「1回引く（準備中）」としてdisabled＋内部ガードで完全停止。
+     未消化時の公開テスト単発も非表示と二重ガードで無効化する */
+  if (ctx.save.saveData.hasClaimedFreeTenPull) {
+    ctx.ui.pullNormalSingleGacha(); // 準備中ガードで必ずfalse・付与なし
+    return;
+  }
+  if (!D.ENABLE_DEV_TAB) return;
+  ctx.audio.ensureAudio(true);
+  ctx.ui.pullTestSingleGacha();
+});
+
+document.getElementById("gachaAgainBtn").addEventListener("click", function () {
+  if (typeof ctx.ui.postGachaResultExitToParty === "function" &&
+      ctx.ui.postGachaResultExitToParty()) return;
+  ctx.audio.ensureAudio(true);
+  ctx.ui.resetGachaState(); // リザルトを閉じてガチャトップへ
+  ctx.ui.renderGachaScreen(); // 受取後は通常ガチャ準備中表示へ切替
+});
+document.getElementById("gachaBackBtn").addEventListener("click", ctx.ui.gachaBack);
+
+document.getElementById("gachaToPartyBtn").addEventListener("click", function () {
+  ctx.ui.openPartyScreen(ctx.state.screen === "battle" ? "battle" : ctx.ui.baseMenuScreen());
+});
+
+document.getElementById("gachaToMissionBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.gachaBack();
+});
+
+
+/* セーブ初期化は設定（歯車）メニュー内だけに残す（Ver.-59） */
+["dataResetBtn"].forEach(function (id) {
+  var btn = document.getElementById(id);
+  if (!btn) return;
+  var label0 = btn.textContent; // 二段階確認の解除時に元の表記へ戻す
+  var armed = false, armTimer = null;
+  btn.addEventListener("click", function () {
+    if (typeof ctx.save.devTestActive === "function" &&
+        ctx.save.devTestActive()) return; // DEV仮解放中は初期化無効
+    ctx.audio.ensureAudio(true);
+    if (!armed) {
+      armed = true;
+      btn.classList.add("armed");
+      btn.textContent = "本当に初期状態に戻す？ もう一度タップで実行";
+      armTimer = setTimeout(function () {
+        armed = false;
+        btn.classList.remove("armed");
+        btn.textContent = label0;
+      }, 8000);
+      return;
+    }
+    clearTimeout(armTimer);
+    armed = false;
+    btn.classList.remove("armed");
+    btn.textContent = label0;
+    ctx.save.resetSaveData();
+  });
+});
+
+ctx.ui.updateMenuActionButtons();
+
+
+/* ===== クリア後リザルト =====
+   表示から約0.4秒の一呼吸のあと獲得コイン／EXP加算が始まり、
+   続いて獲得ボールが左から右へ順番に自動開封する
+   （1個あたり約0.65秒間隔、赤は溜めが少し長く約0.8秒）。
+   開封途中で画面をタップすると残りを一斉に即時オープンし、
+   全部開き終わるまで下部ボタンは押せない。
+   初獲得モンスターには「NEW!」バッジを付け、獲得済みID（図鑑）は
+   localStorage に保存して次回以降は付けない。同じリザルト内で
+   同じ新モンスターが複数出たら、最初に開いた1体目だけに付ける
+   （開封完了時点で登録するので2体目は自動的に付かない） */
+ctx.state.resultSnapshot = null;
+ctx.state.resultOpened = 0;
+ctx.state.lastMonsterImg = "";
+
+ctx.state.resultBallEntries = [];
+ // { btn, color, opened } 左から順
+ctx.state.resultSeqTimers = [];
+ctx.state.resultSeqGen = 0;
+ctx.state.resultSeqActive = false;
+ctx.state.resultBallSlideStopped = false;
+ctx.state.resultBallSlideArmed = false;
+ctx.state.resultBallSlideTimer = null;
+ctx.state.resultBallSlideRaf = null;
+ctx.state.resultBallFollowRaf = null;
+ctx.state.resultBallSlideCount = 0;
+
+ctx.state.resultNewCount = 0;
+ctx.state.resultFastForwardAt = 0;
+
+ctx.state.resultOwnedBefore = null;
+ // リザルト表示直前の図鑑（NEW!判定の基準）
+ctx.state.resultNewIds = {};
+
+/* 開封途中の画面タップで早送り。下部ボタンを直接タップした場合も、
+   1回目は全開封だけを行い、同じタップの click で遷移しないよう
+   直後のボタン操作を少しだけ受け付けない */
+document.getElementById("resultScreen").addEventListener("pointerdown",
+  function () {
+    if (ctx.state.screen === "result" && ctx.state.resultSeqActive) ctx.ui.fastForwardResultOpening();
+  });
+
+document.getElementById("resultRetryBtn").addEventListener("click", function () {
+  if (!ctx.ui.resultButtonGuard()) return;
+  ctx.ui.startMission(ctx.state.currentMissionIndex); // 同じミッションで開幕セットアップから
+});
+
+document.getElementById("resultMissionBtn").addEventListener("click", function () {
+  if (!ctx.ui.resultButtonGuard()) return;
+  ctx.ui.goMissionSelect();
+});
+
+document.getElementById("resultPartyBtn").addEventListener("click", function () {
+  if (!ctx.ui.resultButtonGuard()) return;
+  ctx.ui.openPartyScreen("result"); // 戻るとリザルトへ、保存するとミッション選択へ
+});
+
+document.getElementById("bannerMissionBtn").addEventListener("click", ctx.ui.goMissionSelect);
+
+document.getElementById("retryBtn").addEventListener("click", function () {
+  ctx.ui.startMission(ctx.state.currentMissionIndex); // ゲームオーバー後も同じミッションで再開
+});
+
+/* 敵モンスター（またはそのHPバー）をタップでターゲット指定。
+   軽い反応アニメーション付きで、マーカーが拡大→収束する */
+for (var ti2 = 0; ti2 < 3; ti2++) {
+  (function (idx) {
+    var onTap = function (e) {
+      e.preventDefault();
+      ctx.audio.ensureAudio();
+      if (ctx.state.screen !== "battle") return;
+      if (ctx.state.battleOver || ctx.state.waveTransition || ctx.state.openingActive) return;
+      if (!ctx.state.enemies[idx] || !ctx.state.enemies[idx].alive) return;
+      ctx.battle.setTarget(idx);
+      if (ctx.state.tutorial && typeof ctx.ui.tutorialOnTarget === "function") {
+        ctx.ui.tutorialOnTarget();
+      }
+      var el = document.getElementById("enemy" + idx);
+      if (el) {
+        el.classList.remove("tap"); void el.offsetWidth; el.classList.add("tap");
+        setTimeout(function () { el.classList.remove("tap"); }, 340);
+      }
+    };
+    var enemyEl = document.getElementById("enemy" + idx);
+    var enemyUiEl = document.getElementById("enemyUi" + idx);
+    if (enemyEl) enemyEl.addEventListener("pointerdown", onTap);
+    if (enemyUiEl) enemyUiEl.addEventListener("pointerdown", onTap);
+  })(ti2);
+}
+
+/* ===== 設定メニュー3タブの結線（Ver.2026-12-25-23） ===== */
+document.querySelectorAll("[data-menu-tab]").forEach(function (tab) {
+  tab.addEventListener("click", function () {
+    ctx.audio.ensureAudio(true);
+    ctx.ui.hideMenuConfirm();
+    ctx.ui.selectMenuTab(tab.getAttribute("data-menu-tab"));
+    ctx.ui.syncMenuState();
+  });
+});
+document.getElementById("menuConfirmCancel").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.hideMenuConfirm();
+});
+document.getElementById("menuConfirmOk").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  var fn = ctx.state.menuConfirmFn;
+  ctx.ui.hideMenuConfirm();
+  if (fn) fn();
+});
+document.getElementById("menuResumeBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closeMenuModal(); // 残り時間からバトル再開
+});
+
+/* 最初からやり直す（旧「リセット」改称・確認付き・バトル中のみ）。
+   通常クエストは同じステージを開幕から、PTMは同じ部屋へ入り直す。
+   物理パラメータは触らない（検証タブの「確定値に戻す」が担当） */
+document.getElementById("resetBtn").addEventListener("click", function () {
+  if (ctx.state.screen !== "battle") return;
+  var ptm = ctx.ui.isPtmBattle();
+  ctx.ui.askMenuConfirm("最初からやり直しますか？",
+    ptm ? "同じ部屋へ入り直します。HPは部屋に入った時点に戻り、盤面の結晶は配置し直されます。"
+        : "同じステージを最初からやり直します。保持中の珠とこのバトルの獲得分は失われます。",
+    "最初からやり直す", function () {
+      ctx.ui.closeMenuModal(true); // 止めたタイマーは復活させない
+      ctx.battle.clearAllBattleTimersForExit();
+      ctx.battle.clearSleepSave(); // スリープ途中保存は破棄
+      ctx.ui.cancelResultOpening();
+      if (ptm) ctx.ptm.ptmRestartRoom();
+      else ctx.ui.startMission(ctx.state.currentMissionIndex, true);
+    });
+});
+
+/* 中断して戻る（新設・確認付き）：全タイマークリア＋スリープ
+   途中保存を破棄して、クエスト／PTMの元画面へ安全に戻る */
+document.getElementById("menuRetreatBtn").addEventListener("click", function () {
+  if (ctx.state.screen !== "battle") return;
+  var ptm = ctx.ui.isPtmBattle();
+  ctx.ui.askMenuConfirm("バトルを中断して戻りますか？",
+    ptm ? "部屋を中断してマップへ戻ります。盤面の結晶と落としたコインは回収されません（HPと門番の削り具合は保持、時間ペナルティなし）。"
+        : "クエスト選択へ戻ります。保持中の珠とこのバトルの獲得分は失われ、途中保存も破棄されます。",
+    "中断して戻る", function () {
+      ctx.ui.closeMenuModal(true); // 止めたタイマーは復活させない
+      ctx.battle.clearAllBattleTimersForExit();
+      ctx.battle.clearSleepSave(); // スリープ途中保存は破棄
+      ctx.ui.cancelResultOpening();
+      if (ptm) ctx.ptm.ptmRetreatToMap();
+      else ctx.ui.goMissionSelect(); // 直前エリアの難易度選択へ
+    });
+});
+
+/* 検証タブ：珠ドロップ強制（メモリ保持のみ・再読み込みで通常） */
+document.getElementById("ballForceSel").addEventListener("change", function () {
+  ctx.state.ballForceColor = this.value;
+  ctx.save.updateEcoTestBadge(); // 左端バッジ（蒼珠100%等）を同期
+});
+
+/* 検証タブ：スキル検証（Ver.2026-12-26-33）。
+   一時仮解放／一時＋覚醒トグルと全員スキルゲージMAX。
+   ENABLE_DEV_TAB=false では結線自体を無効化する */
+ctx.ui.refreshAfterDevToggle = function refreshAfterDevToggle() {
+  ctx.ui.syncMenuState();
+  ctx.save.updateEcoTestBadge();
+  ctx.ui.updateMenuActionButtons(); // ホーム・ガチャ所持数へ反映
+  if (document.getElementById("partyScreen").classList.contains("show")) {
+    ctx.ui.renderPartyScreen();
+  }
+  if (document.getElementById("dexScreen").classList.contains("show")) {
+    ctx.ui.renderDexScreen();
+  }
+  if (document.getElementById("awakenScreen").classList.contains("show")) {
+    ctx.ui.renderAwakenScreen();
+  }
+  if (document.getElementById("ptmLobbyScreen").classList.contains("show")) {
+    ctx.ptm.renderPtmLobby();
+  }
+  if (document.getElementById("missionScreen").classList.contains("show")) {
+    ctx.ui.renderMission();
+  }
+  if (document.getElementById("homeScreen").classList.contains("show")) {
+    ctx.ui.renderHome();
+  }
+};
+[["devUnlockBtn", "unlock", "devUnlockAll"],
+ ["devAwakenBtn", "awaken", "devAwakenAll"]].forEach(function (t) {
+  document.getElementById(t[0]).addEventListener("click", function () {
+    if (!D.ENABLE_DEV_TAB) return;
+    ctx.audio.ensureAudio(true);
+    /* 切替不可（バトル／PTMラン／リザルト中）は状態を変えず同期のみ */
+    ctx.save.setDevTestFlag(t[1], !ctx.state[t[2]]);
+    ctx.ui.refreshAfterDevToggle();
+  });
+});
+/* 検証タブ：仮RANK 10（PTM解放テスト、Ver.2026-12-27-55）。
+   ONで歯車を閉じてホームを再描画し、解放バナー＋コレット先生の
+   PTMチュートリアル（フェーズ1→2→3）をそのまま通し検証できる。
+   OFFはメニューを開いたまま元のRANK・ロック表示へ復元するので、
+   OFF→ONで何度でも再テストできる */
+document.getElementById("devRank10Btn").addEventListener("click", function () {
+  if (!D.ENABLE_DEV_TAB) return;
+  ctx.audio.ensureAudio(true);
+  var turningOn = !ctx.state.devRank10;
+  var changed = ctx.save.setDevTestFlag("rank10", turningOn);
+  if (!changed || !!ctx.state.devRank10 !== turningOn) {
+    ctx.ui.refreshAfterDevToggle(); // 切替不可時は状態を変えず同期のみ
+    return;
+  }
+  if (turningOn) {
+    ctx.ui.closeMenuModal();
+    ctx.ui.showHomeScreen(); // 再描画＋PTMチュートリアル自動発火
+    ctx.save.updateEcoTestBadge();
+  } else {
+    /* 元RANKが10未満へ戻ったら案内中の吹き出しを畳む（詰まり防止） */
+    if (ctx.save.profile.rank < 10 && ctx.state.ptmTutorial) {
+      ctx.ui.cancelPtmTutorial();
+    }
+    ctx.ui.refreshAfterDevToggle();
+  }
+});
+document.getElementById("devSkillMaxBtn").addEventListener("click", function () {
+  if (!D.ENABLE_DEV_TAB) return;
+  if (ctx.state.screen !== "battle" || ctx.state.battleOver) return;
+  if (ctx.ui.isPtmBattle() && (ctx.state.ptmRun.transitioning ||
+      ctx.state.ptmRun.finished)) return;
+  ctx.audio.ensureAudio(true);
+  /* スキル持ち全員をストック上限1（即発動可）へ。珠専用N4体
+     （noSkill）は addStock 側でも対象外。roundActive・一時停止・
+     3点セットには触れない（メニューは開いたまま＝完全一時停止維持） */
+  var stocked = 0;
+  for (var i = 0; i < 5; i++) {
+    var mon = ctx.save.partyMonster(i);
+    if (mon && !mon.noSkill) {
+      ctx.battle.addStock(i);
+      if (ctx.state.laneStock[i] >= ctx.battle.STOCK_MAX) stocked++;
+    }
+  }
+  ctx.battle.updateHud();
+  var status = document.getElementById("devSkillStatus");
+  if (status) {
+    status.textContent = "スキル持ち" + stocked +
+      "体をストック1（発動可能）にしました。メニューを閉じてカードをタップ";
+  }
+  ctx.ui.syncMenuState();
+});
+
+/* 検証タブ：3色即テスト投下（通常クエスト中のみ・金珠は本番演出） */
+[["devDropBlue", "blue"], ["devDropRed", "red"], ["devDropGold", "gold"]]
+  .forEach(function (pair) {
+    document.getElementById(pair[0]).addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.closeMenuModal(); // 先に閉じてバトルへ復帰してから出現させる
+      ctx.battle.devDropBall(pair[1]);
+    });
+  });
+
+/* 検証タブ：現ステージの珠進捗だけリセット（確認付き）。
+   珠開放フラグ・初回コンプ受取済みフラグのみ初期化し、
+   所持キャラ・コイン・他ステージ・レコードは消さない */
+document.getElementById("devStageResetBtn").addEventListener("click", function () {
+  if (ctx.state.screen !== "battle" || ctx.ui.isPtmBattle()) return;
+  var mission = ctx.save.MISSIONS[ctx.state.currentMissionIndex];
+  if (!mission) return;
+  ctx.ui.askMenuConfirm("珠進捗だけリセットしますか？",
+    "「" + mission.name + "（" + mission.level + "）」の珠開放とコンプ報酬受取済みだけを初期化します。所持モンスター・コイン・他ステージ・レコードは消えません。",
+    "珠進捗をリセット", function () {
+      var def = ctx.save.STAGE_BOXES[mission.difficulty];
+      mission.boxes = def ? def.boxes.map(function () { return false; }) : [];
+      mission.compClaimed = false;
+      ctx.save.persistSave();
+      var status = document.getElementById("devBallStatus");
+      if (status) {
+        status.textContent = "「" + mission.name + "」の珠進捗をリセットしました";
+      }
+      ctx.ui.syncMenuState();
+    });
+});
+
+/* 検証タブ：物理7項目を確定値へ戻す（厚み0.15／重さ×1.00／
+   摩擦1.10／着地ピタッと／速さ×0.60／前後1.70／横傾斜0.03） */
+ctx.ui.resetPhysicsToDefaults = function resetPhysicsToDefaults() {
+  ctx.phys.P.thick = ctx.phys.DEFAULTS.thick;
+  ctx.phys.P.coinWeight = ctx.phys.DEFAULTS.coinWeight;
+  ctx.phys.P.friction = ctx.phys.DEFAULTS.friction;
+  ctx.phys.P.landSlide = ctx.phys.DEFAULTS.landSlide;
+  ctx.phys.P.pusherSpeed = ctx.phys.DEFAULTS.pusherSpeed;
+  ctx.phys.P.stroke = ctx.phys.DEFAULTS.stroke;
+  ctx.phys.P.slope = ctx.phys.DEFAULTS.slope;
+  ctx.phys.rebuildSlabs();
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.kind === "coin" || b.kind === "box") ctx.phys.refreshShape(b);
+    b.asleep = false; b.sleepT = 0;
+  });
+  ctx.ui.applyDefaultsToUI();
+};
+document.getElementById("physicsResetBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.resetPhysicsToDefaults();
+});
+
+ctx.state.soundBtn = document.getElementById("soundBtn");
+
+ctx.state.soundBtn.addEventListener("click", function () {
+  // 音ON/OFFはすべてのBGM・SEに効く（audio.setSoundOn 内で
+  // SEマスターゲインとBGM要素のミュート／復帰を一括処理）
+  var on = ctx.audio.setSoundOn(!ctx.audio.isSoundOn());
+  ctx.state.soundBtn.textContent = on ? "ON" : "OFF";
+  ctx.state.soundBtn.classList.toggle("on", on);
+  ctx.state.soundBtn.setAttribute("aria-pressed", on ? "true" : "false");
+});
+
+/* 省電力モード＆テスト検証スイッチ（設定モーダル）。変更は即保存し、
+   バッジと（ロビー表示中なら）PTMロビーの制限時間表示へ反映する */
+document.getElementById("ecoModeBtn").addEventListener("click", function () {
+  ctx.state.ecoMode = !ctx.state.ecoMode;
+  ctx.save.persistEcoTest();
+  ctx.ui.applyEcoMode(); // DPR上限・body.eco-mode・バッジを即反映
+  ctx.ui.syncEcoTestUI();
+});
+
+document.getElementById("ptmTest60Btn").addEventListener("click", function () {
+  ctx.state.ptmTest60 = !ctx.state.ptmTest60;
+  ctx.save.persistEcoTest();
+  ctx.ui.syncEcoTestUI();
+  if (document.getElementById("ptmLobbyScreen").classList.contains("show")) {
+    ctx.ptm.renderPtmLobby();
+  }
+});
+
+document.getElementById("ptmForceGimmickSel").addEventListener("change", function () {
+  ctx.state.ptmForceGimmick = this.value;
+  ctx.save.persistEcoTest();
+  ctx.ui.syncEcoTestUI();
+  if (document.getElementById("ptmLobbyScreen").classList.contains("show")) {
+    ctx.ptm.renderPtmLobby();
+  }
+});
+
+ctx.state.panel = document.getElementById("panel");
+
+ctx.state.tuneBtn = document.getElementById("tuneBtn");
+
+ctx.state.tuneBtn.addEventListener("click", function () {
+  ctx.state.panel.classList.toggle("open");
+  ctx.state.tuneBtn.setAttribute("aria-expanded", ctx.state.panel.classList.contains("open") ? "true" : "false");
+});
+
+/* 歯車メニュー：設定／遊び方／検証の3タブ（Ver.-23） */
+ctx.state.menuModal = document.getElementById("menuModal");
+
+document.getElementById("gearBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio();
+  ctx.ui.openMenuModal();
+});
+
+document.getElementById("menuClose").addEventListener("click", function () {
+  ctx.ui.closeMenuModal();
+});
+
+ctx.state.menuModal.addEventListener("pointerdown", function (e) {
+  if (e.target === ctx.state.menuModal) ctx.ui.closeMenuModal();
+});
+
+window.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") ctx.ui.closeMenuModal();
+});
+
+/* 操作ガイド：初回コイン投入か起動3秒後に自動でフェードアウトし、
+   プレイ中の盤面手前を遮らない */
+ctx.state.toastEl = document.getElementById("toast");
+
+ctx.state.guideHidden = false;
+
+setTimeout(function () {
+  if (!ctx.state.guideHidden && ctx.state.screen === "battle" && !ctx.state.openingActive) ctx.state.toastEl.classList.add("show");
+}, 400);
+ // 開幕セットアップ中は出さず、ROUND 1/3表示後に見せる
+setTimeout(function () {
+  if (ctx.state.screen === "battle" && !ctx.state.openingActive) ctx.ui.hideGuide();
+}, 3000);
+ // バトル開始後3秒で完全撤去（ミッション選択中は消さない）
+/* ガイド撤去（音声の有効化は画面のどこへのタップでも行うリスナーを
+   音声セクションで登録済み。コイン投入を待たずにBGM・SEが鳴り始める） */
+window.addEventListener("pointerdown", function () {
+  if (ctx.state.screen === "battle") ctx.ui.hideGuide();
+}, true);
+
+ctx.ui.bindSlider("thick", "thickOut", function(v){return v.toFixed(2);}, function (v) {
+  ctx.phys.P.thick = v; // 厚みだけ変える。台の高さ（直径分）は変えない
+  ctx.phys.rebuildSlabs();
+  ctx.phys.bodies.forEach(function (b) { if (b.kind === "coin") { ctx.phys.refreshShape(b); b.asleep = false; b.sleepT = 0; } });
+});
+
+ctx.ui.bindSlider("coinWeight", "coinWeightOut", function(v){return "×"+v.toFixed(2);}, function (v) {
+  ctx.phys.P.coinWeight = v; // コイン質量2.0×倍率、Boxはコイン2枚分の比率を維持
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.kind === "coin" || b.kind === "box") {
+      ctx.phys.refreshShape(b);
+      if (!b.counted && !b.sideFallen) { b.asleep = false; b.sleepT = 0; }
+    }
+  });
+});
+
+ctx.ui.bindSlider("fric", "fricOut", function(v){return v.toFixed(2);}, function (v) {
+  ctx.phys.P.friction = v;
+  ctx.phys.bodies.forEach(function (b) { b.asleep = false; b.sleepT = 0; });
+});
+
+ctx.ui.bindSlider("landSlide", "landSlideOut",
+  function(v){ return v <= 0 ? "ピタッと" : Math.round(v * 100) + "%"; },
+  function (v) { ctx.phys.P.landSlide = v; });
+ // 次に着地するコインから反映
+ctx.ui.bindSlider("speed", "speedOut", function(v){return "×"+v.toFixed(2);}, function (v) { ctx.phys.P.pusherSpeed = v; });
+
+ctx.ui.bindSlider("stroke", "strokeOut", function(v){return v.toFixed(2);}, function (v) { ctx.phys.P.stroke = v; });
+
+ctx.ui.bindSlider("slope", "slopeOut", function(v){return v.toFixed(2);}, function (v) {
+  ctx.phys.P.slope = v; ctx.phys.rebuildSlabs();
+  ctx.phys.bodies.forEach(function (b) { b.asleep = false; b.sleepT = 0; });
+});
+
+/* Ver.-23：旧2色時代の珠スライダー2本は削除。ドロップ確率は
+   本番固定（100%出現・蒼88/紅10/金2）＋検証タブの
+   珠ドロップ強制のみで決まる */
+};
+return ctx.ui;
+};

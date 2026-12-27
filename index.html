@@ -1,0 +1,2947 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
+<!-- ホーム画面版（PWA）：ホーム画面アイコンは専用ページ assets/app.html を
+     指す。公開リンクのページをそのまま追加すると再起動時に Muse の
+     ログイン画面へ飛びオフラインでも開けない（2026-12-23 実機確認）ため、
+     Safari等の実ブラウザではボタンから専用ページへ移動して追加してもらう。
+     Museアプリ内では assets/app.html がファイルとして開かれてしまうため
+     移動せず、Safariで開く手順を案内する。素材の保存は assets/sw.js が担う。 -->
+<link rel="manifest" href="assets/manifest.webmanifest" />
+<meta name="theme-color" content="#101a33" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="コインクロニクル" />
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png" />
+<title>COIN PUSHER CHRONICLE</title>
+<!-- 先読みは最初の画面（ホーム）で見える画像だけ。
+     バトル・ガチャ・リザルトの画像は各画面へ入る時／アイドル時に読む -->
+<link rel="preload" as="image" href="assets/title/bg_title.webp">
+<link rel="preload" as="image" href="assets/home/bg_home.webp">
+<link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
+<link rel="preload" as="image" href="assets/title/guide_sensei.webp">
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-27-61" />
+</head>
+<body>
+<div id="app">
+  <!-- 上部：バトルステージ＆ミニHUD -->
+  <section class="battle" aria-label="バトルステージ">
+    <!-- エリア2専用背景。srcはエリア2開始時にJSが付ける（エリア1では読まない） -->
+    <div class="battle-bg-pirate" id="battleBgPirate" aria-hidden="true"><img draggable="false" id="battleBgPirateImg" alt="" decoding="async"></div>
+    <div class="battle-bg-volcano" id="battleBgVolcano" aria-hidden="true"><img draggable="false" id="battleBgVolcanoImg" alt="" decoding="async"></div>
+    <div class="battle-bg-snowfield" id="battleBgSnowfield" aria-hidden="true"><img draggable="false" id="battleBgSnowfieldImg" alt="" decoding="async"></div>
+    <!-- PTM専用背景（全階層共通。srcはPTM開始時にJSが付ける） -->
+    <div class="battle-bg-ptm" id="battleBgPtm" aria-hidden="true"><img draggable="false" id="battleBgPtmImg" alt="" decoding="async"></div>
+    <div id="ptmSupportToast" aria-live="polite"></div>
+    <div class="topbar" id="topbar">
+      <div class="topbar-row main">
+        <span class="wave outline" id="waveBadge">1/3&nbsp;ショート</span>
+        <span id="ptmBattleHud" aria-label="PTM残り時間"></span>
+        <span class="coins outline"><span class="coin-ico">◎</span><b id="fallen">0</b></span>
+        <button id="gearBtn" type="button" aria-label="メニューを開く">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.7 7.7 0 0 0-1.7-1L14.9 3h-4l-.4 2.6a7.7 7.7 0 0 0-1.7 1l-2.4-1-2 3.4L6.4 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.7 7.7 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.7 7.7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+        </button>
+      </div>
+      <div class="topbar-row sub">
+        <span id="ballHeld" class="outline" aria-label="ゲットした珠0個"><span class="bh blue" id="ballHeldBlue"><i></i>×<b>0</b></span><span class="bh red" id="ballHeldRed"><i></i>×<b>0</b></span><span class="bh gold" id="ballHeldGold"><i></i>×<b>0</b></span></span>
+      </div>
+    </div>
+    <div class="enemy e0" id="enemy0" role="button" aria-label="この敵をターゲットにする"><span class="target-marker" aria-hidden="true"><span class="tm-ring"></span><span class="tm-label">TARGET<i></i></span></span><img draggable="false" src="assets/monsters/wood_n.webp" alt="敵モンスター" loading="lazy" decoding="async"><span class="enemy-name"></span></div>
+    <div class="enemy e1" id="enemy1" role="button" aria-label="この敵をターゲットにする"><span class="target-marker" aria-hidden="true"><span class="tm-ring"></span><span class="tm-label">TARGET<i></i></span></span><img draggable="false" src="assets/monsters/fire_n.webp" alt="敵モンスター" loading="lazy" decoding="async"><span class="enemy-name"></span></div>
+    <div class="enemy e2" id="enemy2" role="button" aria-label="この敵をターゲットにする"><span class="target-marker" aria-hidden="true"><span class="tm-ring"></span><span class="tm-label">TARGET<i></i></span></span><img draggable="false" src="assets/monsters/dark_n.webp" alt="敵モンスター" loading="lazy" decoding="async"><span class="enemy-name"></span></div>
+    <div class="enemy-ui-row">
+      <div class="enemy-ui" id="enemyUi0">
+        <span class="attr-ico" style="background:radial-gradient(circle at 35% 28%,#ffffff88,transparent 55%),#2ecc71"><svg viewBox="0 0 24 24"><path d="M20 4C10 4 4 10 4 20c10 0 16-6 16-16zM6.5 17.5C8 13 11 9.5 15.5 6.5 12 10 9 13.5 6.5 17.5z"/></svg></span>
+        <span class="enemy-hp"><i id="enemyHp0"></i></span><span class="turn-badge" id="turn0">16</span>
+      </div>
+      <div class="enemy-ui" id="enemyUi1">
+        <span class="attr-ico" style="background:radial-gradient(circle at 35% 28%,#ffffff88,transparent 55%),#ffca28"><svg viewBox="0 0 24 24"><path d="M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-15 1.2 3.2L12 8l-1.2-2.8L12 2zm7.1 2.9-.6 3.4L15.6 9.5l1-2.9 2.5-1.7zM22 12l-3.2 1.2L16 12l2.8-1.2L22 12zm-2.9 7.1-3.4-.6 1.2-2.9 2.9 1-.7 2.5zM12 22l-1.2-3.2L12 16l1.2 2.8L12 22zm-7.1-2.9.6-3.4 2.9 1.2-1 2.9-2.5.3zM2 12l3.2-1.2L8 12l-2.8 1.2L2 12zm2.9-7.1 3.4.6-1.2 2.9-2.9-1 .7-2.5z"/></svg></span>
+        <span class="enemy-hp"><i id="enemyHp1"></i></span><span class="turn-badge" id="turn1">20</span>
+      </div>
+      <div class="enemy-ui" id="enemyUi2">
+        <span class="attr-ico" style="background:radial-gradient(circle at 35% 28%,#ffffff88,transparent 55%),#ab47bc"><svg viewBox="0 0 24 24"><path d="M20.5 15.5A8.5 8.5 0 1 1 8.5 3.5a7 7 0 1 0 12 12z"/></svg></span>
+        <span class="enemy-hp"><i id="enemyHp2"></i></span><span class="turn-badge" id="turn2">14</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 中央：3Dコインプッシャー台＆手前ポケット（HPバーは最下端へ移動済み） -->
+  <section class="stage" aria-label="コインプッシャー台">
+    <div id="scene" role="button" aria-label="コインの台。タップした横位置の真上からコインが落ちます"></div>
+    <!-- バトル通知テロップ：敵の名前プレート・HPバーに重ならない盤面上部 -->
+    <div id="ballToast" aria-live="polite"></div>
+    <div class="neon-strip left"></div><div class="neon-strip right"></div>
+    <div id="stopFx" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8.2" fill="rgba(4,47,72,.72)" stroke="#b3e5fc" stroke-width="1.8"/><path d="M12 8.6V13l3.4 2.2" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 2.6h5M12 2.6V5" stroke="#b3e5fc" stroke-width="2" stroke-linecap="round"/></svg>
+    </div>
+    <div id="shockRing" aria-hidden="true"></div>
+    <div id="seaQuakeFx" aria-hidden="true"><i class="sq-band"></i><i class="sq-foam"></i></div>
+    <div id="bombFlash" aria-hidden="true"></div>
+    <div id="skillTimers" aria-hidden="true"></div>
+    <div id="attackLockFx" aria-hidden="true"></div>
+    <div id="attackLockSign" role="status" aria-hidden="true"><span class="als-dot"></span>敵の攻撃中</div>
+    <div id="gimmickSign" role="status" aria-hidden="true"></div>
+    <!-- PTM開幕「お宝発見！！」ポップ（結晶あり部屋のみ・盤面上部の黒帯＋黄金文字） -->
+    <div id="treasurePop" aria-live="polite" aria-hidden="true"><div class="tp-main"></div><div class="tp-sub"></div></div>
+    <div id="swellFx" aria-hidden="true"></div>
+    <div id="snowFx" aria-hidden="true"></div>
+    <div id="frostFx" aria-hidden="true"></div>
+    <div id="avalancheFx" aria-hidden="true"></div>
+    <div id="combo" aria-hidden="true"><div class="burst"></div><div class="combo-txt"><span id="comboNum">2</span> <span class="word">COMBO!</span> <span class="combo-pct" id="comboPct" style="display:none"></span></div><div class="combo-bar"><i id="comboBarFill"></i></div></div>
+    <div id="holdMeter"><span id="holdLabel" class="outline"></span><div class="track"><div id="holdBar"></div></div></div>
+    <div id="toast">台をタップ連打でコイン投入<br>光ったカードをタップでスキル発動！</div>
+    <!-- PTM部屋クリア後の自動回収中のみ表示（通常クエストには出さない） -->
+    <button id="ptmCollectSkipBtn" type="button" hidden>残りを諦めて次へ</button>
+  </section>
+
+  <!-- 上空からの銀コイン落下演出（バトル＋台をまたぐ前面レイヤー） -->
+  <div id="coinRainLayer" aria-hidden="true"></div>
+
+  <!-- 下部：5レーン直結スキルカード -->
+  <section class="cards" aria-label="スキルカード">
+    <div id="lanes" aria-label="パーティ（左からフォレストウルフ、アクアドラゴン、ゴッドドラゴン、フレアインプ、シャドウドラゴン）">
+      <div class="lane" id="lane0" role="button" tabindex="0" aria-disabled="true" aria-label="レーン1のスキル両壁、ストック0" style="--c:#2ecc71;--c2:#15914c">
+        <span class="skill-tag">SKILL!!</span>
+        <span class="art"><img draggable="false" src="assets/monsters/wood_sr.webp" alt="フォレストウルフ" loading="lazy" decoding="async">
+          <span class="attr-ico"><svg viewBox="0 0 24 24"><path d="M20 4C10 4 4 10 4 20c10 0 16-6 16-16zM6.5 17.5C8 13 11 9.5 15.5 6.5 12 10 9 13.5 6.5 17.5z"/></svg></span>
+          <span class="rarity">SR</span></span>
+        <span class="gauge"><span class="gauge-fill"></span></span><span class="lane-box">ストックなし</span><span class="lane-action">ストックなし</span>
+      </div>
+      <div class="lane" id="lane1" role="button" tabindex="0" aria-disabled="true" aria-label="レーン2のスキル時間凍結、ストック0" style="--c:#29b6f6;--c2:#1565c0">
+        <span class="skill-tag">SKILL!!</span>
+        <span class="art"><img draggable="false" src="assets/monsters/water_sr.webp" alt="アクアドラゴン" loading="lazy" decoding="async">
+          <span class="attr-ico"><svg viewBox="0 0 24 24"><path d="M12 2.7s6.5 7 6.5 11.6a6.5 6.5 0 1 1-13 0C5.5 9.7 12 2.7 12 2.7z"/></svg></span>
+          <span class="rarity">SR</span></span>
+        <span class="gauge"><span class="gauge-fill"></span></span><span class="lane-box">ストックなし</span><span class="lane-action">ストックなし</span>
+      </div>
+      <div class="lane" id="lane2" role="button" tabindex="0" aria-disabled="true" aria-label="レーン3のスキル神威衝、ストック0" style="--c:#ffca28;--c2:#c9930f">
+        <span class="skill-tag">SKILL!!</span>
+        <span class="art"><img draggable="false" src="assets/monsters/light_sr.webp" alt="ゴッドドラゴン" loading="lazy" decoding="async">
+          <span class="attr-ico"><svg viewBox="0 0 24 24"><path d="M12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-15 1.2 3.2L12 8l-1.2-2.8L12 2zm7.1 2.9-.6 3.4L15.6 9.5l1-2.9 2.5-1.7zM22 12l-3.2 1.2L16 12l2.8-1.2L22 12zm-2.9 7.1-3.4-.6 1.2-2.9 2.9 1-.7 2.5zM12 22l-1.2-3.2L12 16l1.2 2.8L12 22zm-7.1-2.9.6-3.4 2.9 1.2-1 2.9-2.5.3zM2 12l3.2-1.2L8 12l-2.8 1.2L2 12zm2.9-7.1 3.4.6-1.2 2.9-2.9-1 .7-2.5z"/></svg></span>
+          <span class="rarity">SR</span></span>
+        <span class="gauge"><span class="gauge-fill"></span></span><span class="lane-box">ストックなし</span><span class="lane-action">ストックなし</span>
+      </div>
+      <div class="lane" id="lane3" role="button" tabindex="0" aria-disabled="true" aria-label="レーン4のスキル台パン、ストック0" style="--c:#ff5252;--c2:#c62828">
+        <span class="skill-tag">SKILL!!</span>
+        <span class="art"><img draggable="false" src="assets/monsters/fire_sr.webp" alt="フレアインプ" loading="lazy" decoding="async">
+          <span class="attr-ico"><svg viewBox="0 0 24 24"><path d="M13.5 1.8s.8 3.2-1.2 5.6C10.6 9.5 9 11 9 13.6A4.6 4.6 0 0 0 18.2 13c0-2-1-3.6-2-5-.3 1.2-1 2-2 2.6.4-3.2-.3-6.4-2.7-8.8zM12 22.2A6.8 6.8 0 0 1 5.2 15.4c0-2.6 1.3-4.6 2.7-6.5C9.4 7 10.8 5.2 11 2.4c3 2 4.4 4.8 4.2 7.6.9-.7 1.5-1.7 1.9-3 1.7 1.9 3.7 4.4 3.7 8.4A6.8 6.8 0 0 1 12 22.2z"/></svg></span>
+          <span class="rarity">SR</span></span>
+        <span class="gauge"><span class="gauge-fill"></span></span><span class="lane-box">ストックなし</span><span class="lane-action">ストックなし</span>
+      </div>
+      <div class="lane" id="lane4" role="button" tabindex="0" aria-disabled="true" aria-label="レーン5のスキル終焉衝、ストック0" style="--c:#ab47bc;--c2:#6a1b9a">
+        <span class="skill-tag">SKILL!!</span>
+        <span class="art"><img draggable="false" src="assets/monsters/dark_sr.webp" alt="シャドウドラゴン" loading="lazy" decoding="async">
+          <span class="attr-ico"><svg viewBox="0 0 24 24"><path d="M20.5 15.5A8.5 8.5 0 1 1 8.5 3.5a7 7 0 1 0 12 12z"/></svg></span>
+          <span class="rarity">SR</span></span>
+        <span class="gauge"><span class="gauge-fill"></span></span><span class="lane-box">ストックなし</span><span class="lane-action">ストックなし</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 最下端：スリムなプレイヤーHPバー -->
+  <div class="player-hp" id="playerHp" aria-label="パーティHP 4380">
+    <svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.7-10-9.3C.4 8.6 2.3 4.9 5.7 4.2c2-.4 4 .5 5.1 2 .3.4.6.4.9 0 1.1-1.5 3.1-2.4 5.1-2 3.4.7 5.3 4.4 3.7 7.5C19.5 16.3 12 21 12 21z" fill="#ff3b57" stroke="#fff" stroke-width="1.6"/><ellipse cx="8" cy="8.4" rx="2.4" ry="1.5" fill="rgba(255,255,255,.75)" transform="rotate(-24 8 8.4)"/></svg>
+    <div class="bar"><i id="playerHpFill"></i><span class="txt outline" id="playerHpText">4,380 / 4,380</span></div>
+  </div>
+  <div id="pinchFx" aria-hidden="true"></div>
+  <div id="finishDark" aria-hidden="true"></div>
+
+  <div id="ptmHurryFrame" aria-hidden="true"></div>
+
+  <!-- ホーム画面（起動時に表示。クラシック筐体デザイン） -->
+  <section id="homeScreen" aria-label="ホーム">
+    <img draggable="false" class="hm-bg" src="assets/home/bg_home.webp" alt="" decoding="async">
+    <div class="hm-inner">
+      <div class="hm-topbar">
+        <span class="hm-pname" id="homePlayerName">冒険者</span>
+        <span class="hm-top-center"><span>図鑑 <b id="homeDexCount">5/37</b></span><span class="hm-rank">RANK <span id="homeRank">1</span></span></span>
+        <button class="hm-gear" id="homeGearBtn" type="button" aria-label="設定を開く">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.7 7.7 0 0 0-1.7-1L14.9 3h-4l-.4 2.6a7.7 7.7 0 0 0-1.7 1l-2.4-1-2 3.4L6.4 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.7 7.7 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.7 7.7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+        </button>
+      </div>
+      <div class="hm-header">
+        <div class="hm-gauges">
+          <div class="hm-gauge">
+            <span class="g-label"><span>エリア踏破</span><b id="homeClearCount">2/12</b></span>
+            <span class="g-bar"><i id="homeClearFill"></i></span>
+          </div>
+          <div class="hm-gauge">
+            <span class="g-label"><span>PTM最深</span><b id="homePtmDeep">--F</b></span>
+            <span class="g-bar"><i id="homePtmFill"></i></span>
+          </div>
+        </div>
+        <button class="hm-emblem-btn" id="homeEmblemBtn" type="button" aria-label="プレイ戦績と設定を開く">
+          <img draggable="false" src="assets/home/ui_silver_coin_emblem.webp" alt="銀ドラゴンコインのエンブレム" decoding="async">
+        </button>
+        <div class="hm-plates">
+          <button class="hm-plate hm-plate-btn" id="homeAwakenBtn" type="button"
+            aria-label="覚醒の結晶。タップで＋覚醒画面へ">
+            <span class="hm-crystal-ico" aria-hidden="true">💎</span>
+            <span class="p-label">覚醒の結晶</span><b id="homeAwakenCount">0</b>
+          </button>
+          <div class="hm-plate">
+            <img draggable="false" src="assets/coin-silver.webp" alt="銀コイン" decoding="async">
+            <span class="p-label">銀コイン</span><b id="homeCoins">0</b>
+          </div>
+        </div>
+      </div>
+      <div class="hm-ticker" aria-label="お知らせ">
+        <div class="hm-ticker-track" id="homeTickerTrack"></div>
+      </div>
+      <div class="hm-main-btns">
+        <button class="hm-main-btn" id="homeQuestBtn" type="button">
+          <span class="mb-badge"><img draggable="false" src="assets/home/icon_nav_quest.webp" alt="" decoding="async"></span>
+          <span class="mb-title">クエスト出撃</span>
+          <span class="mb-sub">エリア1〜4・全12ミッション／スタミナ無制限</span>
+          <span class="mb-chev" aria-hidden="true">›</span>
+        </button>
+        <button class="hm-main-btn" id="homePtmBtn" type="button">
+          <span class="mb-badge"><img draggable="false" src="assets/home/icon_nav_ptm.webp" alt="" decoding="async"></span>
+          <span class="mb-title">パーティーミッション（PTM）</span>
+          <span class="mb-sub" id="homePtmSub">ソロPTM・制限時間3:00で12マス探索</span>
+          <span class="mb-chev" aria-hidden="true">›</span>
+        </button>
+        <button class="hm-main-btn" id="homePartyBtn" type="button">
+          <span class="mb-badge"><img draggable="false" src="assets/home/icon_nav_party.webp" alt="" decoding="async"></span>
+          <span class="mb-title">編成・育成（＋覚醒）</span>
+          <span class="mb-sub" id="homePartySub">パーティHP 1,790／攻撃 735</span>
+          <span class="mb-chev" aria-hidden="true">›</span>
+        </button>
+      </div>
+      <div class="hm-carousel" id="homeCarousel" aria-label="エリアピックアップ">
+        <div class="hm-carousel-track" id="homeCarouselTrack">
+          <button class="hm-slide" type="button" data-area="1" aria-label="エリア1 王城のコイン遺跡へ">
+            <img draggable="false" class="sl-bg" src="assets/battle-bg.webp" alt="" decoding="async">
+            <img draggable="false" class="sl-boss" src="assets/monsters/light_sr.webp" alt="ゴッドドラゴン" decoding="async">
+            <span class="sl-text"><span class="sl-area">エリア1</span>
+              <span class="sl-name">王城のコイン遺跡</span>
+              <span class="sl-sub">はじまりの石窟〜黄金竜の祭壇</span>
+              <span class="sl-go">出撃する ›</span></span>
+          </button>
+          <button class="hm-slide" type="button" data-area="2" aria-label="エリア2 蒼海の海賊船へ">
+            <img draggable="false" class="sl-bg" data-src="assets/bg/bg_area2_pirate.webp" alt="" loading="lazy" decoding="async">
+            <img draggable="false" class="sl-boss" data-src="assets/monsters/leviard.webp" alt="レヴィアード" loading="lazy" decoding="async">
+            <span class="sl-text"><span class="sl-area">エリア2</span>
+              <span class="sl-name">蒼海の海賊船</span>
+              <span class="sl-sub">海賊王レヴィアードが待つ</span>
+              <span class="sl-go">出撃する ›</span></span>
+          </button>
+          <button class="hm-slide" type="button" data-area="3" aria-label="エリア3 灼熱の溶岩神殿へ">
+            <img draggable="false" class="sl-bg" data-src="assets/bg/bg_area3_volcano.webp" alt="" loading="lazy" decoding="async">
+            <img draggable="false" class="sl-boss" data-src="assets/monsters/volgadra.webp" alt="ヴォルガドラ" loading="lazy" decoding="async">
+            <span class="sl-text"><span class="sl-area">エリア3</span>
+              <span class="sl-name">灼熱の溶岩神殿</span>
+              <span class="sl-sub">古龍ヴォルガドラが待つ</span>
+              <span class="sl-go">出撃する ›</span></span>
+          </button>
+          <button class="hm-slide" type="button" data-area="4" aria-label="エリア4 月夜の雪原へ">
+            <img draggable="false" class="sl-bg" data-src="assets/bg/bg_area4_snowfield.webp" alt="" loading="lazy" decoding="async">
+            <img draggable="false" class="sl-boss" data-src="assets/monsters/lunafenrir.webp" alt="ルナフェンリル" loading="lazy" decoding="async">
+            <span class="sl-text"><span class="sl-area">エリア4</span>
+              <span class="sl-name">月夜の雪原</span>
+              <span class="sl-sub">月狼ルナフェンリルが待つ</span>
+              <span class="sl-go">出撃する ›</span></span>
+          </button>
+        </div>
+        <button class="hm-car-arrow prev" id="homeCarPrev" type="button" aria-label="前のエリア">‹</button>
+        <button class="hm-car-arrow next" id="homeCarNext" type="button" aria-label="次のエリア">›</button>
+        <div class="hm-car-dots" id="homeCarDots"></div>
+      </div>
+      <div class="hm-leader" id="homeLeader" role="button" tabindex="0" aria-label="現在のリーダー。タップで跳ねます">
+        <span class="ld-label">現在のリーダー</span>
+        <span class="ld-name" id="homeLeaderName">ヒノコ</span>
+        <span class="ld-sub" id="homeLeaderSub"></span>
+        <span class="ld-links">
+          <span data-leader-link="gacha" role="button" tabindex="0">コインガチャ</span>
+          <span data-leader-link="book" role="button" tabindex="0">図鑑を見る</span>
+        </span>
+        <img draggable="false" class="hm-leader-img" id="homeLeaderImg" src="assets/monsters/fire_n.webp" alt="" decoding="async">
+      </div>
+    </div>
+  </section>
+
+  <!-- ミッション選択画面（クエスト出撃で表示。スタートで開幕演出へ） -->
+  <section id="missionScreen" aria-label="ミッション選択">
+    <div class="ms-inner">
+      <div class="player-bar">
+        <span class="rank-shield" aria-label="ランク"><small>RANK</small><b id="profileRank">1</b></span>
+        <span class="player-main">
+          <span class="pname-row"><span class="pname outline" id="profileName">mo3</span>
+            <span class="exp-label"><span>EXP</span><span id="profileExpText">あと 420</span></span></span>
+          <span class="exp-bar"><i id="profileExpFill"></i></span>
+        </span>
+        <span class="pcoins"><img draggable="false" src="assets/coin-silver.webp" alt="銀ドラゴンコイン"><span id="profileCoins">0</span></span>
+      </div>
+      <!-- クエスト2階層：第1層エリア一覧⇔第2層難易度選択（questView単一ステート）。
+           見出し・案内帯・戻る先はrenderMissionが階層に応じて切り替える -->
+      <div class="area-row">
+        <button class="back-btn" id="areaBackBtn" type="button" aria-label="ホームへ戻る">戻る</button>
+        <div class="area-banner">
+          <img draggable="false" src="assets/ui-dragon-banner.webp" alt="" loading="lazy" decoding="async">
+          <div class="area-name" id="areaName">クエストエリア選択</div>
+          <div class="area-sub" id="areaBallRate">エリアを選んで難易度へ進もう</div>
+        </div>
+      </div>
+      <div class="quest-scroll-wrap">
+        <div id="missionList"></div>
+        <div class="quest-scroll-fade" id="questScrollFade" aria-hidden="true"></div>
+        <div class="quest-scroll-guide" id="questScrollGuide" aria-hidden="true"><span class="qsg-text">scroll</span><span class="qsg-line"><i></i></span></div>
+        <div class="quest-scroll-rail" id="questScrollRail" aria-hidden="true"><i id="questScrollThumb"></i></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- クリア後リザルト（全回収→暗転の後に素材①ロゴ＋素材②スクロール表示。
+       縦スクロールなしで1画面に収める） -->
+  <section id="resultScreen" aria-label="ステージクリア リザルト">
+    <div class="result-inner">
+      <img draggable="false" class="result-logo" src="assets/ui-stage-clear.webp" alt="STAGE CLEAR!" loading="lazy" decoding="async">
+      <div class="result-panel">
+        <img draggable="false" class="result-scroll-img" src="assets/ui-result-scroll.webp" alt="" loading="lazy" decoding="async">
+        <div class="result-ribbon" id="resultMissionName">ミッション</div>
+        <div class="result-content">
+          <div class="result-exp">
+            <div class="exp-head">
+              <span class="r-label">獲得EXP</span>
+              <span class="r-value">+<span id="resultExp">0</span></span>
+            </div>
+            <div class="result-expbar"><i id="resultExpFill"></i></div>
+            <div class="exp-sub-row">
+              <span class="r-sub" id="resultExpSub"></span>
+              <span class="rankup-badge" id="rankUpBadge">RANK UP!</span>
+            </div>
+          </div>
+          <div class="result-stats">
+            <div class="stat">
+              <span class="r-label">獲得コイン</span>
+              <div class="r-value"><span class="coin-ico" aria-hidden="true"></span>×<span id="resultCoins">0</span></div>
+            </div>
+            <div class="stat">
+              <span class="r-label">最大コンボ</span>
+              <div class="r-value"><span id="resultCombo">0</span></div>
+            </div>
+            <div class="stat stat-time">
+              <span class="r-label">クリアタイム</span>
+              <div class="r-value" id="resultTime">00:00.00</div>
+            </div>
+          </div>
+          <div class="result-balls">
+            <div class="ball-head">
+              <span class="r-label">獲得モンスター</span>
+              <span class="ball-counts">
+                <span class="bc" aria-label="蒼珠"><span class="ball-ico blue"></span>×<span id="resultBlueCount">0</span></span>
+                <span class="bc" aria-label="紅珠"><span class="ball-ico red"></span>×<span id="resultRedCount">0</span></span>
+                <span class="bc" aria-label="金珠"><span class="ball-ico gold"></span>×<span id="resultGoldCount">0</span></span>
+                <span class="bc bc-total">計<span id="resultBallTotal">0</span></span>
+              </span>
+            </div>
+            <div class="result-ball-scroll-wrap">
+              <div id="resultBallList"></div>
+              <span class="result-ball-arrow left" aria-hidden="true">‹</span>
+              <span class="result-ball-arrow right" aria-hidden="true">›</span>
+            </div>
+            <div id="resultCompBanner" aria-live="polite"></div>
+            <div id="resultBoxRow" aria-label="このステージの珠枠の開放状況"></div>
+            <div id="resultBallHint"></div>
+          </div>
+        </div>
+      </div>
+      <div class="result-btns">
+        <button id="resultPartyBtn" type="button">編成へ</button>
+        <button id="resultRetryBtn" type="button">もう一度遊ぶ</button>
+        <button id="resultMissionBtn" type="button">ミッション選択へ戻る</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ソロPTM ロビー（出撃準備。B1F固定・制限時間3:00） -->
+  <section id="ptmLobbyScreen" aria-label="パーティーミッション ロビー">
+    <img draggable="false" class="ptm-bg" id="ptmLobbyBg" alt="" decoding="async">
+    <div class="ptm-inner">
+      <div class="ptm-head">
+        <div class="ptm-title"><small>PARTY MISSION</small>パーティーミッション（PTM）</div>
+        <span class="ptm-best">最深記録 <b id="ptmLobbyBest">--F</b></span>
+      </div>
+      <div class="ptm-rules" id="ptmRules">毎回 <b>B1F</b> からスタート！ 制限時間 <b>3:00</b> 内にどこまで深く潜れるか挑戦しよう！<br>
+        ソロPTMとして、仲間AI3チームと12マスの部屋を同時探索。門番を倒して階段を見つけよう（<b>3フロアごとにギミック発動</b>）。スタミナ消費なし・何度でも挑戦可能。</div>
+      <div id="ptmLobbyRewards"></div>
+      <button class="ptm-lobby-wallet" id="ptmLobbyWallet" type="button"
+        aria-label="所持コインと覚醒の結晶。タップで＋覚醒画面へ"></button>
+      <div id="ptmLobbyTeams"></div>
+      <button class="ptm-start-btn" id="ptmStartBtn" type="button">B1Fから出撃！<small>制限時間 3:00 ／ ソロPTM</small></button>
+      <div class="ptm-lobby-note">2P〜4PはNPCチームのままでも即出撃できます。チーム名は名前の✎をタップで変更可能。手持ちが増えたら「控え編成」に切り替えて育成の見返りを狙おう。</div>
+    </div>
+  </section>
+
+  <!-- ソロPTM 12マス探索マップ（PTM中は下部ナビ非表示） -->
+  <section id="ptmMapScreen" aria-label="パーティーミッション 探索マップ">
+    <img draggable="false" class="ptm-bg" id="ptmMapBg" alt="" decoding="async">
+    <div class="ptm-inner">
+      <div class="ptm-map-hud">
+        <div class="ptm-floor-badge" id="ptmFloorBadge"><span class="pf-floor">B1F</span><small>PTM探索中</small></div>
+        <div class="ptm-timer" id="ptmMapTimer">03:00<small>⏳ TIME</small></div>
+        <div class="ptm-map-right">
+          <span class="ptm-loot" id="ptmLoot"></span>
+          <button class="ptm-quit-btn" id="ptmQuitBtn" type="button">中断する</button>
+        </div>
+      </div>
+      <div class="ptm-gimmick-line" id="ptmGimmickLine"></div>
+      <div class="ptm-teams-bar" id="ptmTeamsBar"></div>
+      <div class="ptm-grid" id="ptmGrid" aria-label="12マスの部屋"></div>
+      <div class="ptm-log" id="ptmLog" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- ソロPTM 総合リザルト -->
+  <section id="ptmResultScreen" aria-label="パーティーミッション リザルト">
+    <img draggable="false" class="ptm-bg" id="ptmResultBg" alt="" decoding="async">
+    <div class="ptm-inner">
+      <div class="ptm-head">
+        <div class="ptm-title"><small>PARTY MISSION RESULT</small>PTM総合リザルト</div>
+        <span class="ptm-best">最深記録 <b id="ptmResultBest">--F</b></span>
+      </div>
+      <div class="ptm-result-card">
+        <div class="ptm-result-floor" id="ptmResultFloor">B1F 到達！</div>
+        <div class="ptm-new-record" id="ptmNewRecord">NEW RECORD!!</div>
+        <div id="ptmTestNote" style="display:none;margin-top:4px;font-size:11.5px;font-weight:800;color:#7c2d12">60秒テストモードのため、自己ベスト（最深記録）は更新されません</div>
+        <div class="ptm-reward-rows" id="ptmRewardRows"></div>
+      </div>
+      <div class="ptm-contrib">
+        <h3>チーム貢献度</h3>
+        <div id="ptmContribRows"></div>
+      </div>
+      <div class="ptm-result-btns">
+        <button class="ptm-start-btn" id="ptmRetryBtn" type="button">もう一度B1Fから挑戦<small>制限時間 3:00</small></button>
+        <button class="ptm-sub-btn" id="ptmResultHomeBtn" type="button">ホームへ戻る</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PTM確認モーダル（階段／中断） -->
+  <div class="hm-modal ptm-modal" id="ptmConfirmModal" role="dialog" aria-modal="true" aria-label="確認">
+    <div class="hm-modal-card">
+      <img draggable="false" class="hm-modal-icon" src="assets/home/icon_nav_ptm.webp" alt="" decoding="async">
+      <h2 id="ptmConfirmTitle">確認</h2>
+      <p id="ptmConfirmText"></p>
+      <div class="hm-modal-btns">
+        <button type="button" id="ptmConfirmOk">OK</button>
+        <button type="button" class="sub" id="ptmConfirmCancel">やめる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PTM控え編成ピッカー -->
+  <div class="hm-modal ptm-modal" id="ptmPickerModal" role="dialog" aria-modal="true" aria-label="控え編成モンスター選択">
+    <div class="hm-modal-card">
+      <h2 id="ptmPickerTitle">モンスター選択</h2>
+      <p>1P〜4P全体で同じモンスターは重複できません。</p>
+      <div class="ptm-picker-grid" id="ptmPickerGrid"></div>
+      <div class="hm-modal-btns">
+        <button type="button" class="sub" id="ptmPickerClear">この枠を空にする</button>
+        <button type="button" id="ptmPickerClose">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PTM仲間チーム名の変更（2P〜4P・セーブ保存） -->
+  <div class="hm-modal ptm-modal" id="ptmNameModal" role="dialog" aria-modal="true" aria-label="チーム名の変更">
+    <div class="hm-modal-card">
+      <img draggable="false" class="hm-modal-icon" src="assets/home/icon_nav_ptm.webp" alt="" decoding="async">
+      <h2 id="ptmNameTitle">チーム名を変更</h2>
+      <p>ログ・マップ・リザルトに反映されます（最大12文字）。空欄で保存すると初期名に戻ります。</p>
+      <input class="ptm-name-input" id="ptmNameInput" type="text" maxlength="12"
+        autocomplete="off" aria-label="新しいチーム名">
+      <div class="hm-modal-btns">
+        <button type="button" class="sub" id="ptmNameReset">初期名に戻す</button>
+        <button type="button" id="ptmNameSave">保存する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PTMスリープ再開（タイマー停止・再開ボタン優先） -->
+  <div class="hm-modal ptm-modal" id="ptmSleepModal" role="dialog" aria-modal="true" aria-label="PTM再開">
+    <div class="hm-modal-card">
+      <img draggable="false" class="hm-modal-icon" src="assets/home/icon_nav_ptm.webp" alt="" decoding="async">
+      <h2>PTM一時停止中</h2>
+      <p id="ptmSleepText">残り時間は止まっています。再開ボタンを押すまで進行しません。</p>
+      <div class="hm-modal-btns">
+        <button type="button" id="ptmSleepResumeBtn">再開する</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="ptmTimeUp" aria-hidden="true"><div class="tu-txt">TIME UP!!</div></div>
+
+  <!-- ソロPTM出撃（突入）演出：4隊カットイン→12マス波打ち＋READY GO -->
+  <div id="ptmSortie" aria-hidden="true">
+    <div class="ps-dim"></div>
+    <div class="ps-teams" id="ptmSortieTeams"></div>
+    <div class="ps-logo">
+      <span class="ps-main">MISSION START!!</span>
+      <span class="ps-sub">B1F 地下迷宮 突入!!</span>
+    </div>
+    <div class="ps-ready" id="ptmSortieReady">READY...</div>
+    <div class="ps-skip">タップでスキップ</div>
+  </div>
+
+  <!-- パーティ編成画面（レーン連動・同キャラ重複不可） -->
+  <section id="partyScreen" aria-label="パーティ編成">
+    <div class="pg-inner">
+      <div class="pg-head">
+        <button class="back-btn pg-back" id="partyBackBtn" type="button" aria-label="戻る">戻る</button>
+        <div class="pg-title" id="partyTitle">編成</div>
+        <div class="pg-totals" aria-label="パーティ合計">
+          <span>HP <b id="partyTotalHp">0</b></span>
+          <span>攻撃 <b id="partyTotalAtk">0</b></span>
+        </div>
+        <button class="pg-settings-btn" id="partySettingsBtn" type="button" aria-label="設定を開く">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.7 7.7 0 0 0-1.7-1L14.9 3h-4l-.4 2.6a7.7 7.7 0 0 0-1.7 1l-2.4-1-2 3.4L6.4 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.7 7.7 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.7 7.7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+        </button>
+      </div>
+      <button id="partyGachaBanner" type="button">初回無料 10連ガチャ！ 引いて仲間を増やそう</button>
+      <button class="awaken-link-btn" id="partyAwakenBtn" type="button">💎 ＋覚醒（育成）</button>
+      <div class="party-longpress-hint">※タップで編成／長押しで詳細／上の☆Lタップでリーダー変更</div>
+      <div class="party-preset-bar" id="partyPresetBar" aria-label="パーティ枠とおすすめ編成">
+        <div class="party-preset-btns" role="group" aria-label="パーティ枠切替">
+          <button type="button" data-party-preset="0">枠1</button>
+          <button type="button" data-party-preset="1">枠2</button>
+          <button type="button" data-party-preset="2">枠3</button>
+        </div>
+        <button type="button" id="partyRecommendBtn" aria-haspopup="dialog">✨おすすめ ▾</button>
+      </div>
+      <div class="party-frame"><div class="party-slots" id="partySlots"></div></div>
+      <div class="party-status" id="partyStatus" aria-live="polite"></div>
+      <div class="inv-panel">
+        <div class="inv-head">
+          <div class="inv-tabs" id="invTabs" role="tablist" aria-label="レアリティ絞り込み">
+            <button type="button" data-filter="all" class="active">すべて</button>
+            <button type="button" data-filter="N">N</button>
+            <button type="button" data-filter="R">R</button>
+            <button type="button" data-filter="SR">SR</button>
+            <button type="button" data-filter="SSR">SSR</button>
+          </div>
+          <span class="inv-count" id="invCount"></span>
+        </div>
+        <div class="inv-grid" id="invGrid"></div>
+      </div>
+      <div class="pg-foot">
+        <div class="pg-foot-row">
+          <button id="partyResetBtn" type="button">元に戻す</button>
+          <button id="partySaveBtn" type="button">編成を保存（決定）</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- おすすめ編成（Ver.-57）：4モード＋ギミック対策のエリア別選択。
+       実行はドラフト仮反映のみで、保存で確定・リセットで復元する -->
+  <div class="hm-modal party-recommend-modal" id="partyRecommendModal" role="dialog" aria-modal="true" aria-label="おすすめ編成">
+    <div class="hm-modal-card">
+      <h2>✨ おすすめ編成</h2>
+      <p>所持キャラから自動で組みます。反映後は「保存」で確定、「元に戻す」で戻せます。</p>
+      <div class="recommend-list">
+        <button type="button" data-recommend="balance"><b>⚖️ おまかせバランス</b><small>回復枠＋実戦TOP5を軸にした万能型</small></button>
+        <button type="button" data-recommend="treasure"><b>💎 お宝・珠ねらい</b><small>壁・中央引き寄せ・押し出しで横落ち防止</small></button>
+        <div class="recommend-group" id="recommendGimmickGroup">
+          <div class="recommend-group-title">🛡️ ギミック対策（解放済みエリア別）</div>
+          <button type="button" data-recommend-area="2"><b>エリア2｜蒼海の海賊船</b><small>ボム・波対策</small></button>
+          <button type="button" data-recommend-area="3"><b>エリア3｜灼熱の溶岩神殿</b><small>マグマ・噴火対策</small></button>
+          <button type="button" data-recommend-area="4"><b>エリア4｜月夜の雪原</b><small>凍結・雪崩対策</small></button>
+        </div>
+        <button type="button" data-recommend="firepower"><b>⚔️ 火力・PTM速攻</b><small>押し出し・干渉・バフ／デバフ×実効ATK重視</small></button>
+      </div>
+      <div class="hm-modal-btns">
+        <button type="button" class="sub" id="partyRecommendClose">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 枠切替の未保存確認（Ver.-57） -->
+  <div class="hm-modal party-preset-confirm-modal" id="partyPresetConfirmModal" role="dialog" aria-modal="true" aria-label="枠切替の確認">
+    <div class="hm-modal-card">
+      <h2>枠を切り替えますか？</h2>
+      <p id="partyPresetConfirmText"></p>
+      <div class="hm-modal-btns">
+        <button type="button" id="partyPresetConfirmOk">破棄して切り替える</button>
+        <button type="button" class="sub" id="partyPresetConfirmCancel">やめる</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="partyToast" role="status" aria-live="polite" aria-hidden="true"></div>
+
+  <!-- モンスター図鑑画面（全37体。編成画面とは分離し、編成枠・保存ボタンなし） -->
+  <section id="dexScreen" aria-label="モンスター図鑑">
+    <div class="pg-inner">
+      <div class="pg-head">
+        <button class="back-btn pg-back" id="dexBackBtn" type="button" aria-label="戻る">戻る</button>
+        <div class="pg-title">図鑑</div>
+        <div class="pg-totals" aria-label="図鑑収集率">
+          <span>収集率 <b id="dexCount">5/37</b></span>
+        </div>
+        <button class="pg-settings-btn" id="dexSettingsBtn" type="button" aria-label="設定を開く">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.7 7.7 0 0 0-1.7-1L14.9 3h-4l-.4 2.6a7.7 7.7 0 0 0-1.7 1l-2.4-1-2 3.4L6.4 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.7 7.7 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.7 7.7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+        </button>
+      </div>
+      <div class="dex-filters">
+        <div class="dex-filter-row" id="dexElementTabs" role="tablist" aria-label="属性絞り込み">
+          <button type="button" data-dex-element="all" class="active">すべて</button>
+          <button type="button" data-dex-element="fire">火</button>
+          <button type="button" data-dex-element="water">水</button>
+          <button type="button" data-dex-element="wood">木</button>
+          <button type="button" data-dex-element="light">光</button>
+          <button type="button" data-dex-element="dark">闇</button>
+        </div>
+        <div class="dex-filter-row" id="dexRarityTabs" role="tablist" aria-label="レア度絞り込み">
+          <button type="button" data-dex-rarity="all" class="active">すべて</button>
+          <button type="button" data-dex-rarity="N">N</button>
+          <button type="button" data-dex-rarity="R">R</button>
+          <button type="button" data-dex-rarity="SR">SR</button>
+          <button type="button" data-dex-rarity="SSR">SSR</button>
+        </div>
+      </div>
+      <button class="awaken-link-btn" id="dexAwakenBtn" type="button">💎 ＋覚醒（育成）</button>
+      <div class="party-status dex-detail" id="dexDetail" aria-live="polite"></div>
+      <div class="inv-panel dex-panel">
+        <div class="inv-head">
+          <span class="dex-panel-title">モンスター一覧</span>
+          <span class="inv-count" id="dexShownCount"></span>
+        </div>
+        <div class="inv-grid dex-grid" id="dexGrid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ＋覚醒画面（所持一覧→ビフォー/アフター→覚醒実行演出） -->
+  <section id="awakenScreen" aria-label="プラス覚醒">
+    <div class="pg-inner">
+      <div class="pg-head">
+        <button class="back-btn pg-back" id="awakenBackBtn" type="button" aria-label="戻る">戻る</button>
+        <div class="pg-title">＋覚醒</div>
+        <div class="pg-totals" aria-label="覚醒済み数">
+          <span>覚醒済み <b id="awakenDoneCount">0/0</b></span>
+        </div>
+      </div>
+      <div class="awk-wallet" aria-label="所持素材">
+        <span class="awk-plate">💎 覚醒の結晶 <b id="awakenCrystalCount">0</b></span>
+        <span class="awk-plate"><img draggable="false" src="assets/coin-silver.webp" alt="" decoding="async">銀コイン <b id="awakenCoinCount">0</b></span>
+      </div>
+      <div class="awk-detail" id="awakenDetail" aria-live="polite"></div>
+      <div class="inv-panel awk-grid-wrap">
+        <div class="inv-head">
+          <span class="dex-panel-title">所持モンスター</span>
+          <span class="inv-count">結晶はソロPTM専用素材</span>
+        </div>
+        <div class="awk-grid" id="awakenGrid"></div>
+      </div>
+    </div>
+    <div id="awakenFx" role="button" tabindex="0" aria-label="覚醒演出。タップで進む">
+      <div class="awk-fx-flash"></div>
+      <div class="awk-fx-title" id="awakenFxTitle">＋覚醒!!</div>
+      <div class="awk-fx-card" id="awakenFxCard"></div>
+      <div class="awk-fx-sub" id="awakenFxSub"></div>
+    </div>
+  </section>
+  <div class="hm-modal" id="awakenConfirmModal" role="dialog" aria-modal="true" aria-label="覚醒の確認">
+    <div class="hm-modal-card">
+      <h2 id="awakenConfirmTitle">＋覚醒しますか？</h2>
+      <p id="awakenConfirmText"></p>
+      <div class="hm-modal-btns">
+        <button type="button" id="awakenConfirmOk">覚醒する！</button>
+        <button type="button" class="sub" id="awakenConfirmCancel">やめる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ガチャ画面（トップ＋召喚演出＋結果一覧） -->
+  <section id="gachaScreen" aria-label="初回無料10連ガチャ">
+    <div class="pg-inner">
+      <div class="pg-head">
+        <button class="back-btn pg-back" id="gachaBackBtn" type="button" aria-label="戻る">戻る</button>
+        <button class="gacha-lineup-btn" id="gachaLineupBtn" type="button">獲得可能モンスター</button>
+        <div class="pg-totals"><span id="gachaOwnedCount"></span></div>
+      </div>
+      <div class="gacha-stage-box" id="gachaIntro">
+        <div class="gacha-banner">
+          <div class="gb-en">DELUXE COIN GACHA</div>
+          <div class="gb-jp" id="gachaBannerTitle">初回無料10連ガチャ</div>
+          <div class="gacha-ribbon" id="gachaRibbon">初回無料！</div>
+        </div>
+        <div class="gacha-showcase" id="gachaShowcase" aria-label="目玉SRモンスター">
+          <div class="gs-rays"></div>
+          <div class="gs-glow"></div>
+          <div class="gs-art"><img draggable="false" id="gachaShowcaseImg" src="assets/monsters/light_sr.webp" alt="ゴッドドラゴン" loading="lazy" decoding="async"></div>
+          <div class="gs-sr">SR</div>
+          <div class="gs-dots" id="gachaShowcaseDots"></div>
+          <div class="gs-plate" id="gachaShowcasePlate"></div>
+          <div class="gs-flash"></div>
+        </div>
+        <div class="gacha-rates-line" id="gachaRatesLine">初回無料10連は <b>SR三大ドラゴン必ず1体</b>（上限1体）＋R最低1体保証</div>
+        <div class="gacha-locked-notice" id="gachaLockedNotice" hidden>初回無料10連は獲得済みです！<br>通常ガチャは今後のアップデートで解放予定（準備中）。<br>まずはクエスト報酬・3色珠・PTM到達報酬で新しい仲間を集めよう！</div>
+        <button id="gachaPullBtn" class="gacha-main-btn" type="button">初回無料 10連ガチャる！</button>
+        <div class="gacha-test-row">
+          <button id="gachaTestSingleBtn" type="button">テスト単発ガチャ</button>
+        </div>
+      </div>
+      <div class="gacha-result-panel" id="gachaResultPanel">
+        <div class="gacha-result-head" id="gachaResultHead">10連ガチャ 結果</div>
+        <div class="gacha-grid" id="gachaGrid"></div>
+        <div class="gacha-result-summary" id="gachaResultSummary"></div>
+      </div>
+      <div class="gacha-btns" id="gachaBtns">
+        <button id="gachaAgainBtn" class="gacha-main-btn" type="button">ガチャトップへ</button>
+        <button id="gachaToPartyBtn" class="gacha-main-btn" type="button">編成画面へ</button>
+        <button id="gachaToMissionBtn" class="gacha-red-btn" type="button">戻る</button>
+      </div>
+    </div>
+    <!-- 召喚演出：宝箱イラスト（閉→開封）→ 玉を一つずつ開封（SRはその場でステータス） -->
+    <div id="gachaFx" aria-label="ガチャ召喚演出">
+      <div class="fx-chest-art" aria-hidden="true">
+        <div class="fx-chest-shake">
+          <img draggable="false" class="chest-img chest-closed-img" id="gachaChestClosed"
+            src="assets/gacha/chest_closed.webp" alt="" loading="lazy" decoding="async">
+          <img draggable="false" class="chest-img chest-open-img" id="gachaChestOpen"
+            src="assets/gacha/chest_open_normal.webp" alt="" loading="lazy" decoding="async">
+          <div class="fx-rainbow-pillar"></div>
+          <div class="fx-chest-glow"></div>
+        </div>
+        <div class="fx-chest-coin"><img draggable="false" src="assets/coin-gold.webp" alt="" loading="lazy" decoding="async"></div>
+        <div class="fx-chest-particles" id="gachaChestParticles"></div>
+        <div class="fx-chest-flash"></div>
+      </div>
+      <div class="fx-checker" aria-hidden="true">
+<svg class="fx-emblem" viewBox="0 0 320 320" aria-hidden="true">
+          <defs>
+            <linearGradient id="emblemGold" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#fff3b0"/><stop offset=".48" stop-color="#f2c94c"/>
+              <stop offset="1" stop-color="#b97e10"/>
+            </linearGradient>
+          </defs>
+          <circle cx="160" cy="160" r="146" fill="none" stroke="url(#emblemGold)" stroke-width="7"/>
+          <circle cx="160" cy="160" r="128" fill="rgba(20,12,2,.42)" stroke="url(#emblemGold)" stroke-width="3"/>
+          <g fill="url(#emblemGold)">
+            <path d="M160 44l10 24 26 3-19 17 6 25-23-14-23 14 6-25-19-17 26-3z"/>
+            <path d="M96 128C64 104 44 76 40 44c26 8 48 26 64 52 10-16 26-26 44-30l-14 22c10 2 18 8 24 16l-20 6c6 8 8 18 6 28-16-14-32-18-48-10z" opacity=".92"/>
+            <path d="M224 128c32-24 52-52 56-84-26 8-48 26-64 52-10-16-26-26-44-30l14 22c-10 2-18 8-24 16l20 6c-6 8-8 18-6 28 16-14 32-18 48-10z" opacity=".92"/>
+            <path d="M160 118l34 30-10 52 28 34-52-16-52 16 28-34-10-52z"/>
+            <path d="M112 238c16 14 32 20 48 20s32-6 48-20l-8 30c-26 12-54 12-80 0z"/>
+          </g>
+          <circle cx="146" cy="168" r="6" fill="#241806"/>
+          <circle cx="174" cy="168" r="6" fill="#241806"/>
+          <path d="M138 198l10 14 12-10 12 10 10-14-6 26h-32z" fill="#fff8dc"/>
+        </svg>
+      </div>
+      <div class="fx-balls-stage" id="gachaBallsStage">
+        <div class="fx-balls-head"><span id="gachaBallsTitle">玉が開いていくよ！</span><span class="fx-balls-count" id="gachaBallsCount"></span></div>
+        <div class="fx-balls-grid" id="gachaBallsGrid" aria-label="引いた玉"></div>
+        <div class="fx-balls-foot">
+          <div class="fx-balls-hint" id="gachaBallsHint">左から一つずつ開くよ（タップで早送り）</div>
+          <button class="fx-all-open-btn" id="gachaAllOpenBtn" type="button">一斉オープン</button>
+        </div>
+      </div>
+      <div class="fx-sr-status" id="gachaSrStatus" role="dialog" aria-modal="true" aria-label="SRモンスター詳細"></div>
+      <div class="fx-caption" id="gachaFxCaption"><span class="fx-cap-txt" id="gachaFxCaptionTxt"></span></div>
+      <div class="fx-flash" aria-hidden="true"></div>
+      <button class="fx-skip" id="gachaSkipBtn" type="button">スキップ ▶▶</button>
+    </div>
+    <div class="gacha-lineup" id="gachaLineup" role="dialog" aria-modal="true" aria-label="獲得可能モンスター一覧">
+      <div class="gacha-lineup-card">
+        <h3>獲得可能モンスター</h3>
+        <div class="gacha-lineup-rates">初回無料10連：SR三大ドラゴンが必ず1体（上限1体）＋R/N 9体（R最低1体保証）<br>通常ガチャは準備中（今後のアップデートで解放予定）<br>排出対象は下の13体のみ</div>
+        <div class="gacha-lineup-list" id="gachaLineupList"></div>
+        <button class="gacha-lineup-close" id="gachaLineupClose" type="button">閉じる</button>
+      </div>
+    </div>
+    <div class="gacha-confirm" id="gachaConfirm" role="dialog" aria-modal="true" aria-label="ガチャ確認">
+      <div class="gacha-confirm-card">
+        <h3 id="gachaConfirmTitle">初回無料で10連ガチャるよ！<br>よろしいですか？</h3>
+        <p id="gachaConfirmBody">SR三大ドラゴンが必ず1体（上限1体）<br>残り9体はR/N（R最低1体保証）</p>
+        <div class="gacha-confirm-btns">
+          <button type="button" class="cancel" id="gachaConfirmCancel">やめる</button>
+          <button type="button" id="gachaConfirmOk">ガチャる！</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <!-- 共通キャラ詳細カード（Ver.-37）：全画面アイコンから開く。
+       通常⇔覚醒＋プレビュー切替、×／背景タップで閉じる -->
+  <div id="monDetailModal" role="dialog" aria-modal="true" aria-label="キャラクター詳細">
+    <div class="md-card" id="monDetailCard"></div>
+  </div>
+  <!-- 下部固定ナビ（ホーム・クエスト・編成・ガチャ・PTM・図鑑） -->
+  <nav id="bottomNav" aria-label="メニュー">
+    <button type="button" data-nav="home"><img draggable="false" src="assets/home/icon_nav_home.webp" alt="" decoding="async">ホーム</button>
+    <button type="button" data-nav="quest"><img draggable="false" src="assets/home/icon_nav_quest.webp" alt="" decoding="async">クエスト</button>
+    <button type="button" data-nav="party"><img draggable="false" src="assets/home/icon_nav_party.webp" alt="" decoding="async">編成</button>
+    <button type="button" data-nav="gacha"><img draggable="false" src="assets/home/icon_nav_gacha.webp" alt="" decoding="async">ガチャ<span class="nav-free-badge" id="navFreeBadge" hidden>無料!</span></button>
+    <button type="button" data-nav="ptm"><img draggable="false" src="assets/home/icon_nav_ptm.webp" alt="" decoding="async">PTM</button>
+    <button type="button" data-nav="book"><img draggable="false" src="assets/home/icon_nav_book.webp" alt="" decoding="async">図鑑</button>
+  </nav>
+
+
+  <!-- TOP画面（タイトル。起動時に表示、タップでロード→ホーム） -->
+  <section id="titleScreen" class="show" role="button" tabindex="0" aria-label="タイトル。タップしてスタート">
+    <img draggable="false" class="ts-bg" src="assets/title/bg_title.webp" alt="" decoding="async">
+    <div class="ts-sparkles" aria-hidden="true"></div>
+    <!-- TOP右下の案内役：ロード画面のコレット先生画像へ統一（既存流用） -->
+    <div class="ts-guide-wrap" aria-hidden="true">
+      <img draggable="false" class="ts-guide" src="assets/title/guide_sensei.webp" alt="" decoding="async">
+    </div>
+    <div class="ts-logo-wrap">
+      <div class="ts-logo" id="titleLogo">COIN PUSHER<br>CHRONICLE</div>
+      <span class="ts-sub" id="titleSub">オフライン版</span>
+    </div>
+    <div class="ts-start">START!!</div>
+    <div class="ts-credit"><span>Ver.1.0（2026-12-27-61）</span><span>OFFLINE EDITION</span></div>
+  </section>
+
+  <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
+  <section id="loadingScreen" role="button" tabindex="0" aria-label="読み込み中。タップでスキップ">
+    <div class="ld-bubble">
+      <span class="ld-name" id="guideName">コレット先生</span>
+      <span id="guideTip"></span>
+    </div>
+    <img draggable="false" class="ld-guide" src="assets/title/guide_sensei.webp" alt="案内役のコレット先生" decoding="async">
+    <div class="ld-foot">
+      <img draggable="false" class="ld-coin" src="assets/home/ui_silver_coin_emblem.webp" alt="" decoding="async">
+      <span class="ld-text">LOADING...</span>
+    </div>
+  </section>
+
+  <!-- プレイ戦績＆設定モーダル（銀コインエンブレムから） -->
+  <div class="hm-modal" id="homeStatsModal" role="dialog" aria-modal="true" aria-label="プレイ戦績と設定">
+    <div class="hm-modal-card">
+      <img draggable="false" class="hm-modal-icon" src="assets/home/ui_silver_coin_emblem.webp" alt="" decoding="async">
+      <h2>プレイ戦績＆設定</h2>
+      <div class="hm-stat-rows" id="homeStatRows"></div>
+      <div class="hm-name-row">
+        <input id="homeNameInput" type="text" maxlength="10" aria-label="プレイヤー名" autocomplete="off">
+        <button type="button" id="homeNameSaveBtn">名前変更</button>
+      </div>
+      <div class="hm-modal-btns">
+        <button type="button" class="sub" id="homeStatsSettingsBtn">設定メニューを開く</button>
+        <button type="button" id="homeStatsClose">閉じる</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="fxLayer" aria-hidden="true"></div>
+<div id="damageFlash" aria-hidden="true"></div>
+<!-- クリア演出（トドメの光フラッシュ＋キラキラ光粒） -->
+<div id="clearFx" aria-hidden="true"></div>
+<div id="battleBanner" aria-live="polite">
+  <div class="bb-inner">
+    <span class="mc-rays" aria-hidden="true"></span>
+    <span class="mc-ring" aria-hidden="true"></span>
+    <span class="mc-ring mc-ring2" aria-hidden="true"></span>
+    <!-- MISSION COMPLETE!! カラフルロゴ：GET!!と同じSVG3レイヤー
+         （濃紺黒フチ＋影／太い白フチ／カラフルグラデ＋ツヤ）を
+         1文字ずつ配置。M・Cは大きめ左傾き、!!は右へ大きく倒す -->
+    <svg class="mc-logo" viewBox="0 0 760 380" role="img" aria-label="MISSION COMPLETE!!"
+          font-family="'Arial Black','Arial Rounded MT Bold','Hiragino Maru Gothic ProN','M PLUS Rounded 1c',sans-serif"
+          font-weight="900" text-anchor="middle"
+          stroke-linejoin="round" paint-order="stroke">
+          <defs>
+            <linearGradient id="mcGradTop" gradientUnits="userSpaceOnUse" x1="0" y1="42" x2="0" y2="172">
+              <stop offset="0" stop-color="#25b8ff"/>
+              <stop offset=".52" stop-color="#4ee3c1"/>
+              <stop offset="1" stop-color="#c8f032"/>
+            </linearGradient>
+            <linearGradient id="mcGradBottom" gradientUnits="userSpaceOnUse" x1="0" y1="238" x2="0" y2="342">
+              <stop offset="0" stop-color="#fff033"/>
+              <stop offset=".55" stop-color="#ff9400"/>
+              <stop offset="1" stop-color="#ff4d4d"/>
+            </linearGradient>
+            <linearGradient id="mcGlossTop" gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2="118">
+              <stop offset="0" stop-color="#ffffff" stop-opacity=".9"/>
+              <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+            </linearGradient>
+            <linearGradient id="mcGlossBottom" gradientUnits="userSpaceOnUse" x1="0" y1="240" x2="0" y2="304">
+              <stop offset="0" stop-color="#ffffff" stop-opacity=".9"/>
+              <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <g class="mc-shadow" fill="#101528" stroke="#101528" transform="translate(4 5)">
+            <text x="151" y="170" font-size="166" stroke-width="50" transform="rotate(-7 151 110)">M</text>
+            <text x="237" y="158" font-size="118" stroke-width="35" transform="rotate(3 237 116)">I</text>
+            <text x="306" y="166" font-size="134" stroke-width="40" transform="rotate(-3 306 118)">S</text>
+            <text x="393" y="160" font-size="128" stroke-width="38" transform="rotate(4 393 114)">S</text>
+            <text x="454" y="164" font-size="118" stroke-width="35" transform="rotate(-2 454 122)">I</text>
+            <text x="531" y="158" font-size="138" stroke-width="41" transform="rotate(3 531 108)">O</text>
+            <text x="633" y="167" font-size="132" stroke-width="40" transform="rotate(-4 633 119)">N</text>
+            <text x="112" y="340" font-size="116" stroke-width="35" transform="rotate(-7 112 298)">C</text>
+            <text x="189" y="331" font-size="96" stroke-width="29" transform="rotate(3 189 296)">O</text>
+            <text x="271" y="338" font-size="104" stroke-width="31" transform="rotate(-3 271 301)">M</text>
+            <text x="345" y="333" font-size="94" stroke-width="28" transform="rotate(4 345 299)">P</text>
+            <text x="402" y="339" font-size="90" stroke-width="27" transform="rotate(-4 402 307)">L</text>
+            <text x="458" y="331" font-size="96" stroke-width="29" transform="rotate(2 458 296)">E</text>
+            <text x="520" y="336" font-size="94" stroke-width="28" transform="rotate(5 520 302)">T</text>
+            <text x="581" y="332" font-size="96" stroke-width="29" transform="rotate(-2 581 297)">E</text>
+            <text x="631" y="328" font-size="116" stroke-width="35" transform="rotate(20 631 286)">!</text>
+            <text x="672" y="338" font-size="112" stroke-width="34" transform="rotate(27 672 298)">!</text>
+          </g>
+          <g class="mc-white" fill="#ffffff" stroke="#ffffff">
+            <text x="151" y="170" font-size="166" stroke-width="34" transform="rotate(-7 151 110)">M</text>
+            <text x="237" y="158" font-size="118" stroke-width="24" transform="rotate(3 237 116)">I</text>
+            <text x="306" y="166" font-size="134" stroke-width="27" transform="rotate(-3 306 118)">S</text>
+            <text x="393" y="160" font-size="128" stroke-width="26" transform="rotate(4 393 114)">S</text>
+            <text x="454" y="164" font-size="118" stroke-width="24" transform="rotate(-2 454 122)">I</text>
+            <text x="531" y="158" font-size="138" stroke-width="28" transform="rotate(3 531 108)">O</text>
+            <text x="633" y="167" font-size="132" stroke-width="27" transform="rotate(-4 633 119)">N</text>
+            <text x="112" y="340" font-size="116" stroke-width="24" transform="rotate(-7 112 298)">C</text>
+            <text x="189" y="331" font-size="96" stroke-width="20" transform="rotate(3 189 296)">O</text>
+            <text x="271" y="338" font-size="104" stroke-width="21" transform="rotate(-3 271 301)">M</text>
+            <text x="345" y="333" font-size="94" stroke-width="19" transform="rotate(4 345 299)">P</text>
+            <text x="402" y="339" font-size="90" stroke-width="18" transform="rotate(-4 402 307)">L</text>
+            <text x="458" y="331" font-size="96" stroke-width="20" transform="rotate(2 458 296)">E</text>
+            <text x="520" y="336" font-size="94" stroke-width="19" transform="rotate(5 520 302)">T</text>
+            <text x="581" y="332" font-size="96" stroke-width="20" transform="rotate(-2 581 297)">E</text>
+            <text x="631" y="328" font-size="116" stroke-width="24" transform="rotate(20 631 286)">!</text>
+            <text x="672" y="338" font-size="112" stroke-width="23" transform="rotate(27 672 298)">!</text>
+          </g>
+          <g class="mc-fill" fill="url(#mcGradTop)" stroke="#1d9e8f">
+            <text x="151" y="170" font-size="166" stroke-width="2" transform="rotate(-7 151 110)">M</text>
+            <text x="237" y="158" font-size="118" stroke-width="2" transform="rotate(3 237 116)">I</text>
+            <text x="306" y="166" font-size="134" stroke-width="2" transform="rotate(-3 306 118)">S</text>
+            <text x="393" y="160" font-size="128" stroke-width="2" transform="rotate(4 393 114)">S</text>
+            <text x="454" y="164" font-size="118" stroke-width="2" transform="rotate(-2 454 122)">I</text>
+            <text x="531" y="158" font-size="138" stroke-width="2" transform="rotate(3 531 108)">O</text>
+            <text x="633" y="167" font-size="132" stroke-width="2" transform="rotate(-4 633 119)">N</text>
+          </g>
+          <g class="mc-fill" fill="url(#mcGradBottom)" stroke="#ff6a00">
+            <text x="112" y="340" font-size="116" stroke-width="2" transform="rotate(-7 112 298)">C</text>
+            <text x="189" y="331" font-size="96" stroke-width="2" transform="rotate(3 189 296)">O</text>
+            <text x="271" y="338" font-size="104" stroke-width="2" transform="rotate(-3 271 301)">M</text>
+            <text x="345" y="333" font-size="94" stroke-width="2" transform="rotate(4 345 299)">P</text>
+            <text x="402" y="339" font-size="90" stroke-width="2" transform="rotate(-4 402 307)">L</text>
+            <text x="458" y="331" font-size="96" stroke-width="2" transform="rotate(2 458 296)">E</text>
+            <text x="520" y="336" font-size="94" stroke-width="2" transform="rotate(5 520 302)">T</text>
+            <text x="581" y="332" font-size="96" stroke-width="2" transform="rotate(-2 581 297)">E</text>
+            <text x="631" y="328" font-size="116" stroke-width="2" transform="rotate(20 631 286)">!</text>
+            <text x="672" y="338" font-size="112" stroke-width="2" transform="rotate(27 672 298)">!</text>
+          </g>
+          <g class="mc-gloss" fill="url(#mcGlossTop)" stroke="none" opacity=".5">
+            <text x="151" y="170" font-size="166" stroke-width="0" transform="rotate(-7 151 110)">M</text>
+            <text x="237" y="158" font-size="118" stroke-width="0" transform="rotate(3 237 116)">I</text>
+            <text x="306" y="166" font-size="134" stroke-width="0" transform="rotate(-3 306 118)">S</text>
+            <text x="393" y="160" font-size="128" stroke-width="0" transform="rotate(4 393 114)">S</text>
+            <text x="454" y="164" font-size="118" stroke-width="0" transform="rotate(-2 454 122)">I</text>
+            <text x="531" y="158" font-size="138" stroke-width="0" transform="rotate(3 531 108)">O</text>
+            <text x="633" y="167" font-size="132" stroke-width="0" transform="rotate(-4 633 119)">N</text>
+          </g>
+          <g class="mc-gloss" fill="url(#mcGlossBottom)" stroke="none" opacity=".5">
+            <text x="112" y="340" font-size="116" stroke-width="0" transform="rotate(-7 112 298)">C</text>
+            <text x="189" y="331" font-size="96" stroke-width="0" transform="rotate(3 189 296)">O</text>
+            <text x="271" y="338" font-size="104" stroke-width="0" transform="rotate(-3 271 301)">M</text>
+            <text x="345" y="333" font-size="94" stroke-width="0" transform="rotate(4 345 299)">P</text>
+            <text x="402" y="339" font-size="90" stroke-width="0" transform="rotate(-4 402 307)">L</text>
+            <text x="458" y="331" font-size="96" stroke-width="0" transform="rotate(2 458 296)">E</text>
+            <text x="520" y="336" font-size="94" stroke-width="0" transform="rotate(5 520 302)">T</text>
+            <text x="581" y="332" font-size="96" stroke-width="0" transform="rotate(-2 581 297)">E</text>
+            <text x="631" y="328" font-size="116" stroke-width="0" transform="rotate(20 631 286)">!</text>
+            <text x="672" y="338" font-size="112" stroke-width="0" transform="rotate(27 672 298)">!</text>
+          </g>
+        </svg>
+    <div class="bb-title" id="bbTitle">WAVE CLEAR!</div>
+    <div class="bb-sub" id="bbSub"></div>
+    <div class="bb-btns">
+      <button id="retryBtn" type="button">もう一度遊ぶ</button>
+      <button id="bannerMissionBtn" type="button">ミッション選択へ</button>
+    </div>
+  </div>
+</div>
+<!-- ボス戦突入 WARNING（ドラゴンエンブレム：外周回転＋中央脈動の2レイヤー） -->
+<div id="warnFx" aria-hidden="true">
+  <div class="warn-dim"></div>
+  <div class="warn-flash"></div>
+  <div class="warn-emblem">
+    <div class="warn-rays"></div>
+    <div class="warn-disc">
+      <img draggable="false" class="warn-back" data-src="assets/ui/boss_warning.webp" alt="" decoding="async">
+      <div class="warn-core"><img draggable="false" data-src="assets/ui/boss_warning.webp" alt="" decoding="async"></div>
+    </div>
+    <span class="warn-spark s1"></span><span class="warn-spark s2"></span>
+    <span class="warn-spark s3"></span><span class="warn-spark s4"></span>
+    <span class="warn-spark s5"></span><span class="warn-spark s6"></span>
+    <span class="warn-spark s7"></span><span class="warn-spark s8"></span>
+  </div>
+</div>
+<!-- ボール回収時の GET!! ポップアップ：大きな「？」ボール＋SVGロゴ。
+     ロゴは1文字ずつ配置（G特大・左傾き／E・T標準／!!は右へ大きく倒す）し、
+     背面=極太黒フチ＋右下影／中間=太い純白フチ／前面=黄→橙グラデーション
+     ＋上端ツヤのレイヤー重ね（paint-order:stroke で文字が潰れない） -->
+<div id="ballGetPop" aria-hidden="true">
+  <div class="bgp-inner">
+    <span class="bgp-burst"></span><span class="bgp-ring"></span>
+    <span class="bgp-spark s1"></span><span class="bgp-spark s2"></span>
+    <span class="bgp-spark s3"></span><span class="bgp-spark s4"></span>
+    <span class="bgp-spark s5"></span><span class="bgp-spark s6"></span>
+    <span class="bgp-spark s7"></span><span class="bgp-spark s8"></span>
+    <div class="bgp-ball"><span class="q-mark">?</span></div>
+    <div class="bgp-txt">
+    <svg viewBox="0 0 340 152" role="img" aria-label="GET!!"
+      font-family="'Arial Black','Arial Rounded MT Bold','Hiragino Maru Gothic ProN','M PLUS Rounded 1c',sans-serif"
+      font-weight="900" text-anchor="middle"
+      stroke-linejoin="round" paint-order="stroke">
+      <defs>
+        <linearGradient id="getGrad" gradientUnits="userSpaceOnUse"
+          x1="0" y1="16" x2="0" y2="122">
+          <stop offset="0" stop-color="#fff352"/>
+          <stop offset=".42" stop-color="#ffcf00"/>
+          <stop offset=".74" stop-color="#ff8800"/>
+          <stop offset="1" stop-color="#ff5500"/>
+        </linearGradient>
+        <linearGradient id="getGloss" gradientUnits="userSpaceOnUse"
+          x1="0" y1="12" x2="0" y2="76">
+          <stop offset="0" stop-color="#ffffff" stop-opacity=".85"/>
+          <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <g class="get-shadow" fill="#101522" stroke="#101522" transform="translate(3 4)">
+        <text x="60" y="114" font-size="94" stroke-width="28" transform="rotate(-9 60 80)">G</text>
+        <text x="132" y="100" font-size="70" stroke-width="23" transform="rotate(-1 132 75)">E</text>
+        <text x="186" y="96" font-size="70" stroke-width="23" transform="rotate(5 186 71)">T</text>
+        <text x="242" y="90" font-size="88" stroke-width="25" transform="rotate(20 242 58)">!</text>
+        <text x="286" y="102" font-size="84" stroke-width="25" transform="rotate(28 286 72)">!</text>
+      </g>
+      <g class="get-white" fill="#ffffff" stroke="#ffffff">
+        <text x="60" y="114" font-size="94" stroke-width="19" transform="rotate(-9 60 80)">G</text>
+        <text x="132" y="100" font-size="70" stroke-width="15" transform="rotate(-1 132 75)">E</text>
+        <text x="186" y="96" font-size="70" stroke-width="15" transform="rotate(5 186 71)">T</text>
+        <text x="242" y="90" font-size="88" stroke-width="17" transform="rotate(20 242 58)">!</text>
+        <text x="286" y="102" font-size="84" stroke-width="17" transform="rotate(28 286 72)">!</text>
+      </g>
+      <g class="get-fill" fill="url(#getGrad)" stroke="#ff6a00">
+        <text x="60" y="114" font-size="94" stroke-width="1.5" transform="rotate(-9 60 80)">G</text>
+        <text x="132" y="100" font-size="70" stroke-width="1.5" transform="rotate(-1 132 75)">E</text>
+        <text x="186" y="96" font-size="70" stroke-width="1.5" transform="rotate(5 186 71)">T</text>
+        <text x="242" y="90" font-size="88" stroke-width="1.5" transform="rotate(20 242 58)">!</text>
+        <text x="286" y="102" font-size="84" stroke-width="1.5" transform="rotate(28 286 72)">!</text>
+      </g>
+      <g class="get-gloss" fill="url(#getGloss)" stroke="none" opacity=".55">
+        <text x="60" y="114" font-size="94" stroke-width="1.5" transform="rotate(-9 60 80)">G</text>
+        <text x="132" y="100" font-size="70" stroke-width="1.5" transform="rotate(-1 132 75)">E</text>
+        <text x="186" y="96" font-size="70" stroke-width="1.5" transform="rotate(5 186 71)">T</text>
+        <text x="242" y="90" font-size="88" stroke-width="1.5" transform="rotate(20 242 58)">!</text>
+        <text x="286" y="102" font-size="84" stroke-width="1.5" transform="rotate(28 286 72)">!</text>
+      </g>
+    </svg>
+    </div>
+  </div>
+</div>
+<!-- 新規導入フロー（Ver.2026-12-26-48）：コレット先生の認定証モーダル＆
+     チュートリアルガイド。既存DOM・IDは不変で、新規IDのみ追加 -->
+<div id="introNameModal" role="dialog" aria-modal="true" aria-label="冒険者登録証" hidden>
+  <div class="intro-cert">
+    <div class="intro-cert-head">
+      <span class="intro-cert-title">冒険者登録証</span>
+      <span class="intro-cert-sub">COIN MASTER CERTIFICATE</span>
+    </div>
+    <div class="intro-cert-body">
+      <div class="intro-colette-wrap">
+        <img draggable="false" class="intro-colette" src="assets/img/colette_sensei.webp" alt="コレット先生" decoding="async">
+        <span class="intro-nameplate">コレット先生</span>
+      </div>
+      <div class="intro-cert-main">
+        <p class="intro-line" id="introLine1">『冒険者登録証』に名前を書いてねん☆（あとから変えられるで！）</p>
+        <p class="intro-line" id="introLine2" hidden></p>
+        <p class="intro-line" id="introLine3" hidden></p>
+        <label class="intro-name-label" for="introNameInput">プレイヤー名（1〜10文字）</label>
+        <input id="introNameInput" type="text" maxlength="10" autocomplete="off"
+          placeholder="冒険者" aria-label="プレイヤー名（1から10文字）">
+        <p class="intro-name-note" id="introNameNote" aria-live="polite"></p>
+        <button id="introNameDecideBtn" type="button">この名前で冒険へ！</button>
+        <button id="introNameCloseBtn" type="button" hidden>やめる</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="tutorialGuide" hidden aria-live="polite">
+  <button id="tutorialSkipBtn" type="button">スキップ ›</button>
+  <!-- 初回無料10連後の編成→クエスト導線（Ver.2026-12-27-52）：
+       右上×でいつでも終了、編成操作中は右上「クエストへ進む」 -->
+  <button id="postGuideCloseBtn" type="button" aria-label="案内を閉じる" hidden>×</button>
+  <button id="postGuideQuestBtn" type="button" hidden>クエストへ進む ＞</button>
+  <!-- 操作フェーズ用1行ミニガイド（Ver.2026-12-27-49）：大吹き出し退避中のみ
+       上部に半透明で表示し、タップは透過する -->
+  <div id="tutorialMini" aria-hidden="true"></div>
+  <div id="tutorialHighlight" aria-hidden="true"><span class="tut-arrow">▼</span></div>
+  <!-- PTMチュートリアル step7 の2対象目（#ptmMapTimer）用（Ver.-54） -->
+  <div id="tutorialHighlight2" aria-hidden="true"><span class="tut-arrow">▼</span></div>
+  <div id="tutorialSkipConfirm" role="alertdialog" aria-label="チュートリアルのスキップ確認" hidden>
+    <div class="tut-confirm-card">
+      <img draggable="false" class="tut-confirm-colette" src="assets/img/colette_sensei.webp" alt="" decoding="async">
+      <div class="tut-confirm-main">
+        <span class="intro-nameplate">コレット先生</span>
+        <p id="tutorialSkipText">ちょっと、先生の授業を飛ばして『初回無料10連ガチャ』へ進んじゃうん？ ……ま、あとから設定でやり直せるから許したげるわよ☆</p>
+        <div class="tut-confirm-btns">
+          <button id="tutorialSkipCancelBtn" type="button">つづける</button>
+          <button id="tutorialSkipOkBtn" type="button">スキップする</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="tut-bubble-row">
+    <div class="tut-colette-wrap">
+      <img draggable="false" class="tut-colette" id="tutorialColetteImg" src="assets/img/colette_sensei.webp" alt="コレット先生" decoding="async">
+    </div>
+    <div class="tut-bubble">
+      <span class="intro-nameplate">コレット先生</span>
+      <p id="tutorialText"></p>
+      <button id="tutorialNextBtn" type="button" hidden>つぎへ ›</button>
+    </div>
+  </div>
+</div>
+
+<!-- プロローグ紙芝居＆出発前タップ待ち（Ver.-51／-52で背景差替）：
+     背景はキャラなしの王城・遺跡（battle-bg）＋暗オーバーレイで
+     コレット先生の二重映りを解消。大きなコレット先生＋下部吹き出しを
+     1枚ずつタップ送り。登録証とは分離し、キーボードで隠れない -->
+<div id="prologueScreen" role="button" tabindex="0" aria-label="プロローグ。タップで次へ" hidden>
+  <img draggable="false" class="prologue-bg" src="assets/battle-bg.webp" alt="" decoding="async">
+  <button id="prologueSkipBtn" type="button">スキップ ›</button>
+  <img draggable="false" class="prologue-colette" id="prologueColetteImg" src="assets/img/colette_sensei.webp" alt="コレット先生" decoding="async">
+  <div class="prologue-bubble">
+    <span class="intro-nameplate">コレット先生</span>
+    <p id="prologueText"></p>
+    <span class="prologue-next" id="prologueNextLabel">つぎへ ›</span>
+  </div>
+</div>
+<div id="introFade" aria-hidden="true"></div>
+
+<div id="cutin" aria-hidden="true">
+  <div class="cutin-dim"></div>
+  <div class="cutin-band" aria-hidden="true">
+    <div class="cutin-lines"></div>
+    <div class="cutin-particles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
+  <figure id="cutinFigure"><img draggable="false" id="cutinImg" src="assets/monsters/wood_sr.webp" alt="" loading="lazy" decoding="async"><div id="cutinFallback"><div><div class="cf-name"></div><div class="cf-skill"></div></div></div></figure>
+  <div class="cutin-head"><span id="cutinName"></span><span id="cutinRarity"></span></div>
+  <div class="cutin-plate"><div class="cp-label">SKILL!!</div><div id="cutinSkillName"></div><div id="cutinSkillDesc"></div></div>
+  <div class="cutin-flash" id="cutinFlash"></div>
+</div>
+
+<!-- 歯車メニュー（Ver.2026-12-25-23：設定／遊び方／検証の3タブ。
+     既存DOM・ID（soundBtn／resetBtn／tuneBtn／panel／物理7スライダー／
+     ecoModeBtn／ptmTest60Btn／ptmForceGimmickSel／onTable／dataResetBtn／
+     menuPwaBtn）は再生成・複製せずそのまま各タブへ移設） -->
+<div id="menuModal" role="dialog" aria-modal="true" aria-label="メニュー">
+  <div class="menu-card">
+    <div class="menu-head"><h2 class="outline">メニュー</h2>
+      <button id="menuClose" type="button" aria-label="メニューを閉じる">✕</button></div>
+    <div class="menu-tabs" role="tablist" aria-label="メニューのタブ">
+      <button id="menuTabSettings" class="menu-tab active" type="button" role="tab"
+        aria-selected="true" aria-controls="menuPanelSettings" data-menu-tab="settings">設定</button>
+      <button id="menuTabHelp" class="menu-tab" type="button" role="tab"
+        aria-selected="false" aria-controls="menuPanelHelp" data-menu-tab="help">遊び方</button>
+      <button id="menuTabDev" class="menu-tab" type="button" role="tab"
+        aria-selected="false" aria-controls="menuPanelDev" data-menu-tab="dev">検証</button>
+    </div>
+    <div id="menuConfirm" class="menu-confirm" hidden role="alertdialog"
+      aria-labelledby="menuConfirmTitle" aria-describedby="menuConfirmBody">
+      <p id="menuConfirmTitle" class="menu-confirm-title"></p>
+      <p id="menuConfirmBody" class="menu-confirm-body"></p>
+      <div class="menu-confirm-btns">
+        <button id="menuConfirmCancel" type="button">やめる</button>
+        <button id="menuConfirmOk" type="button">実行する</button>
+      </div>
+    </div>
+
+    <!-- タブ①：設定 -->
+    <section id="menuPanelSettings" class="menu-panel active" role="tabpanel" aria-labelledby="menuTabSettings">
+      <div id="menuBattleActions" class="opt-section menu-battle-actions" hidden>
+        <h3>バトル</h3>
+        <button id="menuResumeBtn" class="menu-wide-btn primary" type="button">バトルを再開</button>
+        <div class="menu-btns menu-action-row">
+          <button id="resetBtn" type="button">最初からやり直す</button>
+          <button id="menuRetreatBtn" type="button">中断して戻る</button>
+        </div>
+        <p id="menuBattleNote" class="menu-note" hidden>クリア演出中は「最初からやり直す」「中断して戻る」を選べません</p>
+      </div>
+      <div class="opt-section" aria-label="音と動作">
+        <h3>音と動作</h3>
+        <div class="opt-row">
+          <span class="opt-label">サウンド
+            <small>BGMと効果音のオン・オフ</small></span>
+          <button id="soundBtn" class="opt-toggle on" type="button" aria-pressed="true" aria-label="音のオン・オフ">ON</button>
+        </div>
+        <div class="opt-row">
+          <span class="opt-label">省電力モード<br>（電池消費を抑える）
+            <small>描画30fps・解像度上限1.0・常時アニメ停止。コインやプッシャーの速さは変わりません</small></span>
+          <button id="ecoModeBtn" class="opt-toggle" type="button" aria-pressed="false" aria-label="省電力モードのオン・オフ">OFF</button>
+        </div>
+      </div>
+      <div class="opt-section" id="menuIntroActions" aria-label="プレイヤー名とチュートリアル">
+        <h3>冒険者登録</h3>
+        <div class="opt-row">
+          <span class="opt-label">プレイヤー名
+            <small>現在：<b id="menuPlayerName">冒険者</b>（1〜10文字）</small></span>
+          <button id="menuNameChangeBtn" class="opt-toggle" type="button">変更</button>
+        </div>
+        <button id="menuTutorialReplayBtn" class="menu-wide-btn" type="button">チュートリアルをもう一度遊ぶ</button>
+        <button id="menuPtmTutorialReplayBtn" class="menu-wide-btn" type="button">PTMの遊び方（チュートリアル）を見る</button>
+        <p class="menu-note">再体験はセーブデータ・手持ち・進行に影響しません（バトル中は表示されません）</p>
+      </div>
+      <div class="menu-btns menu-pwa-row">
+        <button id="menuPwaBtn" type="button">ホーム画面に追加する（全画面・オフライン）</button>
+      </div>
+      <div id="pwaGuide" role="note" aria-label="ホーム画面への追加案内">
+        <span class="pwa-txt"><b>ホーム画面に追加</b>すると全画面・オフラインで起動できます。<span id="pwaGuideHow">Safariで開いてから追加してください</span><span class="pwa-status" id="pwaStatus"></span></span>
+        <button id="pwaHowBtn" type="button">追加のしかた</button>
+        <button id="pwaInstallBtn" type="button">追加する</button>
+        <button id="pwaGuideClose" type="button" aria-label="案内を閉じる">×</button>
+        <div id="pwaSteps"></div>
+        <div id="pwaCopyRow">
+          <input id="pwaCopyUrl" type="text" readonly aria-label="専用ページのURL（長押しでコピー）" />
+        </div>
+      </div>
+      <div class="menu-danger" aria-label="セーブデータの初期化">
+        <h3>⚠ セーブデータ初期化</h3>
+        <p>所持モンスター・編成・所持コイン・珠の進捗・レコードがすべて初期状態に戻ります。元に戻せません。</p>
+        <button id="dataResetBtn" class="data-reset-btn menu-data-reset" type="button">セーブデータ初期化</button>
+      </div>
+    </section>
+
+    <!-- タブ②：遊び方（最新仕様・6カテゴリ折りたたみ） -->
+    <section id="menuPanelHelp" class="menu-panel" role="tabpanel" aria-labelledby="menuTabHelp" hidden>
+      <details class="help-cat" open>
+        <summary>1. 基本操作・攻撃とコンボ</summary>
+        <div class="help-body">
+          <p>クエストは<b>エリア一覧 → 難易度選択</b>の2階層です。エリアを選んで初級・中級・上級のカードをタップするとバトル開始。クリア後はリザルトで獲得コイン・EXP・最大コンボ・クリアタイムが表示され、ゲットした珠が自動で開きます。</p>
+          <p>台をタップするとコインが一番奥へ落ちます。投入にクールダウンはなく、<b>マルチタップ連打した回数だけ</b>降ります（通常時の長押しでは連続投入されません）。投入のたびに敵のカウントが減るので、入れ続けるほど敵の攻撃が近づきます。</p>
+          <p>手前に落ちたコインは、その真下のレーンのモンスターだけをチャージします。カード上部のドット（必要コイン数1〜3）が貯まるとターゲットの敵へ通常攻撃し、超過分は持ち越されます。敵をタップするとターゲットを指定できます。パーティHPは編成5体のHP合計です。</p>
+          <p>敵HPバーの横の数字は「あと何回投入したら攻撃してくるか」です。0になると<b>ATTACK!</b>が出て約3秒後に着弾します。その間コイン投入とスキル発動はどちらもロックされます（着弾後に解除）。</p>
+          <p>短時間にヒットを重ねるとコンボが伸び、<b>5ヒットごとにダメージ+10%（最大2.0倍）</b>。クリティカルは1.8倍です。WAVEは3〜5ラウンドで最後はボスのFINAL ROUND。WAVEクリア時はHPが回復します（初級25%／中級20%／上級15%）。</p>
+          <p>右上の歯車メニューを開いている間は、物理・敵カウント・演出タイマーまで<b>完全一時停止</b>します。バトル中はメニューから「最初からやり直す」「中断して戻る」も選べます。</p>
+        </div>
+      </details>
+      <details class="help-cat">
+        <summary>2. 属性相性とモンスタースキル</summary>
+        <div class="help-body">
+          <p>属性相性は<b>火→木・水→火・木→水・光⇔闇</b>が有利でダメージ<b>1.5倍（WEAK!）</b>、不利は0.75倍です。敵の属性を見て編成を変えると有利に戦えます。</p>
+          <p>各レーンにコインが落ちるごとにスキルゲージが貯まり、レア度別に<b>N20枚／R28枚／SR40枚／SSR50枚</b>で満タンになってストックが1回分貯まります（上限1、効果中もゲージは貯まります）。<b>光ったカードをタップで発動</b>し、約1秒のカットイン（画面タップで即スキップ可）のあと効果が出ます。</p>
+          <p><b>スキルBOX</b>（三日月マーク）を手前に落とすと、通常・PTMとも<b>落ちたレーンのモンスターだけ</b>が発動可能になります。BOXは開始時に初級2個／中級1個／上級0個、PTMは全階層の部屋にランダムレーンで1個が置かれ、その後は敵撃破時のみドロップします（通常25%／門番・ボス50%、盤面上は最大2個、4体連続未出現で次は確定）。</p>
+          <p>代表的なスキル：<b>両壁</b>（10秒、横落ち防止）・<b>終焉衝</b>（シャドウドラゴン。一回きりの大押し出し）・<b>神威衝</b>（ゴッドドラゴン。10秒、高速＋手前まで押し出す）・<b>台パン</b>（一撃の衝撃で落ちかけを跳ねさせる）・<b>時間凍結</b>（アクアドラゴン。5秒、敵の攻撃カウント停止。プッシャーは通常通りで、0.5秒長押しの自動連打が解禁。盤面ギミックの凍結とは別）。盤面系では<b>左壁／右壁</b>（リーフホーン／オブシナイト。片側だけ12秒）・<b>幻影壁</b>（10秒、横落ちしたコイン・珠・BOX・結晶を上段へワープ還元。ボム・マグマは対象外）・<b>お宝ポン！</b>（珠・BOX・結晶を手前へ跳ね上げ）・<b>大海震</b>（クラーケス。ボムを即解除してコイン化し、プッシャーを止めて大波でタメてから引き潮で手前へゴッソリ回収する単発スキル）・<b>獄炎引力</b>（ヘルベロス。マグマ玉を一掃し、炎のコアに最大20個を球状に集め、塊ごと転がして押し出す）・<b>スリップ</b>（摩擦低下で滑りやすく）。連動系では<b>クリ率UP</b>・<b>コンボブースト</b>（維持約2.5秒・落下でコンボ+2）・<b>ダブルカウント</b>（落下1枚が攻撃・ゲージ・コンボ2倍。獲得コインは等倍）・<b>全レーン連動</b>（どのレーンに落ちても全5レーンの攻撃チャージが進行。ゲージは落ちたレーン分のみ）などがあります。コイニー等の珠専用N4体は「スキル：なし」で通常攻撃のみです。</p>
+        </div>
+      </details>
+      <details class="help-cat">
+        <summary>3. 3色珠とコンプ報酬</summary>
+        <div class="help-body">
+          <p>各WAVEの敵を全滅させると「？」珠が<b>必ず1個</b>落ちてきます。色は<b>蒼珠88%・紅珠10%・金珠2%</b>。金珠は出現時に黄金フラッシュと専用SEで知らせます。<b>手前へ落とせばゲット、横に落ちたらロスト</b>です（ソロPTMでは珠は出ません）。</p>
+          <p>ステージの枠は初級が<b>蒼1・紅1・金1</b>、中級・上級が<b>蒼2・紅1・金1</b>。リザルト開封では、蒼珠は中・上級のみ左75%・右25%の抽選、それ以外は該当枠100%確定で開きます。枠の中身はすべてNで、蒼珠はそのエリアの既存N、紅珠・金珠はコイニー／パカボック／ジュエルン／きんぴか竜（スキル：なし）です。</p>
+          <p>既に開放済みの枠を引いてもモンスターは獲得できます。<b>全枠を開放すると初回だけコンプ報酬</b>（初級N・エリア1初級のみRのリーフホーン／中級R／上級SR）がもらえます。クエストカードでは未入手枠に？ボールと色名、開放済み枠にはモンスターと枠色が表示されます。</p>
+          <p>初回無料10連ガチャは下部タブのガチャ（未受取時は「無料!」バッジ）から1回だけ引けます。獲得後の通常ガチャは準備中です。珠やガチャで得たモンスターは所持に加わり、被った分は所持数が増えます。</p>
+        </div>
+      </details>
+      <details class="help-cat">
+        <summary>4. エリア別ギミック攻略</summary>
+        <div class="help-body">
+          <p><b>エリア1「王城のコイン遺跡」</b>：ギミックなしの基本エリア。全難易度3WAVEです。</p>
+          <p><b>エリア2「蒼海の海賊船」</b>：<b>時限ボム</b>は数秒で爆発してコインが左右へ吹き飛びます。手前へ落とせば解除できてスキルストックが増えます。<b>波のうねり</b>で周期的にコインが左右へ流れ、上級ボスはHP半分以下で<b>ENRAGED!!</b>（攻撃力とペース上昇）になります。</p>
+          <p><b>エリア3「灼熱の溶岩神殿」</b>（推奨：水・光）：<b>マグマ玉</b>は熱いうちに手前へ落とすとMAGMA BURST!!で敵全体ダメージ＋ストック増。時間切れで黒曜石化すると盤面を塞ぎます。<b>噴火揺れ</b>は30秒サイクルで小刻み→大揺れ。上級ボスはHP半分以下で<b>OVERHEAT!!</b>になります。</p>
+          <p><b>エリア4「月夜の雪原」</b>（推奨：火・光）：<b>凍結</b>中はコインがツルツル滑り、コイン6枚投入か台パン系スキルで<b>氷結クラッシュ</b>（敵全体固定ダメージ＋前方衝撃）。<b>満月</b>中は敵攻撃力1.5倍ですが撃破コイン1.3倍。中級・上級の<b>雪崩</b>は予兆のあと雪の波がコインとBOXを手前へ押し出します（両壁と合わせると大量回収）。上級ボスはHP半分以下で永続満月になります。</p>
+        </div>
+      </details>
+      <details class="help-cat">
+        <summary>5. PTM（パーティタイムモード）と覚醒</summary>
+        <div class="help-body">
+          <p><b>ソロPTM</b>は<b>RANK 10</b>で解放される制限時間3分・12マス探索のオフライン完結モードです。AI仲間3チームと一緒にフロアを進み、門番を倒すと階段が現れて下の階へ進めます。スタミナはありません。初回到達報酬として<b>B3F：ココガニ／B6F：オブシナイト／B9F：ルナオウル</b>が仲間になります。</p>
+          <p>💎<b>覚醒の結晶</b>はソロPTM専用の育成素材です。戦闘部屋の盤面に開幕配置される結晶（通常部屋35%で1個、稀に2個、門番部屋は確定1個）は、<b>敵全滅後はプッシャーが自動で押し出し、手前へ落ちれば獲得、横落ちはロスト</b>です（急ぐ時は「残りを諦めて次へ」で切り上げ可能）。スキルストックと力の泉は階段を降りても次の階へ引き継ぎます。門番撃破のフロア確定（B1-2F:2個／B3-5F:3個／B6F以降:4個、3の倍数階は1.3倍切り上げ）と、仲間AIの部屋クリア時3%発見でも増えます。宝箱からは結晶は出ません。</p>
+          <p>集めた結晶と所持銀コインで、ホームの結晶プレート／編成／図鑑の<b>＋覚醒</b>から全モンスターを1段階覚醒（N+／R+／SR+／SSR+）できます。コストは結晶10/24/50/90＋コイン500/1500/4000/8000。HP・ATKアップ（×1.50/1.40/1.35/1.30）、スキルゲージ軽減（N18／R25／SR36／SSR45枚）、スキル性能アップが付き、覚醒済みは金〜虹ホログラム枠になります。</p>
+        </div>
+      </details>
+      <details class="help-cat">
+        <summary>6. スリープ途中保存と復帰</summary>
+        <div class="help-body">
+          <p>通常クエストのバトル中に画面を消したりアプリを切り替えると、その時点の状態（盤面・敵・HP・スキルストック・保持中の珠など）が<b>自動で保存</b>されます。戻ってきた時に出る「つづきから再開」で<b>再開する</b>を押すまで、敵もタイマーも一切進みません。「最初から」「破棄して戻る」も選べます。</p>
+          <p>クリア・ゲームオーバー・ミッション選択へ戻る・メニューから「中断して戻る」を選ぶと途中保存は消去され、古い続きは出ません。</p>
+          <p>ソロPTMは途中保存の対象外で、代わりに制限時間とAI探索が止まり、復帰時に再開画面が出ます。再開ボタンを押すまで進行しません。</p>
+          <p>音楽が鳴らない場合はiPhoneのマナーモード（消音）を解除し、音量を上げてから画面をもう一度タップしてください。</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- タブ③：検証（ENABLE_DEV_TAB=true のときのみ表示） -->
+    <section id="menuPanelDev" class="menu-panel" role="tabpanel" aria-labelledby="menuTabDev" hidden>
+      <div class="opt-section" aria-label="スキル検証">
+        <h3>スキル検証（セーブ非保存）</h3>
+        <div class="opt-row">
+          <span class="opt-label">全37体 一時仮解放
+            <small>未所持R・SSR含め編成・図鑑・バトル・PTMで使用可。実セーブは書き換えません</small></span>
+          <button id="devUnlockBtn" class="opt-toggle" type="button" aria-pressed="false" aria-label="全37体一時仮解放のオン・オフ">OFF</button>
+        </div>
+        <div class="opt-row">
+          <span class="opt-label">全キャラ 一時＋覚醒
+            <small>倍率・ゲージ18/25/36/45・強化・ホログラム反映。実セーブは書き換えません</small></span>
+          <button id="devAwakenBtn" class="opt-toggle" type="button" aria-pressed="false" aria-label="全キャラ一時覚醒のオン・オフ">OFF</button>
+        </div>
+        <p id="devTestNote" class="menu-note" aria-live="polite">いずれかONの間はセーブ・スリープ保存を停止し、すべてOFFで元の所持・覚醒・編成・RANKへ復元します（バトル／PTMラン／リザルト中は切替不可）</p>
+        <button id="devSkillMaxBtn" class="menu-wide-btn" type="button" disabled>全員スキルゲージMAX（バトル中のみ）</button>
+        <p id="devSkillStatus" class="menu-note" aria-live="polite"></p>
+      </div>
+      <div class="opt-section" aria-label="3色珠テスト">
+        <h3>① 3色珠テスト</h3>
+        <div class="opt-row">
+          <label class="opt-label" for="ballForceSel">珠ドロップ強制
+            <small>メモリ保持のみ。再読み込みで必ず「通常」に戻ります</small></label>
+          <select id="ballForceSel" class="opt-select">
+            <option value="">通常（蒼88/紅10/金2）</option>
+            <option value="blue">蒼珠 100%</option>
+            <option value="red">紅珠 100%</option>
+            <option value="gold">金珠 100%</option>
+          </select>
+        </div>
+        <p id="devDropNote" class="menu-note">盤面へ即テスト投下（通常クエスト中のみ）</p>
+        <div class="dev-drop-row">
+          <button id="devDropBlue" class="dev-drop blue" type="button" disabled>蒼珠を投下</button>
+          <button id="devDropRed" class="dev-drop red" type="button" disabled>紅珠を投下</button>
+          <button id="devDropGold" class="dev-drop gold" type="button" disabled>金珠を投下</button>
+        </div>
+        <button id="devStageResetBtn" class="menu-wide-btn warn" type="button" disabled>現ステージの珠進捗だけリセット</button>
+        <p id="devBallStatus" class="menu-note" aria-live="polite"></p>
+      </div>
+      <div class="opt-section" aria-label="PTMテスト">
+        <h3>② PTMテスト</h3>
+        <p>PTMの動作確認を短時間で行うための設定です。ONの間は画面左端にバッジが出ます。</p>
+        <div class="opt-row">
+          <span class="opt-label">仮RANK 10（PTM解放テスト）
+            <small>メモリ上のみRANK 10＋PTM未視聴にしてホームから解放チュートリアルを通し確認。ON中は本セーブ・到達報酬を一切書き換えず、OFF／再読み込みで元のRANK・視聴状態へ復元します</small></span>
+          <button id="devRank10Btn" class="opt-toggle" type="button" aria-pressed="false" aria-label="仮RANK 10（PTM解放テスト）のオン・オフ">OFF</button>
+        </div>
+        <div class="opt-row">
+          <span class="opt-label">PTM 60秒テスト
+            <small>制限時間1:00／仲間AI高速化／敵HP約50%。自己ベストは更新されません</small></span>
+          <button id="ptmTest60Btn" class="opt-toggle" type="button" aria-pressed="false" aria-label="PTM 60秒テストのオン・オフ">OFF</button>
+        </div>
+        <div class="opt-row">
+          <label class="opt-label" for="ptmForceGimmickSel" style="white-space:nowrap">PTM 強制ギミック
+            <small>B1Fの最初のバトルから即発動（検証用）</small></label>
+          <select id="ptmForceGimmickSel" class="opt-select">
+            <option value="">通常（3フロアごと）</option>
+            <option value="bomb">B1Fから時限ボム</option>
+            <option value="magma">B1Fからマグマ玉＆噴火揺れ</option>
+            <option value="wave">B1Fから波のうねり＋ボム</option>
+            <option value="snow">B1Fから凍結・満月・雪崩（エリア4）</option>
+          </select>
+        </div>
+      </div>
+      <div class="help" style="margin-top:12px">
+        ③ 盤面モニター<br>
+        台の上のコイン（ON TABLE）：<b id="onTable">0</b> 枚
+      </div>
+      <details class="opt-section dev-physics" id="physicsDetails">
+        <summary>④ 物理パラメータ調整</summary>
+        <button id="tuneBtn" type="button" aria-expanded="true">手触りの調整</button>
+        <button id="physicsResetBtn" class="menu-wide-btn" type="button">確定値に戻す</button>
+        <div id="panel" class="open" aria-label="物理の調整">
+          <p>変えた瞬間に台のコイン全部へ反映されます。原作の感覚に近い組み合わせを探してください。「着地の止まり方」は左端が今までのピタッと止まる動きで、右へ動かすほど着地後に少し滑ってから止まります。確定値は厚み0.15／重さ×1.00／摩擦1.10／着地ピタッと／動く速さ×0.60／前後の動き1.70／横の傾斜0.03です。</p>
+          <div class="row"><label for="thick">コインの厚み</label>
+            <input id="thick" type="range" min="0.08" max="0.30" step="0.01" value="0.15"><output id="thickOut">0.15</output></div>
+          <div class="row"><label for="coinWeight">コインの重さ</label>
+            <input id="coinWeight" type="range" min="0.50" max="2.00" step="0.05" value="1.00"><output id="coinWeightOut">×1.00</output></div>
+          <div class="row"><label for="fric">摩擦</label>
+            <input id="fric" type="range" min="0.05" max="1.30" step="0.01" value="1.10"><output id="fricOut">1.10</output></div>
+          <div class="row"><label for="landSlide">着地の止まり方</label>
+            <input id="landSlide" type="range" min="0" max="1" step="0.05" value="0"><output id="landSlideOut">ピタッと</output></div>
+          <div class="row"><label for="speed">動く速さ</label>
+            <input id="speed" type="range" min="0.4" max="2.2" step="0.05" value="0.60"><output id="speedOut">×0.60</output></div>
+          <div class="row"><label for="stroke">前後の動き</label>
+            <input id="stroke" type="range" min="1.0" max="2.0" step="0.1" value="1.70"><output id="strokeOut">1.70</output></div>
+          <div class="row"><label for="slope">横の傾斜</label>
+            <input id="slope" type="range" min="0" max="0.24" step="0.01" value="0.03"><output id="slopeOut">0.03</output></div>
+        </div>
+      </details>
+    </section>
+  </div>
+</div>
+
+<!-- スリープ保存・再開（復帰／再読み込み時に表示し、再開を押すまで進行停止） -->
+<div id="sleepResumeOverlay" role="dialog" aria-modal="true" aria-label="バトルの再開">
+  <div class="sleep-card">
+    <h2 class="sleep-title">つづきから再開</h2>
+    <p class="sleep-sub">プレイ中のバトルを保存しました。<br>再開ボタンを押すまで進行は止まっています。</p>
+    <p class="sleep-info" id="sleepResumeInfo"></p>
+    <button id="sleepResumeBtn" type="button">再開する</button>
+    <div class="sleep-sub-btns">
+      <button id="sleepRestartBtn" type="button">最初から</button>
+      <button id="sleepDiscardBtn" type="button">破棄して戻る</button>
+    </div>
+  </div>
+</div>
+
+<div id="ecoTestBadge" aria-hidden="true"></div>
+<div id="err"></div>
+
+<script>
+/* エラー表示は外部script読み込みより前に登録する。読み込み失敗や
+   構文エラーが起きても最初の原因が上書きで消えないよう、showErrは
+   追記式（最大5行）。本体側 ctx.save.showErr もこれを使う。 */
+window.__errLines = [];
+window.showErr = function showErr(m) {
+  var line = String(m && m.stack ? m.stack : m);
+  if (window.__errLines.indexOf(line) !== -1) return;
+  window.__errLines.push(line);
+  if (window.__errLines.length > 5) window.__errLines.splice(1, window.__errLines.length - 5); /* 1行目（最初の原因）は固定 */
+  var box = document.getElementById("err");
+  if (box) { box.style.display = "block"; box.textContent = window.__errLines.join("\n"); }
+};
+window.addEventListener("error", function (e) {
+  if (e && e.target && e.target !== window && (e.target.src || e.target.href)) {
+    window.showErr("LOAD FAIL: " + (e.target.src || e.target.href));
+  } else {
+    window.showErr((e && (e.message || e.error)) || e);
+  }
+}, true);
+window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
+</script>
+<script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-27-61" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-27-61" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-27-61" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-27-61" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-27-61" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-27-61" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script>
+(function () {
+"use strict";
+/* 起動ブートストラップ（Step 3分離で薄型化）。
+   共通コンテキスト ctx（{ data, state, save, audio, phys, battle,
+   ptm, ui }）をここで生成し、createBattle(ctx) / createPtm(ctx) /
+   createUi(ctx) に同一の ctx を渡す。プリミティブ状態は ctx.state、
+   セーブ・進行・覚醒計算・パーティ管理（saveData / profile /
+   MISSIONS / persistSave / 覚醒計算 / PARTY / SKILLS / currentMission
+   等と省電力・テスト設定保存）は ctx.save の共有コア1箇所に集約し、
+   重複定義しない。音声（audio.js）・物理（physics.js）のフックも
+   この ctx 経由で参照する。初期化順は分離前と同一の結果になるよう
+   共有コア → battle.init → ptm.init → ui.init → 起動時表示・
+   スリープ復元・ループ開始の順で実行する。 */
+var D = window.CPC.DATA;
+var ctx = {
+  data: D, state: {}, save: {}, audio: null, phys: null,
+  battle: {}, ptm: {}, ui: {}
+};
+
+/* ===== 共有コア（ctx.save）：セーブ・進行・覚醒計算・パーティ管理 ===== */
+ctx.save.showErr = window.showErr;
+
+ctx.save.persistEcoTest = function persistEcoTest() {
+  try {
+    localStorage.setItem(ctx.save.ECO_TEST_KEY, JSON.stringify({
+      eco: ctx.state.ecoMode, ptm60: ctx.state.ptmTest60, ptmGimmick: ctx.state.ptmForceGimmick
+    }));
+  } catch (e) {}
+};
+
+ctx.save.ecoCount = function ecoCount(n) { // 省電力時はパーティクル生成数を約半分に
+  return ctx.state.ecoMode ? Math.max(1, Math.ceil(n / 2)) : n;
+};
+
+ctx.save.updateEcoTestBadge = function updateEcoTestBadge() {
+  var el = document.getElementById("ecoTestBadge");
+  if (!el) return;
+  /* TEST系バッジ（TEST 60s／強制ギミック）はソロPTM専用の表示。
+     PTMロビー／探索（マップ）／PTMバトル中だけ出し、通常クエストや
+     ホーム等では出さない（ECO表示は従来どおり全画面）。画面遷移の
+     たびに syncBattleLoop から呼ばれて表示を同期する */
+  var inPtmContext =
+    (typeof ctx.state.screen !== "undefined" &&
+      (ctx.state.screen === "ptmLobby" || ctx.state.screen === "ptmMap" ||
+       (ctx.state.screen === "battle" && typeof ctx.state.ptmRun !== "undefined" &&
+        ctx.state.ptmRun && ctx.state.ptmRun.inBattle)));
+  var parts = [];
+  if (ctx.state.ecoMode) parts.push("ECO");
+  /* テスト系バッジは ENABLE_DEV_TAB=false で丸ごと非表示。
+     珠ドロップ強制中は通常クエストでも左端に色名バッジを出す */
+  var devOn = !!D.ENABLE_DEV_TAB;
+  if (devOn && ctx.state.devRank10) {
+    parts.push("仮RANK10（テスト中・セーブ停止中）");
+  }
+  if (devOn && (ctx.state.devUnlockAll || ctx.state.devAwakenAll)) {
+    parts.push("DEV仮解放中・セーブ停止");
+  }
+  if (devOn && ctx.state.ballForceColor) {
+    parts.push(({ blue: "蒼珠100%", red: "紅珠100%", gold: "金珠100%" })
+      [ctx.state.ballForceColor] || "");
+  }
+  if (devOn && inPtmContext && ctx.state.ptmTest60) parts.push("TEST 60s");
+  if (devOn && inPtmContext && ctx.state.ptmForceGimmick) {
+    parts.push("TEST " + ({ bomb: "ボム", magma: "マグマ", wave: "波+ボム", snow: "雪原" })[ctx.state.ptmForceGimmick]);
+  }
+  parts = parts.filter(Boolean);
+  var text = parts.join(" ・ ");
+  if (el.textContent !== text) el.textContent = text;
+  el.classList.toggle("show", parts.length > 0);
+  el.classList.toggle("test",
+    !!(devOn && (ctx.state.devUnlockAll || ctx.state.devAwakenAll ||
+      ctx.state.devRank10 || ctx.state.ballForceColor ||
+      (inPtmContext && (ctx.state.ptmTest60 || ctx.state.ptmForceGimmick)))));
+};
+
+ctx.save.rendererPixelRatio = function rendererPixelRatio() { // DPR上限：通常1.5／省電力1.0（UIはDOM描画のまま）
+  return Math.min(window.devicePixelRatio || 1, ctx.state.ecoMode ? 1.0 : 1.5);
+};
+
+/* 画像参照は透過立ち絵 battleSprite（assets/monsters/<ID>.webp）に統一
+   （Ver.2026-12-26-26、珠専用N4体も-28で統一し旧フレーム原画は廃止）。
+   敵・編成・図鑑・パーティ・リザルト・ガチャ・スキルカットインは
+   すべて同じ立ち絵を使い、カード類は artPos/artScale の
+   顔〜上半身トリミングで見せる */
+ctx.save.monsterArt = function monsterArt(mon) {
+  return mon.battleSprite;
+};
+
+/* カード等の顔〜上半身トリミング（artPos/artScale 個別指定） */
+ctx.save.monsterArtStyle = function monsterArtStyle(mon) {
+  if (!mon.artPos) return "";
+  return ' style="object-position:' + mon.artPos + ';transform-origin:' +
+    mon.artPos + ';transform:scale(' + mon.artScale + ')"';
+};
+
+ctx.save.elementIconSvg = function elementIconSvg(element) {
+  return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
+    ctx.save.ELEMENT_INFO[element].icon + '"/></svg>';
+};
+
+/* ミッション記録の正規化。Phase2-A：箱は boxes（開放済みbool配列）＋
+   compClaimed（初回コンプ報酬受取済み）で持つ。keepBoxes=false
+   （旧セーブの初回マイグレーション／新規）は旧slotsの事前充填を
+   引き継がず全箱未開放・コンプ未受取から始める */
+ctx.save.cloneMissionRecords = function cloneMissionRecords(src, keepBoxes) {
+  var out = {};
+  Object.keys(ctx.save.INITIAL_MISSION_RECORDS).forEach(function (key) {
+    var base = ctx.save.INITIAL_MISSION_RECORDS[key];
+    var boxCount = (ctx.save.STAGE_BOXES && ctx.save.STAGE_BOXES[key])
+      ? ctx.save.STAGE_BOXES[key].boxes.length : 3;
+    var r = (src && typeof src === "object") ? src[key] : null;
+    if (!r || typeof r !== "object") {
+      out[key] = { cleared: !!base.cleared,
+        recordCoins: base.recordCoins, recordTimeMs: base.recordTimeMs,
+        boxes: Array(boxCount).fill(false), compClaimed: false };
+      return;
+    }
+    var boxes = [];
+    for (var i = 0; i < boxCount; i++) {
+      boxes.push(!!(keepBoxes && Array.isArray(r.boxes) && r.boxes[i]));
+    }
+    out[key] = {
+      cleared: !!r.cleared,
+      recordCoins: Math.max(0, Math.floor(r.recordCoins) || 0),
+      recordTimeMs: Math.max(0, Math.floor(r.recordTimeMs) || 0),
+      boxes: boxes,
+      compClaimed: !!(keepBoxes && r.compClaimed)
+    };
+  });
+  return out;
+};
+
+/* RANK必要EXP（案C・Ver.-36）：全RANK帯で単調増加する二次カーブ。
+   k=rank-1、next=150+100k+25k^2（R1→2:150／R2→3:275／
+   R9→10:2550、R1→10累計10050）。0EXP・逆転は起きない */
+ctx.save.nextExpForRank = function nextExpForRank(rank) {
+  var k = Math.max(1, Math.floor(rank) || 1) - 1;
+  return 150 + 100 * k + 25 * k * k;
+};
+
+ctx.save.initialSaveData = function initialSaveData() {
+  var inventory = {};
+  ctx.save.INITIAL_PARTY.forEach(function (id) {
+    inventory[id] = { owned: true, count: 1, level: 1, exp: 0 };
+  });
+  return { version: 2, inventory: inventory, party: ctx.save.INITIAL_PARTY.slice(),
+           /* 任意パーティ3枠（Ver.-57）：3枠とも初期編成・枠1が有効。
+              party／leaderIndex は有効枠の同期ミラーとして維持する */
+           partyPresets: [0, 1, 2].map(function () {
+             return { party: ctx.save.INITIAL_PARTY.slice(), leaderIndex: 0 };
+           }),
+           activePartySlot: 0,
+           hasClaimedFreeTenPull: false, playerName: "", tutorialDone: false, leaderIndex: 0,
+           postGachaGuideDone: false, ptmTutorialDone: false,
+           awakeningMaterials: 0, ptmDeepest: null,
+           ptmBestFloor: 0, ptmMaxFloor: 0, ptmClaimedFloors: [],
+           awakeningCrystals: 0, ptmSubParties: null,
+           awakened: {}, coins: 0,
+           rank: 1, exp: 0, expNext: 150,
+           boxDropV2Migrated: true,
+           missionRecords: ctx.save.cloneMissionRecords(null, false) };
+};
+
+ctx.save.sanitizeSaveData = function sanitizeSaveData(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  var data = ctx.save.initialSaveData();
+  data.inventory = {};
+  if (raw.inventory && typeof raw.inventory === "object") {
+    Object.keys(raw.inventory).forEach(function (id) {
+      var e = raw.inventory[id];
+      if (!ctx.save.MONSTERS[id] || !e || typeof e !== "object" || !e.owned) return;
+      data.inventory[id] = {
+        owned: true,
+        count: Math.max(1, Math.floor(e.count) || 1),
+        level: Math.max(1, Math.floor(e.level) || 1),
+        exp: Math.max(0, Math.floor(e.exp) || 0)
+      };
+    });
+  }
+  ctx.save.INITIAL_PARTY.forEach(function (id) { // 初期N5体は常に所持を保証する
+    if (!data.inventory[id]) {
+      data.inventory[id] = { owned: true, count: 1, level: 1, exp: 0 };
+    }
+  });
+  /* 任意パーティ3枠（Ver.-57）：各枠は所持・重複なしの5体へ正規化し、
+     不正・不足分は所持キャラで補って空パーティ事故を防ぐ */
+  function sanitizePartyIds(list) {
+    var party = [], seen = {};
+    if (Array.isArray(list)) list.forEach(function (id) {
+      if (ctx.save.MONSTERS[id] && data.inventory[id] && !seen[id] && party.length < 5) {
+        seen[id] = true; party.push(id);
+      }
+    });
+    if (party.length < 5) {
+      ctx.save.INITIAL_PARTY.concat(Object.keys(ctx.save.MONSTERS)).forEach(function (id) {
+        if (party.length < 5 && data.inventory[id] && !seen[id]) {
+          seen[id] = true; party.push(id);
+        }
+      });
+    }
+    return party;
+  }
+  function sanitizeLeaderIndex(value, party) {
+    var li = Math.floor(value);
+    return (li >= 0 && li < 5 && party[li]) ? li : 0;
+  }
+  data.party = sanitizePartyIds(raw.party);
+  data.hasClaimedFreeTenPull = !!raw.hasClaimedFreeTenPull;
+  /* 新規導入フロー（Ver.-48）：playerNameは1〜10文字（表示は
+     textContent／escapeHtmlText経由、未設定フォールバック「冒険者」）。
+     tutorialDoneは既存セーブで未定義なら完了済み（true）扱いにして
+     強制突入させず、空セーブ／リセット直後（initialSaveData）の
+     falseだけが導入フローを開始する */
+  data.playerName = (typeof raw.playerName === "string")
+    ? raw.playerName.trim().slice(0, 10) : "";
+  data.tutorialDone = raw.tutorialDone !== false;
+  /* 初回無料10連後の編成→クエスト導線（Ver.-52）：明示保存があれば
+     それを採用し、未定義の既存セーブは tutorialDone=true なら
+     完了済み扱いにして既存プレイヤーへ突然出さない。新規フローは
+     initialSaveData の false が保存され続けるため導線が通る */
+  data.postGachaGuideDone = (typeof raw.postGachaGuideDone === "boolean")
+    ? raw.postGachaGuideDone : data.tutorialDone;
+  /* PTMチュートリアル（Ver.-54）：既存セーブで未定義なら false 扱い。
+     RANK 10 以上の既存プレイヤーにもホームで1回だけ案内し、
+     明示的に true が保存された時だけ完了済みとする */
+  data.ptmTutorialDone = raw.ptmTutorialDone === true;
+  /* リーダー枠（Ver.-51）：0〜4の整数で編成枠を指す時だけ採用し、
+     未定義・範囲外・空き枠は0（一番左）へ安全フォールバック */
+  data.leaderIndex = sanitizeLeaderIndex(raw.leaderIndex, data.party);
+  /* 任意パーティ3枠（Ver.-57）：partyPresets 未定義の既存セーブは
+     現行 party／leaderIndex を枠1へ移行し、枠2・枠3へ同内容を
+     コピーする。定義済みなら有効枠を正とし、party／leaderIndex
+     ミラーを有効枠へ同期する（全画面の既存参照互換を維持） */
+  if (Array.isArray(raw.partyPresets) && raw.partyPresets.length) {
+    data.partyPresets = [0, 1, 2].map(function (i) {
+      var preset = raw.partyPresets[i];
+      if (!preset || typeof preset !== "object" || !Array.isArray(preset.party)) {
+        return { party: data.party.slice(), leaderIndex: data.leaderIndex };
+      }
+      var presetParty = sanitizePartyIds(preset.party);
+      return { party: presetParty,
+               leaderIndex: sanitizeLeaderIndex(preset.leaderIndex, presetParty) };
+    });
+    var rawActiveSlot = Math.floor(raw.activePartySlot);
+    data.activePartySlot = (rawActiveSlot >= 0 && rawActiveSlot <= 2)
+      ? rawActiveSlot : 0;
+    data.party = data.partyPresets[data.activePartySlot].party.slice();
+    data.leaderIndex = data.partyPresets[data.activePartySlot].leaderIndex;
+  } else {
+    data.partyPresets = [0, 1, 2].map(function () {
+      return { party: data.party.slice(), leaderIndex: data.leaderIndex };
+    });
+    data.activePartySlot = 0;
+  }
+  data.awakeningMaterials = Math.max(0, Math.floor(raw.awakeningMaterials) || 0);
+  data.ptmDeepest = (typeof raw.ptmDeepest === "number" && raw.ptmDeepest > 0)
+    ? Math.floor(raw.ptmDeepest) : null;
+  /* PTM：最深到達・覚醒の結晶・控えAIチーム編成＆作戦（旧フィールドから移行） */
+  data.ptmBestFloor = Math.max(0, Math.floor(raw.ptmBestFloor) || 0,
+    data.ptmDeepest || 0);
+  data.ptmDeepest = data.ptmBestFloor > 0 ? data.ptmBestFloor : null;
+  /* PTM到達報酬（Ver.-36）：互換フィールド。未定義の旧セーブは
+     最深記録から初期化し、受取済み階層だけを保持する */
+  data.ptmMaxFloor = Math.max(data.ptmBestFloor,
+    Math.floor(raw.ptmMaxFloor) || 0);
+  data.ptmClaimedFloors = Array.isArray(raw.ptmClaimedFloors)
+    ? raw.ptmClaimedFloors.filter(function (f) {
+        return f === 3 || f === 6 || f === 9;
+      }) : [];
+  data.awakeningCrystals = Math.max(0,
+    Math.floor(raw.awakeningCrystals) || 0, data.awakeningMaterials);
+  data.awakeningMaterials = data.awakeningCrystals;
+  /* ＋覚醒済み（モンスターID単位）・所持銀コイン（覚醒コスト消費用に永続化。
+     旧セーブに無ければ従来の初期表示12480から開始） */
+  data.awakened = {};
+  if (raw.awakened && typeof raw.awakened === "object") {
+    Object.keys(raw.awakened).forEach(function (id) {
+      if (ctx.save.MONSTERS[id] && raw.awakened[id]) data.awakened[id] = true;
+    });
+  }
+  data.coins = (typeof raw.coins === "number" && isFinite(raw.coins))
+    ? Math.max(0, Math.floor(raw.coins)) : 12480;
+  data.ptmSubParties = null;
+  if (Array.isArray(raw.ptmSubParties)) {
+    data.ptmSubParties = [0, 1, 2].map(function (i) {
+      var s = raw.ptmSubParties[i] || {};
+      return { mode: s.mode === "sub" ? "sub" : "npc",
+               ids: Array.isArray(s.ids) ? s.ids.slice(0, 5) : [null, null, null, null, null],
+               tactic: typeof s.tactic === "string" ? s.tactic : "balance",
+               name: typeof s.name === "string" ? s.name.trim().slice(0, 12) : "" };
+    });
+  }
+  /* RANK・EXP・ミッション進捗（旧セーブに無ければ初期値で引き継ぐ） */
+  data.rank = (typeof raw.rank === "number" && isFinite(raw.rank))
+    ? Math.max(1, Math.floor(raw.rank)) : 12;
+  data.exp = (typeof raw.exp === "number" && isFinite(raw.exp))
+    ? Math.max(0, Math.floor(raw.exp)) : 580;
+  /* expNextは案C式で常に再計算（保存済みrank・expは維持） */
+  data.expNext = ctx.save.nextExpForRank(data.rank);
+  /* Phase2-Aマイグレーション：所持・コイン・ランク等はそのまま維持し、
+     箱開放状況とコンプ受取だけを1回だけ0から初期化する
+     （boxDropV2Migrated でリロードのたびの再初期化を防ぐ） */
+  data.boxDropV2Migrated = true;
+  data.missionRecords = ctx.save.cloneMissionRecords(raw.missionRecords,
+    !!raw.boxDropV2Migrated);
+  return data;
+};
+
+/* RANK・EXP・ミッション進捗を saveData へ同期する（profile／MISSIONS
+   が正）。リザルト確定・ボール開封・通常の保存のたびに呼ぶ */
+ctx.save.syncProgressToSave = function syncProgressToSave() {
+  if (typeof ctx.save.profile !== "undefined" && ctx.save.profile) {
+    if (typeof ctx.save.profile.rank === "number") {
+      ctx.save.saveData.rank = Math.max(1, Math.floor(ctx.save.profile.rank));
+    }
+    if (typeof ctx.save.profile.exp === "number") {
+      ctx.save.saveData.exp = Math.max(0, Math.floor(ctx.save.profile.exp));
+    }
+    if (typeof ctx.save.profile.expNext === "number" && ctx.save.profile.expNext > 0) {
+      ctx.save.saveData.expNext = Math.floor(ctx.save.profile.expNext);
+    }
+  }
+  if (typeof ctx.save.MISSIONS !== "undefined" && ctx.save.MISSIONS) {
+    var records = {};
+    ctx.save.MISSIONS.forEach(function (m) {
+      var boxCount = (ctx.save.STAGE_BOXES && ctx.save.STAGE_BOXES[m.difficulty])
+        ? ctx.save.STAGE_BOXES[m.difficulty].boxes.length : 3;
+      var boxes = [];
+      for (var bi = 0; bi < boxCount; bi++) {
+        boxes.push(!!(Array.isArray(m.boxes) && m.boxes[bi]));
+      }
+      records[m.difficulty] = {
+        cleared: !!m.cleared,
+        recordCoins: Math.max(0, Math.floor(m.recordCoins) || 0),
+        recordTimeMs: Math.max(0, Math.floor(m.recordTimeMs) || 0),
+        boxes: boxes,
+        compClaimed: !!m.compClaimed
+      };
+    });
+    ctx.save.saveData.missionRecords = records;
+    ctx.save.saveData.boxDropV2Migrated = true;
+  }
+};
+
+/* ===== 検証：一時仮解放／一時＋覚醒（Ver.2026-12-26-33） =====
+   実セーブ（inventory／awakened／party 等）は書き換えず、所持・
+   覚醒の「判定」だけを一時的に全開放として扱う。どちらかONの間は
+   SAVE_KEY／SLEEP_SAVE_KEY への書き込み・削除を完全抑止し、ONに
+   なった瞬間の実状態（saveData／profile／MISSIONS）を退避して、
+   両方OFFで丸ごと復元する（ON中の編成変更・獲得・進捗はメモリ
+   のみで、復元時に未所持キャラが編成へ残らない）。非保存のため
+   リロードでも既定OFF＋実セーブのまま。ENABLE_DEV_TAB=false では
+   判定・遮断・UIとも一切働かない。切替はバトル／PTMラン／
+   リザルト中は不可（進行中状態との不整合防止） */
+ctx.save.devTestActive = function devTestActive() {
+  return !!(D.ENABLE_DEV_TAB &&
+    (ctx.state.devUnlockAll || ctx.state.devAwakenAll ||
+     ctx.state.devRank10));
+};
+
+ctx.save.devToggleBlocked = function devToggleBlocked() {
+  if (!D.ENABLE_DEV_TAB) return true;
+  var s = ctx.state.screen;
+  if (s === "battle" || s === "result" || s === "ptmResult" ||
+      s === "ptmMap") return true;
+  if (ctx.state.ptmRun && !ctx.state.ptmRun.finished) return true;
+  return false;
+};
+
+ctx.save.devCaptureSaveState = function devCaptureSaveState() {
+  function clone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  ctx.state.devSaveBackup = {
+    saveData: clone(ctx.save.saveData),
+    profile: clone(ctx.save.profile),
+    missions: clone(ctx.save.MISSIONS)
+  };
+};
+
+ctx.save.devRestoreSaveState = function devRestoreSaveState() {
+  var bak = ctx.state.devSaveBackup;
+  ctx.state.devSaveBackup = null;
+  if (!bak) return;
+  function clone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  /* 参照を保持している箇所があるため、オブジェクト／配列の同一性を
+     保ったまま中身だけ退避時点へ戻す */
+  var sd = ctx.save.saveData, restored = clone(bak.saveData);
+  Object.keys(sd).forEach(function (k) { delete sd[k]; });
+  Object.keys(restored).forEach(function (k) { sd[k] = restored[k]; });
+  if (ctx.save.profile && bak.profile) {
+    var prof = clone(bak.profile);
+    Object.keys(ctx.save.profile).forEach(function (k) {
+      delete ctx.save.profile[k];
+    });
+    Object.keys(prof).forEach(function (k) { ctx.save.profile[k] = prof[k]; });
+  }
+  if (Array.isArray(ctx.save.MISSIONS) && Array.isArray(bak.missions)) {
+    var missions = clone(bak.missions);
+    ctx.save.MISSIONS.length = 0;
+    missions.forEach(function (m) { ctx.save.MISSIONS.push(m); });
+  }
+  /* 編成は実セーブの元編成へ（sanitize済み退避値）。下書き・選択中
+     キャラも未所持が残らないよう寄せる。3枠・有効枠も退避値のまま
+     復元され、DEV中に組んだ編成は本セーブへ混入しない（Ver.-57） */
+  ctx.save.normalizePartyPresets();
+  ctx.save.syncPartyMirror();
+  ctx.state.draftParty = sd.party.slice();
+  ctx.state.draftLeaderIndex = (typeof ctx.save.leaderIndex === "function")
+    ? ctx.save.leaderIndex() : 0;
+  if (!(ctx.state.selectedSlot >= 0 && ctx.state.selectedSlot < 5)) {
+    ctx.state.selectedSlot = 0;
+  }
+  ctx.state.statusMonsterId = ctx.state.draftParty[ctx.state.selectedSlot];
+  if (ctx.state.dexSelectedId && !ctx.save.isOwned(ctx.state.dexSelectedId)) {
+    ctx.state.dexSelectedId = sd.party[0];
+  }
+  if (ctx.state.awakenSelectedId &&
+      !ctx.save.isOwned(ctx.state.awakenSelectedId)) {
+    ctx.state.awakenSelectedId = null;
+  }
+  if (typeof ctx.ptm.ptmNormalizeSubParties === "function") {
+    ctx.ptm.ptmNormalizeSubParties(); // PTM控えの未所持・重複を空枠へ
+  }
+  ctx.save.applyParty(sd.party);
+};
+
+/* kind: "unlock"（全37体仮解放）／"awaken"（全キャラ一時＋覚醒）／
+   "rank10"（仮RANK 10・PTM解放テスト、Ver.2026-12-27-55）。
+   切替できたら true。すべてOFFになった瞬間に退避状態へ復元する。
+   仮RANK 10はON直前の rank／expNext／ptmTutorialDone を別途退避し、
+   メモリ上のみ rank を10以上・ptmTutorialDone=false へ切り替える
+   （本セーブ書込・PTM到達報酬付与は devTestActive 統合で完全停止）。
+   他のDEVがONのまま仮RANK 10だけOFFにした場合は退避した3項目だけ
+   戻し、最後の1つがOFFになった時点で全体を退避時点へ復元する。
+   OFF→ONで何度でも再テストでき、RANK 10以上・視聴済みでも可 */
+ctx.save.setDevTestFlag = function setDevTestFlag(kind, on) {
+  if (ctx.save.devToggleBlocked()) return false;
+  var key = kind === "awaken" ? "devAwakenAll"
+    : kind === "rank10" ? "devRank10" : "devUnlockAll";
+  on = !!on;
+  if (!!ctx.state[key] === on) return true;
+  /* 新規導入・無料10連後導線の進行中は仮RANK 10をONにしない
+     （ホーム遷移で導線を完了扱いにしてしまわないため） */
+  if (on && kind === "rank10" &&
+      (ctx.state.tutorial || ctx.state.prologue ||
+       ctx.state.introGachaGuide || ctx.state.postGachaGuide)) {
+    return false;
+  }
+  var wasActive = ctx.save.devTestActive();
+  if (on && !wasActive) ctx.save.devCaptureSaveState(); // 最初のONで退避
+  if (on && kind === "rank10") {
+    ctx.state.devRank10Backup = {
+      rank: ctx.save.profile.rank,
+      expNext: ctx.save.profile.expNext,
+      ptmTutorialDone: !!ctx.save.saveData.ptmTutorialDone
+    };
+    if (ctx.save.profile.rank < 10) {
+      ctx.save.profile.rank = 10;
+      ctx.save.profile.expNext = ctx.save.nextExpForRank(10);
+    }
+    ctx.save.saveData.ptmTutorialDone = false; // メモリ上のみ未視聴
+  }
+  ctx.state[key] = on;
+  if (!on && kind === "rank10" && ctx.save.devTestActive() &&
+      ctx.state.devRank10Backup) {
+    /* 他DEV併用中：全体復元はせず rank／視聴状態だけ元へ戻す */
+    ctx.save.profile.rank = ctx.state.devRank10Backup.rank;
+    ctx.save.profile.expNext = ctx.state.devRank10Backup.expNext;
+    ctx.save.saveData.ptmTutorialDone =
+      ctx.state.devRank10Backup.ptmTutorialDone;
+    ctx.state.devRank10Backup = null;
+  }
+  if (!ctx.save.devTestActive()) {
+    ctx.state.devRank10Backup = null;
+    ctx.save.devRestoreSaveState(); // 全OFF：元の所持・覚醒・編成・RANKへ
+  } else {
+    /* 現在編成のHP・ATK・スキル説明・ホログラム／+表記へ即反映 */
+    ctx.save.applyParty(ctx.save.PARTY_IDS);
+  }
+  ctx.save.updateEcoTestBadge();
+  return true;
+};
+
+/* ===== 任意パーティ3枠の同期ミラー（Ver.-57） =====
+   partyPresets[activePartySlot] が正で、既存の party／leaderIndex
+   は常にその同期ミラー。ホーム・クエスト・PTM・覚醒・チュートリアル
+   等の既存参照はミラー経由のまま壊さない。DEV仮モード中もメモリ上
+   だけで動き、本セーブ書込は persistSave 側の既存遮断で止まる */
+ctx.save.normalizePartyPresets = function normalizePartyPresets() {
+  var sd = ctx.save.saveData;
+  if (!Array.isArray(sd.partyPresets) || sd.partyPresets.length !== 3) {
+    var baseParty = (Array.isArray(sd.party) && sd.party.length)
+      ? sd.party.slice(0, 5) : ctx.save.INITIAL_PARTY.slice();
+    var baseLeader = (Math.floor(sd.leaderIndex) >= 0 &&
+      Math.floor(sd.leaderIndex) < 5 && baseParty[Math.floor(sd.leaderIndex)])
+      ? Math.floor(sd.leaderIndex) : 0;
+    sd.partyPresets = [0, 1, 2].map(function () {
+      return { party: baseParty.slice(), leaderIndex: baseLeader };
+    });
+    sd.activePartySlot = 0;
+  }
+  sd.partyPresets = sd.partyPresets.map(function (preset) {
+    var party = (preset && Array.isArray(preset.party))
+      ? preset.party.slice(0, 5) : ctx.save.INITIAL_PARTY.slice();
+    var leader = preset ? Math.floor(preset.leaderIndex) : 0;
+    if (!(leader >= 0 && leader < 5) || !party[leader]) leader = 0;
+    return { party: party, leaderIndex: leader };
+  });
+  var slot = Math.floor(sd.activePartySlot);
+  sd.activePartySlot = (slot >= 0 && slot <= 2) ? slot : 0;
+  return sd.partyPresets;
+};
+ctx.save.activePartyPreset = function activePartyPreset() {
+  ctx.save.normalizePartyPresets();
+  return ctx.save.saveData.partyPresets[ctx.save.saveData.activePartySlot];
+};
+ctx.save.syncPartyMirror = function syncPartyMirror() {
+  var preset = ctx.save.activePartyPreset();
+  ctx.save.saveData.party = preset.party.slice();
+  ctx.save.saveData.leaderIndex = preset.leaderIndex;
+  return preset;
+};
+/* 有効枠へ編成を確定し、ミラーも同時に更新する。空き・重複・
+   未所持（DEV仮解放判定含む）は所持キャラで補って5枠を守る */
+ctx.save.commitActiveParty = function commitActiveParty(ids, leaderIndex) {
+  ctx.save.normalizePartyPresets();
+  var party = [], seen = {};
+  (Array.isArray(ids) ? ids : []).forEach(function (id) {
+    if (ctx.save.MONSTERS[id] && ctx.save.isOwned(id) && !seen[id] &&
+        party.length < 5) {
+      seen[id] = true; party.push(id);
+    }
+  });
+  if (party.length < 5) {
+    ctx.save.INITIAL_PARTY.concat(Object.keys(ctx.save.MONSTERS))
+      .forEach(function (id) {
+        if (party.length < 5 && ctx.save.isOwned(id) && !seen[id]) {
+          seen[id] = true; party.push(id);
+        }
+      });
+  }
+  var leader = Math.floor(leaderIndex);
+  if (!(leader >= 0 && leader < 5) || !party[leader]) leader = 0;
+  var slot = ctx.save.saveData.activePartySlot;
+  ctx.save.saveData.partyPresets[slot] =
+    { party: party.slice(), leaderIndex: leader };
+  ctx.save.syncPartyMirror();
+  return ctx.save.saveData.partyPresets[slot];
+};
+
+ctx.save.persistSave = function persistSave() {
+  if (ctx.save.devTestActive()) return; // DEV仮解放中はSAVE_KEYへ書かない
+  if (ctx.state.tutorial) return; // チュートリアル中は本セーブへ書かない（Ver.-48・非破壊）
+  ctx.save.syncPartyMirror(); // 3枠ミラー不整合を保存前に必ず寄せる（Ver.-57）
+  /* 所持銀コインは profile.coins が正。保存のたびにセーブへ同期する
+     （覚醒コストで消費した分が再読み込みで戻らないように） */
+  if (typeof ctx.save.profile !== "undefined" && ctx.save.profile &&
+      typeof ctx.save.profile.coins === "number") {
+    ctx.save.saveData.coins = Math.max(0, Math.floor(ctx.save.profile.coins));
+  }
+  ctx.save.syncProgressToSave();
+  try { localStorage.setItem(ctx.save.SAVE_KEY, JSON.stringify(ctx.save.saveData)); }
+  catch (e) { /* 保存できなくてもゲームは止めない */ }
+};
+
+ctx.save.isOwned = function isOwned(id) {
+  if (D.ENABLE_DEV_TAB && ctx.state.devUnlockAll && ctx.save.MONSTERS[id]) {
+    return true; // 一時仮解放：判定のみ（inventoryは書き換えない）
+  }
+  var e = ctx.save.saveData.inventory[id];
+  return !!(e && e.owned);
+};
+
+ctx.save.ownedCount = function ownedCount(id) {
+  var e = ctx.save.saveData.inventory[id];
+  if (e && e.owned) return e.count;
+  /* 仮解放中の未所持は所持×1として表示（図鑑詳細の entry 参照も
+     落ちないよう、表示側は ownedCount 経由に寄せる） */
+  return (D.ENABLE_DEV_TAB && ctx.state.devUnlockAll &&
+    ctx.save.MONSTERS[id]) ? 1 : 0;
+};
+
+ctx.save.ownedTypeCount = function ownedTypeCount() {
+  return Object.keys(ctx.save.MONSTERS).filter(ctx.save.isOwned).length;
+};
+
+ctx.save.isAwakened = function isAwakened(id) {
+  if (D.ENABLE_DEV_TAB && ctx.state.devAwakenAll && ctx.save.MONSTERS[id]) {
+    return true; // 一時＋覚醒：判定のみ（awakenedは書き換えない）
+  }
+  return !!(ctx.save.saveData.awakened && ctx.save.saveData.awakened[id]);
+};
+
+ctx.save.rarityLabel = function rarityLabel(mon) { // N+ / R+ / SR+ / SSR+
+  return mon.rarity + (ctx.save.isAwakened(mon.id) ? "+" : "");
+};
+
+ctx.save.effHp = function effHp(mon, awakened) {
+  var on = awakened != null ? awakened : ctx.save.isAwakened(mon.id);
+  return Math.round(mon.hp * (on ? ctx.save.AWAKEN_STAT_MULT[mon.rarity] : 1));
+};
+
+ctx.save.effAtk = function effAtk(mon, awakened) {
+  var on = awakened != null ? awakened : ctx.save.isAwakened(mon.id);
+  return Math.round(mon.atk * (on ? ctx.save.AWAKEN_STAT_MULT[mon.rarity] : 1));
+};
+
+ctx.save.effChargeNeed = function effChargeNeed(mon, awakened) {
+  if (mon.noSkill) return 0; // スキルなし：ゲージ自体を持たない
+  var on = awakened != null ? awakened : ctx.save.isAwakened(mon.id);
+  return on ? ctx.save.AWAKEN_CHARGE_NEED[mon.rarity]
+    : (ctx.battle.CHARGE_NEED_BY_RARITY[mon.rarity] || 20);
+};
+
+ctx.save.effSkillCoins = function effSkillCoins(mon, awakened) { // コイン生成+2枚
+  var on = awakened != null ? awakened : ctx.save.isAwakened(mon.id);
+  /* awakenCoins は確定値で上書き（覚醒時のみコイン生成／12→15枚等） */
+  if (on && mon.awakenCoins) return mon.awakenCoins;
+  if (!mon.coins) return 0;
+  return mon.coins + (on ? 2 : 0);
+};
+
+ctx.save.effHealRate = function effHealRate(mon, awakened) { // 回復+20%
+  if (!mon.healRate) return 0;
+  var on = awakened != null ? awakened : ctx.save.isAwakened(mon.id);
+  if (on && mon.awakenHealRate) return mon.awakenHealRate; // 確定値で上書き
+  return mon.healRate * (on ? 1.2 : 1);
+};
+
+ctx.save.awakenDurBonus = function awakenDurBonus(mon) { // 持続系+1.5秒
+  return ctx.save.isAwakened(mon.id) ? 1.5 : 0;
+};
+
+ctx.save.awakenDelayBonus = function awakenDelayBonus(mon) { // カウント遅延+1
+  return ctx.save.isAwakened(mon.id) ? 1 : 0;
+};
+
+/* スキル説明文の覚醒反映：コイン枚数・回復%・持続秒・遅延カウントを
+   データ値から汎用置換する（awakened指定でビフォー/アフター両方作れる） */
+ctx.save.skillDescEff = function skillDescEff(mon, awakened) {
+  var on = awakened != null ? awakened : ctx.save.isAwakened(mon.id);
+  var desc = mon.skillDesc;
+  if (!on) return desc;
+  if (mon.coins) {
+    desc = desc.replace(/(コインを?)[0-9]+(枚)/,
+      "$1" + ctx.save.effSkillCoins(mon, true) + "$2");
+  } else if (mon.awakenCoins && mon.effect !== "phantomWall" &&
+             mon.effect !== "comboBoost") {
+    desc += "＋盤面にコイン" + mon.awakenCoins + "枚落下";
+  }
+  if (mon.healRate) {
+    desc = desc.replace(/最大HPの[0-9]+%/,
+      "最大HPの" + Math.round(ctx.save.effHealRate(mon, true) * 100) + "%");
+  }
+  if (mon.awakenDuration) {
+    /* 左壁・右壁・幻影壁・スリップ・フロストブレイクと連動系4種・
+       ムーンライト・ハウルは確定値へ置換
+       （説明文の最初の秒数が持続時間） */
+    desc = desc.replace(/[0-9]+(?:\.[0-9]+)?秒/,
+      (mon.awakenDuration % 1 ? mon.awakenDuration.toFixed(1)
+        : String(mon.awakenDuration)) + "秒");
+  } else if (ctx.save.AWAKEN_DURATION_EFFECTS[mon.effect]) {
+    desc = desc.replace(/([0-9]+(?:\.[0-9]+)?)秒/, function (m, n) {
+      var v = parseFloat(n) + 1.5;
+      return (v % 1 ? v.toFixed(1) : String(v)) + "秒";
+    });
+  }
+  if (mon.awakenConvertCoins) {
+    // ボム解除／マグマ消去のコイン化枚数（1個3枚→5枚）
+    desc = desc.replace(/1個につき[0-9]+枚/,
+      "1個につき" + mon.awakenConvertCoins + "枚");
+  }
+  if (mon.effect === "slowTurn") desc = desc.replace("＋5ターン", "＋6ターン");
+  if (mon.effect === "critBuff") desc = desc.replace("＋30%", "＋35%");
+  if (mon.effect === "comboBoost") desc += "＋盤面にコイン2枚落下";
+  if (mon.effect === "bombPeck") desc = desc.replace("＋4秒延長", "＋6秒延長");
+  if (mon.effect === "miniShake") desc = desc.replace("軽く揺らして", "強く揺らして");
+  if (mon.effect === "sumiHide") desc = desc.replace("カウント＋2", "カウント＋3");
+  if (mon.effect === "snowRoll") desc = desc.replace("進捗＋3枚", "進捗＋4枚");
+  if (mon.effect === "abyssDouble") desc = desc.replace("大波動で", "強化した大波動で");
+  if (mon.effect === "moonlightHowl") {
+    desc = desc.replace("カウント＋3", "カウント＋4")
+      .replace("大押し出し", "大押し出し（強化）");
+  }
+  if (mon.effect === "phantomWall") {
+    desc = desc.replace("＋凍結解除", "＋コイン3枚落下＋凍結解除");
+  }
+  if (mon.effect === "treasurePon") {
+    desc = desc.replace("ピョンと跳ねさせる", "ピョンと強く跳ねさせる");
+  }
+  if (mon.effect === "magnet") {
+    desc = desc.replace("最大20個", "最大26個・範囲拡大");
+  }
+  if (mon.effect === "seaQuake") {
+    desc = desc.replace("引き潮で", "さらに強い引き潮で");
+  }
+  if (mon.effect === "frostBreak") {
+    desc = desc.replace("軽めの台パン衝撃", "台パン衝撃（衝撃強化）");
+  }
+  if (mon.effect === "barrier") desc = desc.replace("50%軽減", "65%軽減");
+  if (mon.effect === "taipan") desc = desc.replace("一撃衝撃で", "一撃衝撃（衝撃+25%）で");
+  if (mon.effect === "endPusher") desc += "（押し出し強化）";
+  if (mon.effect === "barrelPush") {
+    desc = desc.replace("ぐっと前進", "ぐっと大きく前進");
+  }
+  return desc;
+};
+
+ctx.save.awakenCostOf = function awakenCostOf(mon) { return ctx.save.AWAKEN_COST[mon.rarity]; };
+
+ctx.save.ownedCrystals = function ownedCrystals() {
+  return Math.max(0, Math.floor(ctx.save.saveData.awakeningCrystals || 0));
+};
+
+ctx.save.canAwaken = function canAwaken(mon) {
+  if (ctx.save.devTestActive()) return false; // DEV中は実覚醒（素材消費）を無効化
+  if (!mon || !ctx.save.isOwned(mon.id) || ctx.save.isAwakened(mon.id)) return false;
+  var cost = ctx.save.awakenCostOf(mon);
+  return ctx.save.ownedCrystals() >= cost.crystals &&
+    (typeof ctx.save.profile !== "undefined" && ctx.save.profile ? ctx.save.profile.coins : 0) >= cost.coins;
+};
+
+/* モンスター入手：新規は owned 登録、被りは count+1（合成素材用。被り自動変換なし） */
+ctx.save.grantMonster = function grantMonster(id) {
+  if (!ctx.save.MONSTERS[id]) return { isNew: false, count: 0 };
+  var e = ctx.save.saveData.inventory[id];
+  if (e && e.owned) {
+    e.count++;
+    ctx.save.persistSave();
+    return { isNew: false, count: e.count };
+  }
+  ctx.save.saveData.inventory[id] = { owned: true, count: 1, level: 1, exp: 0 };
+  ctx.save.persistSave();
+  return { isNew: true, count: 1 };
+};
+
+ctx.save.partyMonster = function partyMonster(lane) { return ctx.save.PARTY[lane]; };
+
+ctx.save.partyTotals = function partyTotals(ids) {
+  var hp = 0, atk = 0;
+  ids.forEach(function (id) {
+    var mon = ctx.save.MONSTERS[id];
+    if (!mon) return; // 所持5体未満のおすすめ下書き（空き枠）は除外
+    hp += ctx.save.effHp(mon); atk += ctx.save.effAtk(mon);
+  });
+  return { hp: hp, atk: atk };
+};
+
+/* 現在のリーダー枠（Ver.-51）：party[leaderIndex] が全画面共通の
+   正。未定義・範囲外・空き枠は0へフォールバックし、保存値も寄せる */
+ctx.save.leaderIndex = function leaderIndex() {
+  var li = Math.floor(ctx.save.saveData.leaderIndex);
+  if (!(li >= 0 && li < 5) || !ctx.save.PARTY[li]) {
+    ctx.save.saveData.leaderIndex = 0;
+    /* 有効枠側も寄せてミラー不整合を残さない（Ver.-57） */
+    if (typeof ctx.save.activePartyPreset === "function") {
+      ctx.save.activePartyPreset().leaderIndex = 0;
+    }
+    return 0;
+  }
+  return li;
+};
+ctx.save.leaderMonster = function leaderMonster() {
+  return ctx.save.PARTY[ctx.save.leaderIndex()] || ctx.save.PARTY[0];
+};
+
+/* 編成をバトルへ反映：レーン順・カード絵・属性色（カード／床／光柱／
+   ダメージ数字／スキルピル）・合計HP・カットイン画像まで一括で追随。
+   まだ生成されていない部品（起動直後）は typeof で安全に飛ばす */
+ctx.save.applyParty = function applyParty(ids) {
+  ctx.save.PARTY_IDS = ids.slice();
+  ctx.save.PARTY = ctx.save.PARTY_IDS.map(function (id) { return ctx.save.MONSTERS[id]; });
+  ctx.save.PARTY_MAX_HP = ctx.save.PARTY.reduce(function (sum, m) { return sum + ctx.save.effHp(m); }, 0);
+  ctx.save.SKILLS = ctx.save.PARTY.map(function (m) {
+    return { name: m.skillName, desc: ctx.save.skillDescEff(m), short: m.short };
+  });
+  if (typeof ctx.save.PLAYER_MAX_HP !== "undefined") ctx.save.PLAYER_MAX_HP = ctx.save.PARTY_MAX_HP;
+  if (typeof ctx.state.playerHp === "number" && ctx.state.playerHp > ctx.save.PLAYER_MAX_HP) {
+    ctx.state.playerHp = ctx.save.PLAYER_MAX_HP;
+  }
+  if (typeof ctx.battle.CUTIN_IMGS !== "undefined") {
+    ctx.battle.CUTIN_IMGS = ctx.save.PARTY.map(function (m) { return m.battleSprite; });
+    ctx.battle.CUTIN_ALTS = ctx.save.PARTY.map(function (m) { return m.name + " " + m.skillName; });
+  }
+  for (var i = 0; i < 5; i++) {
+    var info = ctx.save.ELEMENT_INFO[ctx.save.PARTY[i].element];
+    if (typeof ctx.save.LANE_CSS_COLORS !== "undefined") {
+      ctx.save.LANE_CSS_COLORS[i] = info.color;
+      ctx.save.LANE_CSS_COLORS2[i] = info.color2;
+    }
+    if (typeof ctx.phys.laneFloorMats !== "undefined" && ctx.phys.laneFloorMats[i]) {
+      ctx.phys.laneFloorMats[i].emissive.setHex(info.hex);
+    }
+    if (typeof ctx.state.skillPillEls !== "undefined" && ctx.state.skillPillEls[i]) {
+      ctx.state.skillPillEls[i].style.setProperty("--c", info.color);
+      var label = ctx.state.skillPillEls[i].querySelector("span:nth-child(2)");
+      if (label) label.textContent = ctx.save.PARTY[i].short;
+    }
+    if (typeof ctx.state.laneEls !== "undefined" && ctx.state.laneEls[i]) {
+      var el = ctx.state.laneEls[i], mon = ctx.save.PARTY[i];
+      el.style.setProperty("--c", info.color);
+      el.style.setProperty("--c2", info.color2);
+      var img = el.querySelector(".art img");
+      if (img) {
+        img.src = ctx.save.monsterArt(mon);
+        img.alt = mon.name;
+        var ownArt = !!mon.artPos;
+        img.style.objectPosition = ownArt ? mon.artPos : "50% 40%";
+        img.style.transformOrigin = ownArt ? mon.artPos : "50% 40%";
+        img.style.transform = "scale(" + (ownArt ? mon.artScale : 2.35) + ")";
+      }
+      var rarity = el.querySelector(".rarity");
+      if (rarity) rarity.textContent = ctx.save.rarityLabel(mon);
+      /* バトル／PTM共通のリーダー表示（★マーク＋金枠強調） */
+      var isLeaderLane = i === ctx.save.leaderIndex();
+      el.classList.toggle("is-leader", isLeaderLane);
+      var leaderMark = el.querySelector(".leader-mark");
+      if (!leaderMark) {
+        leaderMark = document.createElement("span");
+        leaderMark.className = "leader-mark";
+        leaderMark.textContent = "★";
+        leaderMark.setAttribute("aria-hidden", "true");
+        el.appendChild(leaderMark);
+      }
+      leaderMark.hidden = !isLeaderLane;
+      el.classList.toggle("awakened", ctx.save.isAwakened(mon.id));
+      var attrIco = el.querySelector(".attr-ico");
+      if (attrIco) attrIco.innerHTML = ctx.save.elementIconSvg(mon.element);
+    }
+  }
+  var lanesBox = document.getElementById("lanes");
+  if (lanesBox) lanesBox.setAttribute("aria-label",
+    "パーティ（左から" + ctx.save.PARTY.map(function (m) { return m.name; }).join("、") +
+    "／リーダーは" + ctx.save.leaderMonster().name + "）");
+  if (typeof ctx.battle.updatePlayerHp === "function" && typeof ctx.state.playerHp === "number") {
+    ctx.battle.updatePlayerHp();
+  }
+  if (typeof ctx.state.laneEls !== "undefined" && ctx.state.laneEls.length &&
+      typeof ctx.battle.updateHud === "function") ctx.battle.updateHud();
+};
+ // ミッション選択で表示中のエリア
+/* MISSIONSは実行中に書き換わるため、INITIAL_MISSIONS（data.js）の
+   ディープコピーを生成して使う（元データを汚さない） */
+ctx.save.cloneInitialMissions = function cloneInitialMissions() {
+  var missions = JSON.parse(JSON.stringify(D.INITIAL_MISSIONS));
+  missions.forEach(function (m) { // Phase2-A：全箱未開放・コンプ未受取で開始
+    var def = D.STAGE_BOXES[m.difficulty];
+    m.boxes = def ? def.boxes.map(function () { return false; }) : [];
+    m.compClaimed = false;
+  });
+  return missions;
+};
+
+ctx.save.currentMission = function currentMission() {
+  if (ctx.state.ptmRun && ctx.state.ptmRun.inBattle && ctx.state.ptmMissionDef) return ctx.state.ptmMissionDef; // PTMバトル中
+  return ctx.save.MISSIONS[ctx.state.currentMissionIndex];
+};
+
+ctx.save.isArea2 = function isArea2() { return !!(ctx.save.currentMission() && ctx.save.currentMission().area === 2); };
+
+ctx.save.isArea3 = function isArea3() { return !!(ctx.save.currentMission() && ctx.save.currentMission().area === 3); };
+
+ctx.save.isArea4 = function isArea4() { return !!(ctx.save.currentMission() && ctx.save.currentMission().area === 4); };
+
+ctx.save.totalWaves = function totalWaves() { return ctx.save.currentDifficulty().waves.length; };
+
+ctx.save.isFinalWave = function isFinalWave() { return ctx.state.wave >= ctx.save.totalWaves(); };
+
+/* 3色珠開封抽選：色に対応する枠のうち、1個なら100%確定
+   （紅珠・金珠・初級蒼珠）、2個なら左75%／右25%（中・上級蒼珠）。
+   戻り値は STAGE_BOXES.boxes の添字 */
+ctx.save.drawStageBoxIndex = function drawStageBoxIndex(difficulty, color) {
+  var def = ctx.save.STAGE_BOXES[difficulty];
+  if (!def) return -1;
+  var idxs = [];
+  def.boxes.forEach(function (b, i) { if (b.color === color) idxs.push(i); });
+  if (!idxs.length) return -1;
+  if (idxs.length === 1) return idxs[0];
+  return Math.random() < 0.75 ? idxs[0] : idxs[1]; // 蒼左75%／蒼右25%
+};
+
+ctx.save.currentDifficulty = function currentDifficulty() {
+  if (ctx.state.ptmRun && ctx.state.ptmRun.inBattle && ctx.state.ptmDiffDef) return ctx.state.ptmDiffDef; // PTMバトル中
+  return ctx.save.STAGE_DIFFICULTY[ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty] ||
+    ctx.save.STAGE_DIFFICULTY.beginner;
+};
+
+
+/* ===== データリセット（2回タップで確定） ===== */
+ctx.save.resetSaveData = function resetSaveData() {
+  if (ctx.save.devTestActive()) return; // DEV仮解放中は初期化も無効
+  ctx.save.saveData = ctx.save.initialSaveData();
+  ctx.save.profile.coins = ctx.save.saveData.coins; // 覚醒・結晶・コインも初期状態へ
+  ctx.save.profile.name = ctx.save.saveData.playerName || "冒険者";
+  ctx.save.profile.rank = ctx.save.saveData.rank; // RANK・EXPも完全初期化
+  ctx.save.profile.exp = ctx.save.saveData.exp;
+  ctx.save.profile.expNext = ctx.save.saveData.expNext;
+  /* ミッション全12件の進捗・レコード・枠を初期定義へ戻す
+     （persistSave の同期で旧進捗が書き戻らないよう保存前に戻す） */
+  var initialMissions = ctx.save.cloneInitialMissions();
+  ctx.save.MISSIONS.length = 0;
+  initialMissions.forEach(function (m) { ctx.save.MISSIONS.push(m); });
+  ctx.save.persistSave();
+  ctx.state.gachaResultEntries = null;
+  ctx.state.draftParty = ctx.save.PARTY_IDS = ctx.save.saveData.party.slice();
+  ctx.state.draftLeaderIndex = 0;
+  ctx.state.selectedSlot = 0;
+  ctx.state.statusMonsterId = ctx.save.saveData.party[0];
+  ctx.save.applyParty(ctx.save.saveData.party);
+  ctx.ui.closeMenuModal(true); // 初期化遷移では止めたタイマーを復活させない
+  if (typeof ctx.battle.clearAllBattleTimersForExit === "function") {
+    ctx.battle.clearAllBattleTimersForExit();
+  }
+  if (typeof ctx.battle.clearSleepSave === "function") ctx.battle.clearSleepSave();
+  ctx.ui.closePartyGachaScreens();
+  ctx.ui.updateMenuActionButtons();
+  ctx.ui.goMissionSelect(); // 盤面を初期状態へ戻す（画面遷移はこの後TOPへ統一）
+  /* リセット直後は完全初回と同じ導線：必ずTOP画面へ戻し、
+     START!!→暗転→メニューBGM→プロローグ紙芝居を通す（Ver.-51）。
+     導入途中のオーバーレイ・チュートリアル状態も残さない */
+  ctx.state.tutorial = null;
+  if (typeof ctx.ui.cancelPtmTutorial === "function") ctx.ui.cancelPtmTutorial();
+  ctx.state.ptmTutorial = null;
+  if (typeof ctx.battle.setPtmTutorialPause === "function") {
+    ctx.battle.setPtmTutorialPause(false);
+  } else ctx.state.ptmTutorialPause = false;
+  ctx.state.prologue = null;
+  ctx.state.introGachaGuide = false;
+  ctx.state.postGachaGuide = null;
+  document.body.classList.remove("tutorial-on");
+  if (typeof ctx.ui.hideTutorialGuide === "function") ctx.ui.hideTutorialGuide();
+  if (typeof ctx.ui.closeNameModal === "function") ctx.ui.closeNameModal();
+  var prologueEl = document.getElementById("prologueScreen");
+  if (prologueEl) prologueEl.hidden = true;
+  var fadeEl = document.getElementById("introFade");
+  if (fadeEl) fadeEl.classList.remove("show");
+  document.getElementById("homeScreen").classList.remove("show");
+  document.getElementById("missionScreen").classList.remove("show");
+  document.getElementById("resultScreen").classList.remove("show");
+  if (typeof ctx.ptm.ptmHideScreens === "function") ctx.ptm.ptmHideScreens();
+  ctx.state.screen = "title";
+  ctx.state.openingActive = true;
+  ctx.state.overlayScreenOpen = false;
+  ctx.state.titleStarted = false;
+  ctx.ui.setBottomNav(false);
+  if (typeof ctx.audio.stopBgm === "function") ctx.audio.stopBgm();
+  document.getElementById("titleScreen").classList.add("show");
+  ctx.battle.syncBattleLoop();
+};
+ // このリザルトでNEW!を付けたID（2体目には付けない）
+/* 図鑑（NEW!判定）は所持データ inventory をそのまま使う。
+   旧図鑑セーブは初回起動時に初期状態へ移行済み（saveData 参照） */
+ctx.save.loadOwnedMonsters = function loadOwnedMonsters() {
+  var owned = {};
+  Object.keys(ctx.save.saveData.inventory).forEach(function (id) {
+    if (ctx.save.isOwned(id)) owned[id] = true;
+  });
+  return owned;
+};
+
+ctx.save.saveOwnedMonsters = function saveOwnedMonsters() { ctx.save.persistSave(); };
+
+ctx.state.errBox = document.getElementById("err");
+
+/* error / unhandledrejection は外部script前の早期登録で処理する */
+
+
+/* ================= 調整パラメータ ================= */
+// 初期値（リセット時もここへ戻る）：厚み0.15／重さ×1.00／摩擦1.10／
+// 着地の止まり方0（ピタッと）／動く速さ×0.60／前後の動き1.70／横の傾斜0.03
+ctx.save.BALL_DEFAULTS = D.BALL_DEFAULTS;
+
+/* 珠ドロップ強制（検証タブ）：メモリ保持のみで localStorage へ
+   保存せず、再読み込み時は必ず通常（空文字）へ戻る */
+ctx.state.ballForceColor = "";
+
+/* 一時仮解放／一時＋覚醒（検証タブ）：メモリ保持のみ・既定OFFで
+   localStorageへ保存せず、再読み込み時は必ずOFFへ戻る */
+ctx.state.devUnlockAll = false;
+ctx.state.devAwakenAll = false;
+ctx.state.devRank10 = false; // 仮RANK 10（PTM解放テスト）もメモリのみ
+ctx.state.devRank10Backup = null;
+ctx.state.devSaveBackup = null;
+
+/* ===== 省電力モード＆テスト検証スイッチ（localStorage保存） =====
+   省電力ON：描画30fps間引き（物理・ロジックは固定1/60秒ステップで
+   速度完全一致）・Canvas解像度上限1.0（通常1.5）・常時CSSアニメ
+   停止（body.eco-mode）・パーティクル半分。
+   テスト：PTM60秒（自己ベスト保護）／強制ギミック（B1Fから発動）。
+   どちらもデフォルトOFF（通常）で、ON中は左端バッジで知らせる */
+ctx.save.ECO_TEST_KEY = "koinwu-li-shi-zuo-eco-test-v1";
+
+ctx.state.ecoMode = false;
+ctx.state.ptmTest60 = false;
+ctx.state.ptmForceGimmick = "";
+
+try {
+  var ecoTestRaw = JSON.parse(localStorage.getItem(ctx.save.ECO_TEST_KEY) || "null");
+  if (ecoTestRaw && typeof ecoTestRaw === "object") {
+    ctx.state.ecoMode = !!ecoTestRaw.eco;
+    ctx.state.ptmTest60 = !!ecoTestRaw.ptm60;
+    if (["bomb", "magma", "wave", "snow"].indexOf(ecoTestRaw.ptmGimmick) >= 0) {
+      ctx.state.ptmForceGimmick = ecoTestRaw.ptmGimmick;
+    }
+  }
+} catch (e) {}
+
+/* ENABLE_DEV_TAB=false（公開時）は保存済みでもPTMテスト設定を
+   無効化する（保存値自体は消さないので true に戻せば復帰する） */
+if (!D.ENABLE_DEV_TAB) {
+  ctx.state.ptmTest60 = false;
+  ctx.state.ptmForceGimmick = "";
+  ctx.state.ballForceColor = "";
+  ctx.state.devUnlockAll = false;
+  ctx.state.devAwakenAll = false;
+  ctx.state.devRank10 = false;
+  ctx.state.devRank10Backup = null;
+  ctx.state.devSaveBackup = null;
+}
+
+if (ctx.state.ecoMode) document.body.classList.add("eco-mode");
+
+/* 歯車メニュー（menuModal）の一時停止ヘルパー。開いている間は
+   物理・ギミック・PTMタイマーを止め、閉じた瞬間に実時間基準を
+   現在時刻へ寄せて経過時間の飛び・ウォッチドッグ誤発火を防ぐ */
+ctx.state.menuOpenedAt = 0;
+
+ctx.state.heldBallColors = [];
+ // ゲットした順に "blue"/"red" を保持（リザルト開封順用）
+ctx.state.pendingBallColors = [];
+ // 抽選済みで落下待ちの「？」ボール（スリープ保存・復元用）
+
+/* 音声システム（assets/js/audio.js）と3D盤面・物理エンジン
+   （assets/js/physics.js）。外部状態は hooks 経由で渡し、参照型は
+   同一インスタンスを共有、プリミティブ状態は phys.state.* を
+   本体と physics.js の両方で読み書きする */
+ctx.audio = window.CPC.createAudio({
+  get combo() { return ctx.state.combo; },
+  get finishPhase() { return ctx.state.finishPhase; },
+  get finishSeMuted() { return ctx.state.finishSeMuted; },
+  get openingActive() { return ctx.state.openingActive; },
+  get sleepPaused() { return ctx.state.sleepPaused; },
+  get sleepOverlayOpen() { return ctx.state.sleepOverlayOpen; },
+  get ptmRun() { return ctx.state.ptmRun; },
+  battleBgmId: function () { return ctx.battle.battleBgmId(); },
+  currentBattleBgmId: function () { return ctx.battle.currentBattleBgmId(); },
+  partyMonster: function (lane) { return ctx.save.partyMonster(lane); }
+});
+
+ctx.phys = window.CPC.createPhysics({
+  get ptmRun() { return ctx.state.ptmRun; },
+  get MISSIONS() { return ctx.save.MISSIONS; },
+  get currentMissionIndex() { return ctx.state.currentMissionIndex; },
+  get swellCamX() { return ctx.state.swellCamX; },
+  get dropPlane() { return ctx.state.dropPlane; },
+  get battleInserted() { return ctx.state.battleInserted; },
+  get tutorial() { return ctx.state.tutorial; }, // WAVE1スキルBOX除外用（Ver.-50）
+  /* 大海震の進行凍結条件：敵攻撃モーション中・WAVE遷移・WARNING中は
+     大波・引き潮も演出も止める（歯車メニュー・カットイン・スリープは
+     物理自体が止まるため対象外） */
+  seaQuakeFrozen: function () {
+    return (typeof ctx.battle.enemyAttackLockActive === "function" &&
+      ctx.battle.enemyAttackLockActive()) ||
+      !!ctx.state.waveTransition || !!ctx.state.warnSeqActive;
+  },
+  updateHud: function () { ctx.battle.updateHud(); },
+  rendererPixelRatio: function () { return ctx.save.rendererPixelRatio(); }
+});
+
+/* スキルは左のレーンから順に割り当て。ストックはタップで発動して1つ減る。
+   ストックがなければ発動しない */
+/* ===== 全21体モンスターデータ（5属性 × N/R/SR の15体＋エリア2の6体） =====
+   need＝通常攻撃に必要なコイン枚数（そのレーンに落ちた分だけ数える）。
+   画像は透過立ち絵 battleSprite に統一（敵・カード・カットイン共通）。
+   未配置でもフォールバック表示。
+   初期編成はNランク5体（火・水・木・光・闇の順）で、所持・編成・
+   初回無料10連フラグは localStorage に保存する。パーティ最大HPは
+   編成全員のHP合計。スキル持ち33体の効果は applySkillEffect に
+   実装済みで、編成を変えるとレーン・色・カットインまで追随する */
+ctx.save.MONSTERS = D.MONSTERS;
+ctx.save.STAGE_BOXES = D.STAGE_BOXES; // セーブ読込（箱数正規化）より前に必要
+
+/* ===== 属性情報（色・アイコン） ===== */
+ctx.save.ELEMENT_INFO = D.ELEMENT_INFO;
+
+
+/* ===== セーブデータ（所持・編成・初回無料10連） =====
+   inventory は将来の合成・進化に備え { owned, count, level, exp }。
+   旧図鑑セーブ（SR等が入った状態）しか無い場合は、新仕様の初期状態
+   （N5体所持・N5体編成・無料10連未受取）へ一度だけ安全に初期化する */
+ctx.save.SAVE_KEY = "koinwu-li-shi-zuo-save-v2";
+
+ctx.save.INITIAL_PARTY = D.INITIAL_PARTY;
+
+/* ミッション進捗・レコードの初期値（MISSIONS定義の初期状態と一致。
+   キー＝mission.difficulty）。既存セーブに無い場合はこの初期状態から
+   引き継ぎ、クリア・ボール開封のたびに saveData へ同期保存する */
+ctx.save.INITIAL_MISSION_RECORDS = {
+  beginner: { cleared: false, recordCoins: 0, recordTimeMs: 0 },
+  middle: { cleared: false, recordCoins: 0, recordTimeMs: 0 },
+  upper: { cleared: false, recordCoins: 0, recordTimeMs: 0 },
+  sea_beginner: { cleared: false, recordCoins: 0, recordTimeMs: 0 },
+  sea_middle: { cleared: false, recordCoins: 0, recordTimeMs: 0 },
+  sea_upper: { cleared: false, recordCoins: 0, recordTimeMs: 0 },
+  volcano_beginner: { cleared: false, recordCoins: 0, recordTimeMs: 0 },
+  volcano_middle: { cleared: false, recordCoins: 0, recordTimeMs: 0 },
+  volcano_upper: { cleared: false, recordCoins: 0, recordTimeMs: 0 },
+  snow_beginner: { cleared: false, recordCoins: 0, recordTimeMs: 0 },
+  snow_middle: { cleared: false, recordCoins: 0, recordTimeMs: 0 },
+  snow_upper: { cleared: false, recordCoins: 0, recordTimeMs: 0 }
+};
+
+ctx.save.saveData = (function loadSaveData() {
+  try {
+    var raw = JSON.parse(localStorage.getItem(ctx.save.SAVE_KEY) || "null");
+    var clean = ctx.save.sanitizeSaveData(raw);
+    if (clean) return clean;
+  } catch (e) { /* 読めない場合は初期状態から始める */ }
+  var fresh = ctx.save.initialSaveData(); // 初回起動／旧セーブからの移行は初期状態
+  try {
+    localStorage.setItem(ctx.save.SAVE_KEY, JSON.stringify(fresh));
+    localStorage.removeItem("koinwu-li-shi-zuo-owned-monsters-v1"); // 旧図鑑は役目終了
+  } catch (e) { /* 保存できない環境ではセッション内だけで保持する */ }
+  return fresh;
+})();
+
+/* ===== ＋覚醒（全モンスター1段階・汎用設計） =====
+   将来モンスターを追加しても、MONSTERSへデータ（rarity/hp/atk/effect/
+   coins/healRate/skillDesc）を足すだけで覚醒対象になる。
+   覚醒済みは saveData.awakened[id] に永続保存し、実効ステータスは
+   effHp/effAtk/effChargeNeed 等を経由して全計算へ反映する */
+ctx.save.AWAKEN_COST = D.AWAKEN_COST;
+
+ctx.save.AWAKEN_STAT_MULT = D.AWAKEN_STAT_MULT;
+
+ctx.save.AWAKEN_CHARGE_NEED = D.AWAKEN_CHARGE_NEED;
+
+ctx.save.AWAKEN_DURATION_EFFECTS = D.AWAKEN_DURATION_EFFECTS;
+
+ctx.save.PARTY_IDS = ctx.save.saveData.party.slice();
+
+ctx.save.PARTY = ctx.save.PARTY_IDS.map(function (id) { return ctx.save.MONSTERS[id]; });
+
+ctx.save.PARTY_MAX_HP = ctx.save.PARTY.reduce(function (sum, m) { return sum + ctx.save.effHp(m); }, 0);
+
+ctx.save.SKILLS = ctx.save.PARTY.map(function (m) {
+  return { name: m.skillName, desc: ctx.save.skillDescEff(m), short: m.short };
+});
+
+/* 属性相性：fire>wood / water>fire / wood>water / light<>dark が1.5倍、
+   その逆が0.75倍、それ以外1.0倍 */
+ctx.save.ELEMENT_CHART = D.ELEMENT_CHART;
+
+/* ================= バトル進行 =================
+   コインが手前に落ちると、落ちたレーンのカードから敵へ属性色の光弾が
+   弧を描いて飛び、着弾で敵HPが減る。全員倒すとWAVE CLEARで次へ進み、
+   3/3を倒すとSTAGE CLEAR。敵のカウントは実タップ数で、コインを1枚
+   投入するごとに1減り（投入していない間は減らない。時間凍結発動中も
+   減らない）、0になると攻撃モーション（予兆→突進／射撃）へ入り
+   約3.0秒後の着弾でプレイヤーHPが減る（着弾前に倒せばキャンセル）。
+   プレイヤーHPが0になったらGAME OVERで、リトライボタンから最初に戻る。 */
+ctx.save.LANE_CSS_COLORS = D.LANE_CSS_COLORS.slice();
+
+ctx.save.LANE_CSS_COLORS2 = D.LANE_CSS_COLORS2.slice();
+
+ctx.save.PLAYER_MAX_HP = ctx.save.PARTY_MAX_HP;
+ // パーティ最大HP＝編成全キャラのHP合計
+/* ===== ミッション選択・リザルト =====
+   画面遷移は screen で管理する：mission（選択）→ battle（開幕演出〜
+   バトル）→ result（クリア後リザルト）。名前・モンスターはすべて
+   オリジナル。難易度差別化（強さ係数・敵構成・初期コイン配置）は
+   STAGE_DIFFICULTY に集約し、従来のミッション倍率（×0.85/1.00/1.15）は
+   廃止した。RANK・EXP・ミッション記録・コイン総数は saveData へ永続化する */
+ctx.state.screen = "title";
+
+ctx.save.profile = { name: ctx.save.saveData.playerName || "冒険者",
+  rank: (typeof ctx.save.saveData.rank === "number" ? ctx.save.saveData.rank : 1),
+  exp: (typeof ctx.save.saveData.exp === "number" ? ctx.save.saveData.exp : 0),
+  expNext: ctx.save.nextExpForRank(
+    typeof ctx.save.saveData.rank === "number" ? ctx.save.saveData.rank : 1),
+  coins: (typeof ctx.save.saveData.coins === "number" ? ctx.save.saveData.coins : 0) };
+
+ctx.save.AREAS = D.AREAS;
+
+ctx.state.selectedArea = 1; // 選択中エリアID（第2層の対象）
+ctx.state.questView = "areas"; // クエスト2階層：areas=エリア一覧／stages=難易度選択
+
+ctx.save.MISSIONS = ctx.save.cloneInitialMissions();
+
+/* 初期ミッション状態は cloneInitialMissions()（INITIAL_MISSIONSの
+   ディープコピー）で復元する。データリセット時も同じ関数を使う */
+
+/* 起動時復元：saveData のミッション進捗・レコード・開放済み枠を反映 */
+(function restoreMissionRecords() {
+  var records = ctx.save.saveData.missionRecords || {};
+  ctx.save.MISSIONS.forEach(function (m) {
+    var r = records[m.difficulty];
+    if (!r) return;
+    m.cleared = !!r.cleared;
+    m.recordCoins = Math.max(0, Math.floor(r.recordCoins) || 0);
+    m.recordTimeMs = Math.max(0, Math.floor(r.recordTimeMs) || 0);
+    var boxCount = (D.STAGE_BOXES[m.difficulty] || { boxes: [] }).boxes.length;
+    m.boxes = [];
+    for (var bi = 0; bi < boxCount; bi++) {
+      m.boxes.push(!!(Array.isArray(r.boxes) && r.boxes[bi]));
+    }
+    m.compClaimed = !!r.compClaimed;
+  });
+})();
+
+ctx.state.currentMissionIndex = 0;
+ // エリア1初級を初期選択にする（段階解放・Ver.-36）
+ctx.state.battleStartAt = 0;
+ctx.state.clearTimeMs = 0;
+ctx.state.clearTimeFrozen = false;
+ // クリアタイム計測（ROUND 1/3開始〜最終敵撃破で確定停止）
+ctx.state.resultCounted = false;
+ // リザルトのEXP・コイン加算を一度だけにする
+/* ===== 3色珠ドロップ（Ver.2026-12-25-24） =====
+   全12ステージの枠構成・コンプ報酬は data.js の STAGE_BOXES が正。
+   盤面の？珠は各WAVE全滅時100%出現・蒼88%／紅10%／金2%（PTM非出現）、
+   開封は蒼珠の中・上級のみ左75%／右25%・他は100%確定、枠中身はすべてN、
+   全枠開放の初回のみコンプ報酬（初級N・エリア1初級のみR／中級R／上級SR） */
+ctx.save.STAGE_BOXES = D.STAGE_BOXES;
+
+/* ===== 難易度差別化（初級・中級・上級） =====
+   ①強さ係数：敵の基礎HP・基礎攻撃力に hpScale／atkScale を掛ける。
+     初級 HP×1.0・攻撃×1.0（初期N5体パーティでちょうどクリアできる基準）
+     中級 HP×1.8・攻撃×1.4（Rキャラを数体編成して挑む想定）
+     上級 HP×4.3・攻撃×2.6（旧×3.2／×2.0からHP約1.34倍・攻撃1.3倍増し。
+       初期N5体ではかなり厳しく、R・SR複数編成＋属性相性・コンボ・
+       スキル連携で攻略する想定）
+   ①' WAVEクリア時のHP回復：waveClearHealRate（パーティ最大HPに対する割合）
+     初級25%／中級20%／上級15%（固定値回復で全回復してしまう不具合の修正）
+   ①'' 敵攻撃カウント（turn＝あと何回タップで攻撃してくるか）
+     全難易度とも通常14〜20／ボス18に統一した（難易度差はHP・攻撃の
+     係数と初期配置で付ける）。同じWAVEの敵同士でカウントが重ならない
+     よう初期値をバラけさせ、攻撃後のリセットでも分散を保つ
+     （dispersedResetTurn）
+   ②敵構成：waves[WAVE][敵]。id はモンスターID（属性・レアリティ・
+     名前は MONSTERS から引く）、slot は左0・中央1・右2、
+     hp／atk は係数を掛ける前の基礎値、turn は実タップ数
+     （あと何回タップで攻撃してくるか。投入していない間は減らない）。
+     基礎値の合計は難易度間でほぼ揃え、強さの差は係数で付ける。
+     初級はN系中心・属性バラけ・標準3WAVE（1/3は2体）、
+     中級はR系混ぜ・1/3から3体同時・火/水/木の属性偏り、
+     上級はR・SR中心で、ボスは高HPのSRドラゴン＋取り巻き。
+   ③初期コイン配置・スキルBOX初期配置はエリア別フォーメーションと
+     難易度別手前ラインで決まる（詳細は collectInitialLayout） */
+ctx.save.STAGE_DIFFICULTY = D.STAGE_DIFFICULTY;
+
+window.CPC.createBattle(ctx);
+window.CPC.createPtm(ctx);
+window.CPC.createUi(ctx);
+ctx.battle.init();
+ctx.ptm.init();
+ctx.ui.init();
+ctx.battle.initWave(1, false, true);
+ // 起動時はミッション選択画面なのでメニュー曲のまま
+ctx.battle.updatePlayerHp();
+
+/* 起動時はホーム画面から。裏の盤面は初期配置で静止させ、
+   スタートのタップで音が有効化されて開幕セットアップ演出が始まる */
+ctx.save.applyParty(ctx.save.PARTY_IDS);
+ // セーブ済み編成をカード・色・合計HPへ反映
+ctx.phys.buildPile();
+
+ctx.ui.renderMission();
+
+ctx.ui.renderHome();
+
+document.getElementById("homeScreen").classList.add("show");
+
+ctx.ui.setBottomNav(false);
+ // TOP画面中は下部ナビ非表示（ホーム到達で表示）
+/* 起動時：保存されたバトルがあるか先に判定する。つづきから再開する
+   場合はメニュー曲をターゲットにしない（currentBgmIdを空のままにし、
+   「再開する」タップでバトル曲だけを直接開始できるようにする。
+   メニュー曲を挟むと旧曲フェードアウト待ちでiOSのジェスチャーが
+   切れ、バトル曲だけブロックされるため。Ver.2026-12-27-61） */
+ctx.state.bootSleepSnapshot = ctx.battle.loadSleepSnapshot();
+if (!ctx.state.bootSleepSnapshot) {
+  ctx.audio.enterMenuBgm();
+   // メニュー曲を指定（実際の再生はTOPタップで開始）
+}
+ctx.battle.updateHud();
+
+/* 最初の画面が出て落ち着いてから、カットイン画像だけ裏で先読みする
+   （起動直後の読み込みと帯域を取り合わないよう遅らせる） */
+setTimeout(function () {
+  if (window.requestIdleCallback) {
+    requestIdleCallback(ctx.ui.prefetchPartyCutinImages, { timeout: 4000 });
+  } else {
+    ctx.ui.prefetchPartyCutinImages();
+  }
+}, 3500);
+
+/* 保存されたバトルがあれば再開オーバーレイを出す
+   （壊れていれば loadSleepSnapshot が破棄して通常起動） */
+if (ctx.state.bootSleepSnapshot) {
+  // つづきから再開をタイトルより優先（TOP画面は出さない）
+  document.getElementById("titleScreen").classList.remove("show");
+  ctx.state.titleStarted = true;
+  ctx.battle.showSleepOverlay(ctx.state.bootSleepSnapshot);
+}
+
+ctx.ptm.startPtmTick();
+
+ctx.battle.syncBattleLoop();
+ // 起動時はTOP画面なのでループは止めたまま
+ctx.ui.syncEcoTestUI();
+})();
+</script>
+<script>
+/* ===== ホーム画面版（PWA）：追加案内とオフライン保存 =====
+   ホーム画面アイコンは公開リンクのページではなく、専用ページ
+   assets/app.html を指す必要がある。公開リンクのまま追加すると
+   再起動時に Muse のログイン画面へ飛び、オフラインでも開けない
+   （2026-12-23 実機確認）。そのため Safari 等の実ブラウザでは
+   ボタンから専用ページへ画面全体を移動し、そこで保存完了を
+   待ってから共有→「ホーム画面に追加」してもらう。
+   Museアプリ内（WebView）では専用ページへ移動するとファイルと
+   して開かれてしまうため、リンクをコピーして Safari で開く
+   手順を案内する。素材（画像・BGM・SE）の保存は assets/sw.js
+   が担い、ホーム画面からの起動時は保存版でオフライン起動できる。
+   保存データ（所持・編成）は従来どおり localStorage のまま。 */
+(function () {
+  "use strict";
+  var VERSION = "2026-12-27-61";
+  /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
+     静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
+     消さないため、ページ側では旧キャッシュを削除しない（移行と削除は
+     SWの activate が担う） */
+  var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
+    || window.navigator.standalone === true;
+  var ua = navigator.userAgent || "";
+  var isIOS = /iPhone|iPad|iPod/.test(ua)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var isAndroid = /Android/.test(ua);
+  /* 実ブラウザ判定：Safari/Chrome の UA がある時だけ専用ページへ移動する。
+     アプリ内 WebView の UA には Safari/ が入らないことが多い。 */
+  var inRealBrowser = (/Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua))
+    || (isAndroid && /Chrome\//.test(ua));
+
+  var guide = document.getElementById("pwaGuide");
+  var statusEl = document.getElementById("pwaStatus");
+  var howEl = document.getElementById("pwaGuideHow");
+  var stepsEl = document.getElementById("pwaSteps");
+  try { localStorage.removeItem("koin-pwa-guide-dismissed-v1"); } catch (e) {}
+
+  function showGuide() { if (guide && !standalone) guide.classList.add("show"); }
+  /* 案内は設定（歯車）メニュー内の「ホーム画面に追加する」へ一本化
+     （Ver.-59）。カード型案内は常時表示せず、ボタンを押した時だけ開く */
+  if (howEl) {
+    howEl.textContent = inRealBrowser
+      ? "設定メニューの「ホーム画面に追加する」から専用ページを開いて追加してください"
+      : "Safariで開いてから追加してください";
+  }
+
+  /* --- 専用ページ（assets/app.html）を最上位のページとして開く ---
+     公開リンクではゲームは Muse のページの中の枠（iframe）で動く。
+     そのまま共有→「ホーム画面に追加」すると、追加されるのは枠の
+     外側の Muse のページで、URL が https://muse.ai/?__pwa=1・
+     名前が空になって追加できない（2026-12-23 実機確認）。
+     枠の中から外側のページを直接移動させる操作（window.top の
+     書き換え）はブラウザに止められて何も起きないため、新しい
+     タブで専用ページを開く。それも止められた場合は専用ページの
+     URL をコピーして Safari のアドレス欄に貼ってもらう。 */
+  var inFrame = false;
+  try { inFrame = window.top !== window.self; } catch (e) { inFrame = true; }
+  function installPageUrl() {
+    try {
+      var url = new URL("assets/app.html", location.href);
+      /* 元ページのクエリ（公開リンクのトークン等）があれば引き継ぐ */
+      var params = new URLSearchParams(location.search);
+      params.forEach(function (v, k) { url.searchParams.set(k, v); });
+      url.searchParams.set("install", "1");
+      return url.toString();
+    } catch (e) {
+      return "assets/app.html?install=1";
+    }
+  }
+  function showCopyRow(url) {
+    var row = document.getElementById("pwaCopyRow");
+    var input = document.getElementById("pwaCopyUrl");
+    if (input) input.value = url;
+    if (row) row.classList.add("show");
+    if (input) { input.focus(); input.select(); }
+  }
+  function goInstallPage() {
+    /* 全素材の保存は、ホーム画面追加を明示的に始めたこの時だけ依頼する
+       （起動時の自動一括取得はVer.2026-12-26-29で廃止） */
+    requestSave();
+    var url = installPageUrl();
+    showGuide();
+    if (stepsEl) stepsEl.classList.add("show");
+    if (!inFrame) { location.href = url; return; }
+    var win = null;
+    try { win = window.open(url, "_blank"); } catch (e) { win = null; }
+    if (win) {
+      try { win.focus(); } catch (e) {}
+      if (statusEl) statusEl.textContent =
+        "新しいタブで専用ページを開きました。そのタブで保存が終わってから追加してください";
+      return;
+    }
+    /* 新しいタブが開けなかった場合：URLを表示して貼り付けてもらう */
+    showCopyRow(url);
+    if (statusEl) statusEl.textContent =
+      "新しいタブを開けませんでした。下のURLを長押しでコピーして、Safariのアドレス欄に貼り付けて開いてください";
+  }
+
+  /* --- 手順表示（設定メニュー内のボタンから開ける） --- */
+  var stepsHtml;
+  if (inRealBrowser) {
+    stepsHtml = "<b>①</b>「ホーム画面に追加する」を押すと、新しいタブで専用ページが開きます"
+      + "（開かない場合は下にURLが出るので、長押しでコピーしてSafariのアドレス欄に貼り付けて開いてください）<br>"
+      + "<b>②</b> 専用ページで「保存が終わりました」と出るまで待つ<br>"
+      + (isIOS
+        ? "<b>③</b> Safari下部の共有ボタン →「ホーム画面に追加」<br>"
+        : "<b>③</b> メニュー →「ホーム画面に追加」／「アプリをインストール」<br>")
+      + "<b>④</b> 追加画面で名前が「コインクロニクル」になっていることを確認して「追加」<br>"
+      + "※ 名前が空でURLが muse.ai/?__pwa=1 の場合は、このゲームのページではありません。"
+      + "×で閉じて、①の専用ページからやり直してください。"
+      + "前に追加したアイコンは長押しで削除してください。";
+  } else if (isIOS) {
+    stepsHtml = "<b>①</b> Museアプリ上部の共有ボタンで、このゲームのリンクをコピー<br>"
+      + "<b>②</b> Safariを開いて、アドレス欄に貼り付けて開く<br>"
+      + "<b>③</b> Safariで開いたゲーム画面の設定（歯車）メニューで「ホーム画面に追加する」を押す<br>"
+      + "<b>④</b> 専用ページで保存が終わったら、共有ボタン →「ホーム画面に追加」<br>"
+      + "※ Museアプリの中では「ホーム画面に追加」は出ません。"
+      + "前に追加したアイコン（ログイン画面になるもの）は長押しで削除してください。";
+  } else {
+    stepsHtml = "<b>①</b> ブラウザでこのページを開く<br>"
+      + "<b>②</b>設定（歯車）メニューの「ホーム画面に追加する」を押して専用ページを開く<br>"
+      + "<b>③</b> 保存が終わったら、メニュー →「ホーム画面に追加」／「アプリをインストール」";
+  }
+  if (stepsEl) stepsEl.innerHTML = stepsHtml;
+  function toggleSteps() {
+    showGuide();
+    if (stepsEl) stepsEl.classList.toggle("show");
+  }
+  var howBtn = document.getElementById("pwaHowBtn");
+  if (howBtn) howBtn.addEventListener("click", toggleSteps);
+  var menuPwaBtn = document.getElementById("menuPwaBtn");
+  if (menuPwaBtn) menuPwaBtn.addEventListener("click", function () {
+    if (deferredPrompt) {
+      deferredPrompt["prompt"]();
+      deferredPrompt.userChoice.then(function () {
+        deferredPrompt = null;
+        if (installBtn) installBtn.classList.remove("show");
+      }).catch(function () {});
+      return;
+    }
+    if (inRealBrowser && !standalone) {
+      goInstallPage();
+      return;
+    }
+    showGuide();
+    if (stepsEl) stepsEl.classList.add("show");
+    if (guide && guide.scrollIntoView) guide.scrollIntoView({ block: "nearest" });
+  });
+  var closeBtn = document.getElementById("pwaGuideClose");
+  if (closeBtn) closeBtn.addEventListener("click", function () {
+    /* 閉じるのは今回だけ。記録しないので次回また案内が出る */
+    if (guide) guide.classList.remove("show");
+  });
+
+  /* --- Android等のインストールプロンプト --- */
+  var deferredPrompt = null;
+  var installBtn = document.getElementById("pwaInstallBtn");
+  window.addEventListener("beforeinstallprompt", function (e) {
+    e.preventDefault();
+    deferredPrompt = e;
+    /* カードは常時出さず、設定メニュー内ボタンから直接インストールできる */
+    if (howEl) howEl.textContent = "設定メニューの「ホーム画面に追加する」をタップしてください";
+  });
+  if (installBtn) installBtn.addEventListener("click", function () {
+    if (!deferredPrompt) return;
+    deferredPrompt["prompt"]();
+    deferredPrompt.userChoice.then(function () {
+      deferredPrompt = null;
+      installBtn.classList.remove("show");
+    }).catch(function () {});
+  });
+  window.addEventListener("appinstalled", function () {
+    if (guide) guide.classList.remove("show");
+  });
+
+  /* 旧キャッシュの移行・削除はSWの activate が担う。ページ側で消すと
+     保存済みメディア（画像・BGM・SE）まで消えて再ダウンロードになる
+     ため、ここでは一切削除しない（Ver.2026-12-26-29） */
+
+  /* --- Service Worker 登録 ---
+     sw.js は assets/ 配下にあるため、このページ自体は制御できないが、
+     登録しておくと assets/app.html（ホーム画面アイコン）からの起動時に
+     保存版でオフライン起動できる。登録時は本体シェル（CSS/JS等）だけ
+     保存し、全素材の一括取得はしない。メディアは実際に表示・再生
+     された分だけ保存され、全保存はホーム画面追加の専用ページから
+     明示的に依頼された時だけ行う（LTE軽快化）。 */
+  var swReg = null;
+  var saved = false;
+  function requestSave() {
+    var target = (swReg && (swReg.active || swReg.installing || swReg.waiting))
+      || (navigator.serviceWorker && navigator.serviceWorker.controller);
+    if (target) target.postMessage({ type: "koin-precache" });
+  }
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", function (e) {
+      if (!e.data || !statusEl || standalone) return;
+      if (e.data.type === "koin-precache-progress" && e.data.total && !saved) {
+        statusEl.textContent = "画像・音楽を端末に保存しています… "
+          + Math.round(e.data.done / e.data.total * 100) + "%";
+      }
+      if (e.data.type === "koin-precache-done") {
+        saved = true;
+        statusEl.textContent = inRealBrowser
+          ? "保存が終わりました。設定メニューの「ホーム画面に追加する」から専用ページを開いて追加してください"
+          : "保存が終わりました。Safariで開いて設定メニューの「ホーム画面に追加する」を押してください";
+      }
+    });
+    window.addEventListener("load", function () {
+      /* 登録だけ行い、全素材の保存は依頼しない（起動時一括取得の廃止）。
+         SWのinstallで本体シェルだけ保存される */
+      navigator.serviceWorker.register("assets/sw.js")
+        .then(function (reg) {
+          swReg = reg;
+          if (reg.update) reg.update().catch(function () {});
+        })
+        .catch(function () {});
+    });
+  }
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,33 @@
+{
+  "name": "COIN PUSHER CHRONICLE",
+  "short_name": "コインクロニクル",
+  "description": "コイン押し出しバトル。ホーム画面から全画面・オフラインで遊べます。",
+  "lang": "ja",
+  "start_url": "app.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101a33",
+  "theme_color": "#101a33",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "app.html"
+}

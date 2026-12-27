@@ -1,0 +1,414 @@
+/* ホーム画面版（PWA）用 Service Worker（Ver.2026-12-26-29で2層化）
+   LTE軽快化のため、起動時に全素材（約100件）を一括取得しない。
+   キャッシュは2層に分離する：
+   - 本体キャッシュ koin-pwa-<VERSION>：HTML・CSS・JS・マニフェスト。
+     版上げごとに作り直し、旧本体キャッシュは activate で削除する。
+   - メディアキャッシュ koin-media-<MEDIA_VERSION>：画像・BGM・SE・
+     three.min.js 等の静的メディア。版上げでは消さず、メディア自体を
+     差し替えた時だけ MEDIA_VERSION を上げて更新する（その際、差し替え
+     ファイル名を MEDIA_REPLACED に挙げると旧キャッシュから移行しない）。
+   取得はオンデマンド：install では本体シェル8件＋three.min.js＋
+   起動用HTML（app.html、ページが読んだ直後なのでHTTPキャッシュ
+   再利用が効く）だけ保存し、メディアは
+   実際に表示・再生された時に保存する。全素材の保存は、ホーム画面追加
+   の専用ページ（assets/app.html?install=1）から明示的に依頼された時
+   （koin-precache メッセージ）だけ行う。
+   Museスペース等でSWが効かない環境でも、ページ側のオンデマンド
+   取得（メニューBGM1曲のみ等）で軽くなる作りにしてある。
+   更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
+var VERSION = "2026-12-27-61";
+var APP_CACHE = "koin-pwa-" + VERSION;
+/* メディア差替時のみ上げる。-59では透過WebP 19件とPNGアイコン3件を
+   同名・同形式で圧縮差し替えしたため上げる。差し替え分は
+   MEDIA_REPLACED に挙げて旧キャッシュから移行せず、他は移行される */
+var MEDIA_VERSION = "2026-12-27-59";
+var MEDIA_CACHE = "koin-media-" + MEDIA_VERSION;
+/* 今回のメディア差替で旧キャッシュから移行してはいけないファイル */
+var MEDIA_REPLACED = [
+  "icon-180.png",
+  "icon-192.png",
+  "icon-512.png",
+  "monsters/dark_n.webp",
+  "monsters/dark_r.webp",
+  "monsters/dark_sr.webp",
+  "monsters/fire_n.webp",
+  "monsters/fire_r.webp",
+  "monsters/fire_sr.webp",
+  "monsters/light_n.webp",
+  "monsters/light_r.webp",
+  "monsters/light_sr.webp",
+  "monsters/n_coinie.webp",
+  "monsters/n_jewelurn.webp",
+  "monsters/n_kinpikaryu.webp",
+  "monsters/n_pakabock.webp",
+  "monsters/water_n.webp",
+  "monsters/water_r.webp",
+  "monsters/water_sr.webp",
+  "monsters/wood_n.webp",
+  "monsters/wood_r.webp",
+  "monsters/wood_sr.webp"
+]; // -59で圧縮差し替え（旧メディアから移行しない）
+/* 本体シェル。CSS/JSはページと同じ ?v= 付きURLで保存し、
+   起動直後の取得をHTTPキャッシュでまかなえるようにする */
+var SHELL_ASSETS = [
+  "css/style.css?v=" + VERSION,
+  "js/data.js?v=" + VERSION,
+  "js/audio.js?v=" + VERSION,
+  "js/physics.js?v=" + VERSION,
+  "js/battle.js?v=" + VERSION,
+  "js/ptm.js?v=" + VERSION,
+  "js/ui.js?v=" + VERSION,
+  "manifest.webmanifest"
+];
+/* 静的メディア全件（明示的な全保存の時だけ一括取得する）。
+   通常起動ではここを一括取得せず、使われた分だけ保存される */
+var MEDIA_ASSETS = [
+  "battle-bg.webp",
+  "bg/bg_area2_pirate.webp",
+  "bg/bg_area3_volcano.webp",
+  "bg/bg_area4_snowfield.webp",
+  "bg/bg_ptm_dungeon.webp",
+  "ptm/ptm_box_boss.webp",
+  "ptm/ptm_box_closed.webp",
+  "ptm/ptm_box_stairs.webp",
+  "ptm/ptm_box_treasure.webp",
+  "bgm_05_clear_hero_reward_loop.m4a",
+  "bgm_06_menu_palace_at_dawn_loop.m4a",
+  "bgm_07_battle_golden_hour_duel_loop.m4a",
+  "bgm_08_boss_steel_against_the_throne_loop.m4a",
+  "bgm_09_battle2_fair_winds_ahead_loop.m4a",
+  "bgm_10_battle3_through_the_molten_gate_loop.m4a",
+  "bgm_11_ptm_gilded_vault_standoff_loop.m4a",
+  "bgm_12_battle4_steel_beneath_the_aurora_loop.m4a",
+  "coin-gold.webp",
+  "coin-silver.webp",
+  "gacha/chest_closed.webp",
+  "gacha/chest_open_normal.webp",
+  "gacha/chest_open_sr.webp",
+  "home/bg_home.webp",
+  "home/icon_nav_book.webp",
+  "home/icon_nav_gacha.webp",
+  "home/icon_nav_home.webp",
+  "home/icon_nav_party.webp",
+  "home/icon_nav_ptm.webp",
+  "home/icon_nav_quest.webp",
+  "home/ui_silver_coin_emblem.webp",
+  "title/bg_title.webp",
+  "title/guide_sensei.webp",
+  "icon-180.png",
+  "icon-192.png",
+  "icon-512.png",
+  "monsters/cocogani.webp",
+  "monsters/dark_n.webp",
+  "monsters/fire_n.webp",
+  "monsters/frostia.webp",
+  "monsters/helberos.webp",
+  "monsters/hinotokage.webp",
+  "monsters/kamomeppo.webp",
+  "monsters/krakes.webp",
+  "monsters/leviard.webp",
+  "monsters/light_n.webp",
+  "monsters/lunafenrir.webp",
+  "monsters/lunaowl.webp",
+  "monsters/magmadon.webp",
+  "monsters/obsiknight.webp",
+  "monsters/penguid.webp",
+  "monsters/snowhammer.webp",
+  "monsters/sumibozu.webp",
+  "monsters/volgadra.webp",
+  "monsters/water_n.webp",
+  "monsters/wood_n.webp",
+  "monsters/tsurarako.webp",
+  "monsters/yadobarrel.webp",
+  "monsters/yukidama.webp",
+  "monsters/dark_r.webp",
+  "monsters/dark_sr.webp",
+  "monsters/fire_r.webp",
+  "monsters/fire_sr.webp",
+  "monsters/light_r.webp",
+  "monsters/light_sr.webp",
+  "monsters/water_r.webp",
+  "monsters/water_sr.webp",
+  "monsters/wood_r.webp",
+  "monsters/wood_sr.webp",
+  "se_01_skill_cutin_ally.m4a",
+  "se_03_coin_get_smooth.m4a",
+  "se_05_box_orb_get.m4a",
+  "se_06_skill_god_pusher.m4a",
+  "se_07_skill_wall_barrier.m4a",
+  "se_08_skill_daipan_impact.m4a",
+  "se_09_skill_stop_time.m4a",
+  "se_10_mission_complete.m4a",
+  "se_11_boss_warning_roar.m4a",
+  "se_12_attack_hit_voice.m4a",
+  "se_13_player_damage_voice.m4a",
+  "se_14_critical_hit_voice.m4a",
+  "silence.mp3",
+  "monsters/n_coinie.webp",
+  "monsters/n_jewelurn.webp",
+  "monsters/n_kinpikaryu.webp",
+  "monsters/n_pakabock.webp",
+  "three.min.js",
+  "ui-dragon-banner.webp",
+  "ui-result-scroll.webp",
+  "ui-stage-clear.webp",
+  "ui/boss_warning.webp",
+  "img/colette_sensei.webp"
+];
+
+function broadcast(msg) {
+  return self.clients.matchAll({ includeUncontrolled: true }).then(function (clients) {
+    clients.forEach(function (c) { c.postMessage(msg); });
+  }).catch(function () {});
+}
+
+/* assets/ 配下の相対パスが本体シェルかどうか */
+function isShellPath(path) {
+  return path === "app.html" || path === "manifest.webmanifest" ||
+    path.indexOf("css/") === 0 || path.indexOf("js/") === 0;
+}
+function cacheNameForPath(path) {
+  return isShellPath(path) ? APP_CACHE : MEDIA_CACHE;
+}
+function pathOfUrl(url) {
+  var i = url.pathname.indexOf("/assets/");
+  return i === -1 ? url.pathname.replace(/^\//, "")
+    : url.pathname.slice(i + "/assets/".length);
+}
+
+/* 1ファイルを保存する（既にあれば取得しない）。
+   ログイン画面等のHTMLが返ってきたら素材として保存しない */
+function storeAsset(path) {
+  return caches.open(cacheNameForPath(path)).then(function (cache) {
+    return cache.match(path, { ignoreSearch: true }).then(function (hit) {
+      if (hit) return null;
+      return fetch(path).then(function (res) {
+        var type = (res && res.headers.get("content-type")) || "";
+        if (res && res.ok && type.indexOf("text/html") === -1) {
+          return cache.put(path, res);
+        }
+        return null;
+      }).catch(function () { return null; });
+    });
+  }).catch(function () { return null; });
+}
+
+/* install時の最小保存：本体シェル＋three.min.js（メディア層）＋
+   起動用HTML（app.html）だけ。画像・BGM・SEはここでは取得しない。
+   app.html は fetchIndex() で取得して新しい本体キャッシュへ保存する。
+   これにより、SW更新直後にオンライン遷移を挟まずオフライン起動
+   しても、旧本体キャッシュ削除（activate の移行・削除）後に
+   フォールバックできる。取得失敗・ログイン画面等のHTML
+   （fetchIndex が null を返す場合）は何も保存せず、既存キャッシュを
+   上書き・削除しない（旧キャッシュの移行・削除は従来通り
+   migrateAndCleanCaches が担い、新本体キャッシュは削除対象外） */
+function precacheShell() {
+  var jobs = SHELL_ASSETS.concat(["three.min.js"]).map(storeAsset);
+  jobs.push(fetchIndex().then(function (res) {
+    if (!res) return null;
+    return caches.open(APP_CACHE).then(function (cache) {
+      return cache.put("app.html", res);
+    });
+  }).catch(function () { return null; }));
+  return Promise.all(jobs).catch(function () {});
+}
+
+/* 明示依頼（ホーム画面追加の専用ページ）時の全保存。
+   本体シェルは本体キャッシュへ、メディアはメディアキャッシュへ */
+var precachePromise = null;
+function precacheAll() {
+  if (precachePromise) return precachePromise;
+  var paths = SHELL_ASSETS.concat(MEDIA_ASSETS);
+  var total = paths.length + 1; // + 本体HTML（app.html）
+  var done = 0;
+  function tick() {
+    done++;
+    broadcast({ type: "koin-precache-progress", done: done, total: total });
+  }
+  var jobs = paths.map(function (path) {
+    return storeAsset(path).then(tick, tick);
+  });
+  jobs.push(fetchIndex().then(function (res) {
+    if (!res) return null;
+    return caches.open(APP_CACHE).then(function (cache) {
+      return cache.put("app.html", res);
+    });
+  }).catch(function () { return null; }).then(tick, tick));
+  precachePromise = Promise.all(jobs).then(function () {
+    precachePromise = null;
+    return broadcast({ type: "koin-precache-done" });
+  }).catch(function () { precachePromise = null; });
+  return precachePromise;
+}
+
+/* 本体HTML（../index.html）を取得し、assets/ 配下のURLで表示しても
+   相対パスが崩れないよう <base href="../"> を差し込んで返す。
+   公開リンクのラッパーがログイン画面等を返した場合は本体として扱わず
+   null を返す（保存済みの本体を上書きしないため）。 */
+function fetchIndex() {
+  return fetch("../index.html", { cache: "no-cache" }).then(function (res) {
+    if (!res || !res.ok) return null;
+    return res.text().then(function (html) {
+      if (html.indexOf('id="pwaGuide"') === -1) return null;
+      if (html.indexOf("<base ") === -1) {
+        html = html.replace("<head>", '<head>\n<base href="../" />');
+      }
+      return new Response(html, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" }
+      });
+    });
+  });
+}
+
+/* 旧キャッシュ（旧本体・旧メディア）から、差し替えていないメディア
+   だけを現行メディアキャッシュへ移してから旧キャッシュを消す。
+   版上げで保存済み画像・SE等を再ダウンロードさせないための移行 */
+function migrateAndCleanCaches() {
+  return caches.keys().then(function (keys) {
+    var oldKeys = keys.filter(function (key) {
+      return (key.indexOf("koin-pwa-") === 0 && key !== APP_CACHE) ||
+        (key.indexOf("koin-media-") === 0 && key !== MEDIA_CACHE);
+    });
+    if (!oldKeys.length) return null;
+    return caches.open(MEDIA_CACHE).then(function (mediaCache) {
+      return Promise.all(oldKeys.map(function (key) {
+        return caches.open(key).then(function (oldCache) {
+          return oldCache.keys().then(function (reqs) {
+            return Promise.all(reqs.map(function (req) {
+              var path;
+              try { path = pathOfUrl(new URL(req.url)); }
+              catch (e) { return null; }
+              if (isShellPath(path) ||
+                  MEDIA_REPLACED.indexOf(path) !== -1) return null;
+              return mediaCache.match(path, { ignoreSearch: true })
+                .then(function (hit) {
+                  if (hit) return null;
+                  return oldCache.match(req).then(function (res) {
+                    return res ? mediaCache.put(path, res) : null;
+                  });
+                }).catch(function () { return null; });
+            }));
+          });
+        }).catch(function () { return null; });
+      }));
+    }).then(function () {
+      return Promise.all(oldKeys.map(function (key) {
+        return caches.delete(key);
+      }));
+    });
+  }).catch(function () {});
+}
+
+self.addEventListener("install", function (event) {
+  /* 登録時点では本体シェルだけ保存する（全素材の一括取得はしない） */
+  event.waitUntil(Promise.all([self.skipWaiting(), precacheShell()]));
+});
+
+self.addEventListener("activate", function (event) {
+  event.waitUntil(
+    migrateAndCleanCaches().then(function () {
+      return self.clients.claim();
+    })
+  );
+});
+
+self.addEventListener("message", function (event) {
+  if (event.data && event.data.type === "koin-precache") {
+    event.waitUntil(precacheAll());
+  }
+});
+
+/* Safariの音声再生は Range リクエストを送ることがある。
+   保存版（全体）から該当範囲だけ切り出して 206 で返す。 */
+function rangeResponse(req, res) {
+  var range = req.headers.get("range");
+  if (!range) return res;
+  var m = /bytes=(\d*)-(\d*)/.exec(range);
+  if (!m) return res;
+  return res.clone().arrayBuffer().then(function (buf) {
+    var size = buf.byteLength;
+    var start = m[1] === "" ? Math.max(0, size - Number(m[2] || 0)) : Number(m[1]);
+    var end = m[2] === "" || m[1] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+    if (start > end || start >= size) return res;
+    return new Response(buf.slice(start, end + 1), {
+      status: 206,
+      headers: {
+        "Content-Type": res.headers.get("content-type") || "application/octet-stream",
+        "Content-Range": "bytes " + start + "-" + end + "/" + size,
+        "Accept-Ranges": "bytes"
+      }
+    });
+  }).catch(function () { return res; });
+}
+
+self.addEventListener("fetch", function (event) {
+  var req = event.request;
+  if (req.method !== "GET") return;
+  var url;
+  try { url = new URL(req.url); } catch (e) { return; }
+  if (url.origin !== self.location.origin) return; // フォント等は通常取得
+
+  if (req.mode === "navigate") {
+    /* 追加手順ページ（?install=1）はそのまま表示する。
+       オフラインで開かれたら保存済みのゲーム本体を出す。 */
+    if (url.search.indexOf("install") !== -1) {
+      event.respondWith(
+        fetch(req).catch(function () {
+          return caches.open(APP_CACHE).then(function (cache) {
+            return cache.match("app.html", { ignoreSearch: true });
+          }).then(function (hit) { return hit || fetch(req); });
+        })
+      );
+      return;
+    }
+    /* 起動時はオンラインなら最新本体、取れなければ保存版で起動。
+       ホーム画面アイコンはこの app.html を指すので、公開リンクの
+       ラッパー（ログイン画面へ飛ぶ）を経由しない。 */
+    event.respondWith(
+      fetchIndex().then(function (res) {
+        if (res) {
+          var copy = res.clone();
+          caches.open(APP_CACHE).then(function (cache) {
+            cache.put("app.html", copy);
+          });
+          return res;
+        }
+        throw new Error("no index");
+      }).catch(function () {
+        return caches.open(APP_CACHE).then(function (cache) {
+          return cache.match("app.html", { ignoreSearch: true });
+        }).then(function (hit) {
+          return hit || fetch(req);
+        });
+      })
+    );
+    return;
+  }
+
+  /* 素材は保存版優先（キャッシュファースト）。本体は ?v= で版管理
+     され、メディアは差し替え時に MEDIA_VERSION を上げるため、
+     裏での再取得（stale-while-revalidate）はせず通信を増やさない。
+     未保存の分だけ取得し、使った分を該当層へ保存する */
+  var path = pathOfUrl(url);
+  event.respondWith(
+    caches.open(cacheNameForPath(path)).then(function (cache) {
+      return cache.match(req, { ignoreSearch: true }).then(function (hit) {
+        if (hit) return rangeResponse(req, hit);
+        return fetch(req).then(function (res) {
+          var type = (res && res.headers.get("content-type")) || "";
+          if (res && type.indexOf("text/html") !== -1 &&
+              (req.destination === "script" || req.destination === "style")) {
+            return new Response("", { status: 502, statusText: "HTML for asset" });
+          }
+          /* 全体（200）で届いた分だけ保存する。Rangeの部分応答（206）は
+             保存せずそのまま流し、BGMの鳴り始めを遅らせない */
+          if (res && res.status === 200 && type.indexOf("text/html") === -1) {
+            cache.put(path, res.clone()).catch(function () {});
+          }
+          return res ? rangeResponse(req, res) : res;
+        });
+      });
+    })
+  );
+});

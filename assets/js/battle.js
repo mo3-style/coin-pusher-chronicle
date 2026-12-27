@@ -1,0 +1,7460 @@
+/* COIN PUSHER CHRONICLE バトル進行・戦闘計算・演出・ギミック・入力・スリープ保存・メインループ（Step 3分離）
+   index.html 本体から移したHUD／コンボ／ゲージ／スキルストック、バトル進行・ダメージ・敵攻撃・
+   WAVE遷移・クリア一掃、スキルカットイン＆全スキル・台パン・波動、
+   コイン投入・開幕整列・ドロップボール・BOXドロップ、エリア2〜4全
+   ギミック、盤面入力、スリープ保存復元、メインループ＆ウォッチドッグ。
+   挙動・見た目・物理値・初期配置・バランス・ギミック・演出・音声・
+   スリープ保存復元・セーブ互換性は分離前と完全同一。
+   本体とは window.CPC.createBattle(ctx) で接続する。共通コンテキスト
+   ctx（{ data, state, save, audio, phys, battle, ptm, ui }）は起動
+   ブートストラップで生成され、createBattle / createPtm / createUi に
+   同一の ctx が渡る。複数ファイルから読み書きするプリミティブ状態は
+   ctx.state、セーブ・進行・覚醒計算・パーティ管理は ctx.save に集約し、
+   本モジュールの関数は ctx.battle.* として登録する（コピーによる
+   参照ズレ防止）。初期化（変数初期値・イベント結線）は ctx.battle.init()
+   にまとめ、ブートストラップが battle → ptm → ui の順で呼ぶ。 */
+window.CPC = window.CPC || {};
+window.CPC.createBattle = function (ctx) {
+"use strict";
+var D = ctx.data;
+
+// スリープ保存・再開待ち（進行完全停止）
+/* ？珠出現の抽選。3色珠本番固定：各WAVE全滅時100%出現し、
+   蒼珠88%／紅珠10%／金珠2%で色を決める（PTMでは出さない。
+   Ver.-23で旧スライダー2本を削除し本番固定＋検証タブの
+   珠ドロップ強制（メモリ保持のみ・再読み込みで通常）だけが
+   色を上書きできる。ENABLE_DEV_TAB=false では強制も無効） */
+ctx.battle.rollMonsterBall = function rollMonsterBall() {
+  var forced = (ctx.data.ENABLE_DEV_TAB && ctx.state.ballForceColor) || "";
+  if (forced === "blue" || forced === "red" || forced === "gold") return forced;
+  var goldRate = ctx.save.BALL_DEFAULTS.goldRate;
+  var redRate = ctx.save.BALL_DEFAULTS.redRate;
+  var r = Math.random() * 100;
+  return r < goldRate ? "gold" : r < goldRate + redRate ? "red" : "blue";
+};
+
+/* 検証タブ「盤面へ即テスト投下」：通常クエストのバトル中のみ。
+   本番経路（dropMonsterBall）をそのまま使うため、金珠は黄金
+   フラッシュ＋バナー＋キラキラSEも発火し、回収〜リザルト開封
+   ＆コンプ判定まで本番どおり検証できる */
+ctx.battle.devDropBall = function devDropBall(color) {
+  if (!ctx.data.ENABLE_DEV_TAB) return false;
+  if (color !== "blue" && color !== "red" && color !== "gold") return false;
+  if (ctx.state.screen !== "battle" || ctx.state.battleOver ||
+      ctx.state.finishPhase > 0) return false;
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun &&
+      ctx.state.ptmRun.inBattle) return false; // PTM中は投下不可
+  ctx.state.pendingBallColors.push(color); // スリープ保存でも落下待ちとして保持
+  ctx.battle.dropMonsterBall(color, false);
+  return true;
+};
+
+/* 金珠出現の黄金フラッシュ（非停止・操作不干渉。省エネ時は出さない） */
+ctx.battle.showGoldBallFlash = function showGoldBallFlash() {
+  if (ctx.state.prefersReduced) return;
+  var layer = document.getElementById("fxLayer") || document.body;
+  var flash = document.createElement("div");
+  flash.className = "gold-ball-flash";
+  layer.appendChild(flash);
+  if (flash.animate) {
+    flash.animate([
+      { opacity: 0 }, { opacity: 1, offset: 0.18 }, { opacity: 0 }
+    ], { duration: 720, easing: "ease-out" }).onfinish = function () { flash.remove(); };
+  } else setTimeout(function () { flash.remove(); }, 720);
+};
+
+/* WAVEクリア時に抽選し、当たれば少し遅らせて台の上へ落とす。
+   最終WAVEの抽選はクリア確定前に行い（allowDuringFinish）、ボールは
+   盤面一掃中に落として両壁＋高速一掃で手前へ回収されればゲットになる。
+   クリア確定後（finishPhase>0）は新規の出現判定を一切行わない */
+ctx.battle.scheduleMonsterBall = function scheduleMonsterBall(delayMs, allowDuringFinish) {
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) return; // PTM中はボールなし（宝箱が報酬）
+  if (typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0) return;
+  var color = ctx.battle.rollMonsterBall();
+  if (!color) return;
+  ctx.state.pendingBallColors.push(color); // 落下待ちとして記録（スリープ復元で降らせ直す）
+  ctx.battle.battleLater(function () { ctx.battle.dropMonsterBall(color, allowDuringFinish); }, delayMs);
+};
+
+ctx.battle.dropMonsterBall = function dropMonsterBall(color, allowDuringFinish) {
+  if (ctx.state.openingActive || ctx.state.cutinActive) { // 一時停止中は終了後に落とす
+    ctx.battle.battleLater(function () { ctx.battle.dropMonsterBall(color, allowDuringFinish); }, 350);
+    return;
+  }
+  var pendingIdx = ctx.state.pendingBallColors.indexOf(color);
+  if (pendingIdx >= 0) ctx.state.pendingBallColors.splice(pendingIdx, 1); // 落下確定／中止で記録を消す
+  if (typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase >= 2) return; // 暗転後は出さない
+  if (typeof ctx.state.finishSeMuted !== "undefined" && ctx.state.finishSeMuted) return;
+  // クリア確定後の新規出現は停止（確定前に抽選済みの最終WAVE分だけ例外）
+  if (typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0 &&
+      !allowDuringFinish) return;
+  if (ctx.state.battleOver && ctx.state.finishPhase === 0) return; // ゲームオーバー後は出さない
+  // 一番奥の真ん中の上部（コイン投下位置と同じ、奥壁前の残った
+  // プッシャー上面の中央）から真下に落とす。プッシャー上面や
+  // コインの山に着地して転がり始め、コインやプッシャーに押され
+  // ながら手前か左右かへ落ちるのを待つ。最終WAVEの全回収中も同じ
+  // 位置から落とし、両壁＋盤面一掃で手前へ回収されればゲットになる
+  var b = ctx.phys.spawnBall(color, 0, 3.25, ctx.phys.DROP_Z);
+  b.v = [0, -1.0, 0];
+  b.w = [0, 0, 0];
+  b.dropping = true; b.dropX = 0; b.dropZ = ctx.phys.DROP_Z; b.dropQ = b.q.slice();
+  // クリア確定後（一掃中）は出現通知バナーを出さない（GET!!のみ表示）
+  if (!(typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0)) {
+    ctx.battle.showBallToast(color === "gold" ? "✦ 金珠 出現!! ✦"
+      : color === "red" ? "？ 紅珠 出現！レア！" : "？ 蒼珠 出現！",
+      color, color === "gold" ? 3200 : 2800);
+  }
+  if (color === "gold") ctx.battle.showGoldBallFlash(); // 出現の瞬間に黄金フラッシュ
+  ctx.audio.ballAppearSound(color);
+  ctx.battle.updateHud();
+};
+
+/* ゲットした珠の保持数表示（画面上部）。中身は開封まで不明なので
+   蒼・紅・金の個数だけを示す */
+ctx.battle.heldBallCounts = function heldBallCounts() {
+  var blue = 0, red = 0, gold = 0;
+  ctx.state.heldBallColors.forEach(function (c) {
+    if (c === "gold") gold++; else if (c === "red") red++; else blue++;
+  });
+  return { blue: blue, red: red, gold: gold, total: ctx.state.heldBallColors.length };
+};
+
+ctx.battle.heldBallSummary = function heldBallSummary() {
+  var c = ctx.battle.heldBallCounts(), parts = [];
+  if (c.blue) parts.push("蒼珠×" + c.blue);
+  if (c.red) parts.push("紅珠×" + c.red);
+  if (c.gold) parts.push("金珠×" + c.gold);
+  return parts.join("・");
+};
+
+ctx.battle.updateBallHud = function updateBallHud(pop) {
+  var wrap = document.getElementById("ballHeld");
+  if (!wrap) return;
+  var c = ctx.battle.heldBallCounts();
+  var blueEl = document.getElementById("ballHeldBlue");
+  var redEl = document.getElementById("ballHeldRed");
+  var goldEl = document.getElementById("ballHeldGold");
+  blueEl.classList.toggle("show", c.blue > 0);
+  blueEl.querySelector("b").textContent = c.blue;
+  redEl.classList.toggle("show", c.red > 0);
+  redEl.querySelector("b").textContent = c.red;
+  if (goldEl) {
+    goldEl.classList.toggle("show", c.gold > 0);
+    goldEl.querySelector("b").textContent = c.gold;
+  }
+  wrap.classList.toggle("show", c.total > 0);
+  // ヘッダー2段目（ボール所持数ピル）は保持がある時だけ開く
+  var topbar = document.getElementById("topbar");
+  if (topbar) topbar.classList.toggle("has-balls", c.total > 0);
+  wrap.setAttribute("aria-label", "ゲットした珠" + c.total + "個" +
+    (c.total ? "（" + ctx.battle.heldBallSummary() + "）" : ""));
+  if (pop && c.total > 0) {
+    wrap.classList.remove("pop"); void wrap.offsetWidth; wrap.classList.add("pop");
+  }
+};
+ // WAVE移行・WARNING演出中に保留する通知バナー
+ctx.battle.ballToastHeld = function ballToastHeld() {
+  // クリア後の盤面一掃中（finishPhase>0）はバトル再開がないため保留しない
+  if (typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0) return false;
+  return (typeof ctx.state.warnSeqActive !== "undefined" && ctx.state.warnSeqActive) ||
+         (typeof ctx.state.waveTransition !== "undefined" && ctx.state.waveTransition);
+};
+
+/* 珠出現バナー等の通知タイマー（Ver.2026-12-25-24）。
+   蒼珠・紅珠は2.8秒、金珠は3.2秒で自動フェードアウトする。
+   歯車メニュー／スリープ中は残り時間を保持して止め、閉じた・
+   復帰した瞬間に残りから再開する（裏で消え切らない／居座らない） */
+ctx.battle.armBallToastTimer = function armBallToastTimer(ms, phase) {
+  clearTimeout(ctx.state.ballToastTimer);
+  ctx.state.ballToastPhase = phase;
+  ctx.state.ballToastRemain = null;
+  ctx.state.ballToastEndsAt = performance.now() + ms;
+  ctx.state.ballToastTimer = setTimeout(function () {
+    ctx.state.ballToastTimer = null;
+    ctx.state.ballToastPhase = null;
+    ctx.state.ballToastEndsAt = 0;
+    if (phase === "flush") { ctx.battle.flushBallToastQueue(); return; }
+    var el = document.getElementById("ballToast");
+    if (el) el.classList.remove("show");
+    // 保留分があれば少し間を置いて次を表示する
+    if (ctx.state.ballToastQueue.length && !ctx.battle.ballToastHeld()) {
+      ctx.battle.armBallToastTimer(280, "flush");
+    }
+  }, ms);
+};
+ctx.battle.pauseBallToastTimer = function pauseBallToastTimer() {
+  if (!ctx.state.ballToastTimer) return;
+  ctx.state.ballToastRemain = Math.max(0,
+    (ctx.state.ballToastEndsAt || performance.now()) - performance.now());
+  clearTimeout(ctx.state.ballToastTimer);
+  ctx.state.ballToastTimer = null;
+};
+ctx.battle.resumeBallToastTimer = function resumeBallToastTimer() {
+  if (ctx.state.ballToastRemain == null || !ctx.state.ballToastPhase) return;
+  var remain = ctx.state.ballToastRemain;
+  var phase = ctx.state.ballToastPhase;
+  ctx.battle.armBallToastTimer(Math.max(60, remain), phase);
+};
+ctx.battle.clearBallToastTimerState = function clearBallToastTimerState() {
+  clearTimeout(ctx.state.ballToastTimer);
+  ctx.state.ballToastTimer = null;
+  ctx.state.ballToastPhase = null;
+  ctx.state.ballToastRemain = null;
+  ctx.state.ballToastEndsAt = 0;
+};
+
+ctx.battle.showBallToastNow = function showBallToastNow(text, cls, ms) {
+  var el = document.getElementById("ballToast");
+  if (!el) return;
+  el.textContent = text;
+  el.className = cls || "blue";
+  void el.offsetWidth;
+  el.classList.add("show");
+  ctx.battle.armBallToastTimer(ms || 2400, "show");
+};
+
+ctx.battle.showBallToast = function showBallToast(text, cls, ms) {
+  // クリア確定後・盤面一掃中は出現／ゲット／失敗の通知バナーを一切
+  // 出さず、既存ボールを落とした時の「GET!!」ポップだけを表示する
+  if (typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0) return;
+  if (ctx.battle.ballToastHeld()) { // WARNING／FINAL ROUND等に被せない
+    ctx.state.ballToastQueue.push({ text: text, cls: cls, ms: ms });
+    return;
+  }
+  ctx.battle.showBallToastNow(text, cls, ms);
+};
+
+/* WAVE移行・ボス突入演出が終わりバトル再開したタイミングで保留分を表示 */
+ctx.battle.flushBallToastQueue = function flushBallToastQueue() {
+  if (typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0) {
+    ctx.battle.clearBallToastQueue(); // クリア後は保留分も表示しない
+    return;
+  }
+  if (ctx.battle.ballToastHeld() || !ctx.state.ballToastQueue.length) return;
+  var item = ctx.state.ballToastQueue.shift();
+  ctx.battle.showBallToastNow(item.text, item.cls, item.ms);
+};
+
+/* 表示中の通知バナーを演出開始時に引っ込めて保留キュー先頭へ戻す */
+ctx.battle.holdCurrentBallToast = function holdCurrentBallToast() {
+  var el = document.getElementById("ballToast");
+  if (!el || !el.classList.contains("show")) return;
+  var cls = el.classList.contains("gold") ? "gold" :
+            el.classList.contains("red") ? "red" :
+            el.classList.contains("crystal") ? "crystal" :
+            el.classList.contains("lost") ? "lost" : "blue";
+  ctx.state.ballToastQueue.unshift({ text: el.textContent, cls: cls, ms: 2200 });
+  ctx.battle.clearBallToastTimerState();
+  el.classList.remove("show");
+};
+
+ctx.battle.clearBallToastQueue = function clearBallToastQueue() {
+  ctx.state.ballToastQueue.length = 0;
+  ctx.battle.clearBallToastTimerState();
+  var el = document.getElementById("ballToast");
+  if (el) el.classList.remove("show");
+};
+
+/* ===== ラウンド戦闘中フラグの一元管理（2026-12-25-18） =====
+   ctx.state.roundActive が「現在ラウンドが正式に開始しており、手前へ
+   落ちたコインを味方攻撃カウント（攻撃ドット laneAtkCount／スキル
+   チャージ laneCharge）へ計上してよいか」の単一の真実。除外区間は
+   ①敵全滅〜次WAVE登場完了 ②BOSS DANGER（WARNING〜FINAL ROUND）
+   演出中〜ボス戦正式開始 ③開幕初期配置演出中 ④クリア確定後。
+   OFFにするのは endRound()（beginWaveClear／startOpeningSetup／
+   resetBattle／ゲームオーバー／PTMクリア確定）だけ、ONにするのは
+   beginRound()（開幕配置完了／WAVE移行・FINAL ROUND・PTM次WAVEの
+   各完了コールバック／スリープ復元の正規化先／ウォッチドッグ
+   フェイルセーフ）だけに限定し、他所で直接書き換えない。
+   roundSeq はラウンド世代番号で、endRound のたびに進む。飛行中の
+   味方攻撃（shootLight）とカットイン繰延ヒット（hitEnemy）は発射
+   時点の roundSeq を保持し、世代が変わっていたら次WAVEへ持ち越さず
+   破棄する。除外区間中も銀コイン所持（fallenCount）・スキルBOX・
+   覚醒の結晶の回収と手前落下チャリンSEは通常通り活かし、既存の
+   攻撃ドット／チャージは減らさず維持する。敵行動カウント
+   （onCoinInserted の turn 減算）も除外区間中は減らさない */
+ctx.battle.roundCountingActive = function roundCountingActive() {
+  return !!ctx.state.roundActive && ctx.state.screen === "battle" &&
+    !ctx.state.battleOver &&
+    !(typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0) &&
+    !ctx.state.waveTransition && !ctx.state.warnSeqActive &&
+    !ctx.state.openingActive;
+};
+
+/* 次ラウンド正式開始の瞬間に呼ぶ。ここから落下コインの計上を再開 */
+ctx.battle.beginRound = function beginRound() {
+  ctx.state.roundActive = true;
+};
+
+/* 未消化の味方攻撃キュー／予約／遅延タイマーを次WAVEへ持ち越さない。
+   飛行中ミニキャラの演出・タイマーも止めてカウンタを戻す */
+ctx.battle.clearPendingAllyAttacks = function clearPendingAllyAttacks() {
+  var queue = ctx.state.pendingAllyAttacks || [];
+  queue.slice().forEach(function (shot) {
+    if (shot && typeof shot.cancel === "function") shot.cancel();
+  });
+  queue.length = 0;
+  if (typeof ctx.state.pendingSkillTimers !== "undefined") {
+    ctx.state.pendingSkillTimers.forEach(function (t) { clearTimeout(t); });
+    ctx.state.pendingSkillTimers.length = 0;
+  }
+};
+
+/* ラウンド終了／除外区間突入。世代を進めて遅延ダメージを無効化し、
+   未消化キューをクリアする（既存ドット／チャージ自体は維持） */
+ctx.battle.endRound = function endRound() {
+  ctx.state.roundActive = false;
+  ctx.state.roundSeq = (ctx.state.roundSeq || 0) + 1;
+  ctx.battle.clearPendingAllyAttacks();
+};
+
+/* フェイルセーフ：歯車一時停止・敵攻撃ロック・スリープ復元・遷移
+   タイマー消失などで roundActive が OFF のまま固まらないよう、
+   「明らかに通常バトル中（生存敵あり・移行／警告／開幕／クリア
+   演出なし）」ならウォッチドッグから正式開始へ戻す。敵全滅中や
+   開幕バナー表示中（openingBannerUntil 以前）は戻さない */
+ctx.battle.syncRoundActiveFailsafe = function syncRoundActiveFailsafe(now) {
+  if (ctx.state.roundActive) return;
+  if (ctx.state.screen !== "battle" || ctx.state.battleOver ||
+      ctx.state.finishPhase > 0 || ctx.state.waveTransition ||
+      ctx.state.warnSeqActive || ctx.state.openingActive ||
+      ctx.state.overlayScreenOpen || ctx.state.sleepPaused) return;
+  if (ctx.state.openingBannerUntil && now < ctx.state.openingBannerUntil) return;
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun &&
+      ctx.state.ptmRun.transitioning) return;
+  var alive = ctx.state.enemies && ctx.state.enemies.some(function (e) {
+    return e && !e.absent && e.alive;
+  });
+  if (alive) ctx.battle.beginRound();
+};
+
+/* PTM限定「お宝発見！！」ポップ：初期盤面に覚醒の結晶がある部屋
+   だけ、1個目の結晶が降下して着地する瞬間に同期して盤面上部へ
+   黒帯＋黄金文字でドンッと出し、約1.5秒見せてフェードアウト
+   する（結晶なし部屋・通常クエストでは出さない）。開幕バナーや
+   援護通知とは同時表示しない（startOpeningSetup側で直列化）。
+   操作は一切邪魔しない（pointer-events:none）。タイマーはここで
+   一元管理し、cancelOpeningSetup / resetBattle / ptmCleanupBattle /
+   スリープ復元経由で必ず消えるようにする */
+var treasureTimers = [];
+/* 開幕・お宝発見タイマーは残り時間保持型エントリ
+   {id, fn, remaining, startedAt, fired} で管理する（Ver.-23
+   完全一時停止：歯車メニュー中は止め、閉じた瞬間に残り時間
+   から再開する。スリープ凍結中も発火させない） */
+function armPausableTimer(list, entry) {
+  if (ctx.state.sleepPaused || ctx.state.ptmTutorialPause ||
+      (typeof ctx.ui.isMenuModalOpen === "function" && ctx.ui.isMenuModalOpen())) {
+    entry.id = null; return; // 再開まで発火させない
+  }
+  entry.startedAt = performance.now();
+  entry.id = setTimeout(function () {
+    entry.id = null; entry.fired = true;
+    var i = list.indexOf(entry);
+    if (i >= 0) list.splice(i, 1);
+    entry.fn();
+  }, Math.max(0, entry.remaining));
+}
+function schedulePausableTimer(list, fn, ms) {
+  var entry = { id: null, fn: fn, remaining: ms, startedAt: 0, fired: false };
+  list.push(entry);
+  armPausableTimer(list, entry);
+  return entry;
+}
+function pausePausableTimers(list) {
+  var now = performance.now();
+  list.forEach(function (t) {
+    if (t.id) {
+      clearTimeout(t.id); t.id = null;
+      t.remaining = Math.max(0, t.remaining - (now - t.startedAt));
+    }
+  });
+}
+function resumePausableTimers(list) {
+  list.slice().forEach(function (t) {
+    if (!t.id && !t.fired) armPausableTimer(list, t);
+  });
+}
+function clearPausableTimers(list) {
+  list.forEach(function (t) { if (t.id) clearTimeout(t.id); t.fired = true; });
+  list.length = 0;
+}
+ctx.battle.scheduleOpeningTimer = function scheduleOpeningTimer(fn, ms) {
+  return schedulePausableTimer(ctx.state.openingTimers, fn, ms);
+};
+ctx.battle.clearOpeningTimers = function clearOpeningTimers() {
+  clearPausableTimers(ctx.state.openingTimers);
+};
+ctx.battle.clearTreasurePop = function clearTreasurePop() {
+  clearPausableTimers(treasureTimers);
+  var el = document.getElementById("treasurePop");
+  if (el) {
+    el.classList.remove("show", "fade", "double");
+    el.setAttribute("aria-hidden", "true");
+  }
+};
+ctx.battle.showTreasurePop = function showTreasurePop(crystalCount) {
+  var el = document.getElementById("treasurePop");
+  if (!el || !(crystalCount >= 1)) return;
+  ctx.battle.clearTreasurePop();
+  var dbl = crystalCount >= 2;
+  el.querySelector(".tp-main").textContent = dbl ? "超大当たり！！" : "お宝発見！！";
+  el.querySelector(".tp-sub").textContent = dbl
+    ? "覚醒の結晶 ×2 出現！" : "覚醒の結晶が出現！";
+  el.classList.toggle("double", dbl);
+  el.setAttribute("aria-hidden", "false");
+  void el.offsetWidth; // 登場アニメを毎回最初から再生する
+  el.classList.add("show");
+  /* 専用SEは重ねない：結晶の着地クリスタル音（playOpeningLandSound
+     "crystal"）がそのまま発見のアクセントになる */
+  schedulePausableTimer(treasureTimers, function () {
+    el.classList.add("fade"); // 約1.5秒表示→フェードアウト
+  }, 1500);
+  schedulePausableTimer(treasureTimers, function () {
+    ctx.battle.clearTreasurePop(); // 約1.85秒で完全消去
+  }, 1850);
+};
+
+ctx.battle.cancelOpeningSetup = function cancelOpeningSetup() {
+  ctx.battle.clearTreasurePop();
+  if (typeof ctx.audio.cancelCoinClicks === "function") {
+    ctx.audio.cancelCoinClicks(); // スキップ・離脱時は予約／余韻SEも止める
+  }
+  ctx.state.openingToken++;
+  ctx.battle.clearOpeningTimers();
+  ctx.state.openingActive = false;
+  ctx.state.openingBannerUntil = 0; // キャンセル後はフェイルセーフを待たせない
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.openingFall) { delete b.openingFall; b.mesh.visible = true; }
+  });
+};
+
+ctx.battle.startOpeningSetup = function startOpeningSetup() {
+  ctx.battle.endRound(); // 開幕配置中は味方攻撃カウント除外（完了でbeginRound）
+  ctx.battle.clearTreasurePop();
+  ctx.battle.cancelCutin();
+  var token = ++ctx.state.openingToken;
+  ctx.state.openingStartedAt = performance.now();
+  ctx.battle.clearOpeningTimers();
+  if (typeof ctx.audio.beginOpeningCoinSequence === "function") {
+    ctx.audio.beginOpeningCoinSequence();
+  }
+  ctx.state.activePointers = {};
+  ctx.phys.guide.visible = false;
+  ctx.battle.hideBattleBanner();
+  ctx.battle.cancelCoinRain();
+  ctx.phys.buildPile(); // 物理は即配置完了（5レーン束整列・無操作無料コイン完全ゼロ）
+  /* 整列演出（本家準拠）：コイン・BOX・結晶を同一タイムラインで
+     1つずつ置く。順序は第1優先＝列（下段手前列openRow0→中列1→
+     奥列2→上段3）、第2優先＝列内左L1→右L5（openLane昇順）、
+     第3優先＝同一マス内は底→上（openingStack昇順）で、BOX・
+     結晶も後回しにせずそのマスの番で連続配置する。
+     落下は定位置+2.6の上空から個別165msの重力加速（イーズイン）
+     で「ストン」と着地し、全アイテムを52〜58msの完全等間隔で
+     並べて全体（最初降下開始〜最後着地）を約2.10〜2.30秒に
+     収める。同一マスでは下のアイテムが先に
+     降下開始し全員同じ落下時間・高さのため、上のアイテムが下を
+     追い越し・突き抜けることはない。物理位置は確定済みのため、
+     並び終わりの盤面は確定状態と完全一致し、着地コインは滑らない */
+  var OPEN_FALL_MS = 165, OPEN_DROP_H = 2.6, OPEN_TARGET_MS = 2200;
+  var openingMs = 0;
+  var order = ctx.phys.bodies.slice().sort(function (a, b) {
+      var rd = (a.openRow == null ? 3 : a.openRow) -
+        (b.openRow == null ? 3 : b.openRow);
+      if (rd) return rd;
+      var ld = (a.openLane == null ? a.p[0] : a.openLane) -
+        (b.openLane == null ? b.p[0] : b.openLane);
+      if (ld) return ld;
+      var sd = (a.openingStack || 0) - (b.openingStack || 0);
+      if (sd) return sd;
+    return a.p[1] - b.p[1]; // 同一マスは y 昇順（底→上→BOX→結晶）
+  });
+  /* PTM限定お宝発見：初期盤面の結晶数と1個目の降下開始位置を数える。
+     通常クエストは結晶0個のため表示されず、結晶なしPTM部屋も同様 */
+  var isPtmBattle = typeof ctx.state.ptmRun !== "undefined" &&
+    ctx.state.ptmRun && ctx.state.ptmRun.inBattle;
+  var crystalTotal = 0, firstCrystalIdx = -1;
+  order.forEach(function (b, i) {
+    if (b.isCrystal) {
+      crystalTotal++;
+      if (firstCrystalIdx < 0) firstCrystalIdx = i;
+    }
+  });
+  var treasureDoneAt = 0; // お宝発見ポップが消え切る時刻（通知の直列化用）
+  var treasurePopDelay = -1; // お宝発見ポップの表示遅延ms（門番バナー直列化用）
+  if (!ctx.state.prefersReduced) {
+    var now0 = performance.now();
+    /* 目標2.20秒から逆算し、52〜58ms帯へ収める。現在の
+       35〜40アイテムでは全体約2.14〜2.19秒になる。 */
+    var OPEN_INTERVAL = order.length > 1
+      ? Math.max(52, Math.min(58,
+          (OPEN_TARGET_MS - OPEN_FALL_MS) / (order.length - 1)))
+      : 0;
+    openingMs = order.length > 1
+      ? (order.length - 1) * OPEN_INTERVAL + OPEN_FALL_MS : OPEN_FALL_MS;
+    order.forEach(function (b, i) {
+      b.openingFall = {
+        startAt: now0 + i * OPEN_INTERVAL,
+        dur: OPEN_FALL_MS,
+        dropH: OPEN_DROP_H // 定位置+2.6（盤面すぐ上）から降下
+      };
+      b.mesh.visible = false;
+      /* 着地SE：左→右へ流れる配置リズムに合わせて1つずつ鳴らす
+         （音割れ防止の最小間隔ガードは audio 側のみ） */
+      ctx.battle.scheduleOpeningTimer(function () {
+        if (token === ctx.state.openingToken && !ctx.state.battleOver &&
+            typeof ctx.audio.playOpeningLandSound === "function") {
+          ctx.audio.playOpeningLandSound(
+            b.openLane == null ? 2 : b.openLane,
+            b.isCrystal ? "crystal" : b.kind === "coin" ? "coin" : "box",
+            b.openingStack || 0,
+            { index: i, intervalMs: OPEN_INTERVAL,
+              elapsedMs: i * OPEN_INTERVAL + OPEN_FALL_MS });
+        }
+      }, i * OPEN_INTERVAL + OPEN_FALL_MS);
+    });
+    if (isPtmBattle && crystalTotal >= 1 && firstCrystalIdx >= 0) {
+      /* 1個目の結晶の着地の約70ms前にドンッと出す（降下〜着地に
+         同期。手前列の開始時には出さないフライング防止） */
+      var crystalDelay = Math.max(0,
+        firstCrystalIdx * OPEN_INTERVAL + OPEN_FALL_MS - 70);
+      treasureDoneAt = now0 + crystalDelay + 1850;
+      ctx.state.treasureDoneAt = treasureDoneAt;
+      treasurePopDelay = crystalDelay;
+      ctx.battle.scheduleOpeningTimer(function () {
+        if (token === ctx.state.openingToken && !ctx.state.battleOver) {
+          ctx.battle.showTreasurePop(crystalTotal);
+        }
+      }, crystalDelay);
+    }
+  } else if (isPtmBattle && crystalTotal >= 1) {
+    /* 動きを減らす設定では落下演出なしのため、その場で表示する */
+    treasureDoneAt = performance.now() + 1850;
+    ctx.state.treasureDoneAt = treasureDoneAt;
+    treasurePopDelay = 0; // 即表示のため門番バナーは出さない
+    ctx.battle.showTreasurePop(crystalTotal);
+  }
+  ctx.state.openingTotalMs = openingMs; // 実測・検証用（全体所要時間）
+  ctx.state.openingItemCount = order.length;
+  ctx.state.openingIntervalMs = order.length > 1 && !ctx.state.prefersReduced
+    ? Math.max(52, Math.min(58,
+        (OPEN_TARGET_MS - OPEN_FALL_MS) / (order.length - 1))) : 0;
+  ctx.state.openingFallMs = ctx.state.prefersReduced ? 0 : OPEN_FALL_MS;
+  ctx.state.openingDropH = ctx.state.prefersReduced ? 0 : OPEN_DROP_H;
+  ctx.state.openingActive = openingMs > 0; // 整列中だけ操作ロック（約2.10〜2.30秒）
+  ctx.state.openingBannerUntil = performance.now() + Math.max(900, openingMs);
+  /* 動きを減らす設定では配置演出自体がないため即正式開始（従来挙動維持）。
+     通常は下の完了タイマーで beginRound する */
+  if (openingMs === 0 && !ctx.state.battleOver) ctx.battle.beginRound();
+  ctx.state.battleStartAt = performance.now(); // クリアタイムはROUND 1開始から数える
+  ctx.battle.updateHud();
+  if (isPtmBattle) {
+    /* 文字整理（1画面1メッセージ）：部屋名は左上HUDにあるため
+       開幕バナーは門番戦の短文「門番戦！」のみ。結晶あり部屋
+       （門番部屋は結晶確定）では、お宝発見ポップが出る直前に
+       バナーを消して同時表示を避ける */
+    var pb = ctx.ptm.ptmOpeningBanner();
+    if (pb && treasurePopDelay !== 0) {
+      ctx.battle.showBattleBanner(pb.title, pb.sub, false, "bb-round");
+      if (treasurePopDelay > 0) {
+        ctx.battle.scheduleOpeningTimer(function () {
+          if (token === ctx.state.openingToken && !ctx.state.battleOver) {
+            ctx.battle.hideBattleBanner();
+          }
+        }, Math.max(280, treasurePopDelay - 60));
+      }
+    }
+  } else {
+    ctx.battle.showBattleBanner("ROUND 1", "FIGHT!!", false, "bb-round");
+  }
+  ctx.battle.scheduleOpeningTimer(function () {
+    if (token !== ctx.state.openingToken) return;
+    ctx.state.openingActive = false;
+    ctx.phys.bodies.forEach(function (b) {
+      if (b.openingFall) { delete b.openingFall; b.mesh.visible = true; }
+    });
+    if (!ctx.state.battleOver) {
+      ctx.battle.hideBattleBanner();
+      ctx.battle.beginRound(); // 開幕配置完了＝ラウンド正式開始、計上再開
+    }
+    /* 開幕通知（援護・ギミック）と初回ガイドは、お宝発見ポップが
+       消え切ってから出す（盤面〜敵エリアに案内を同時表示しない） */
+    var notify = function () {
+      if (token !== ctx.state.openingToken || ctx.state.battleOver) return;
+      if (isPtmBattle && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) {
+        ctx.ptm.ptmOnOpeningDone();
+      }
+      if (typeof ctx.state.guideHidden !== "undefined" && !ctx.state.guideHidden &&
+          typeof ctx.state.toastEl !== "undefined" && ctx.state.toastEl) {
+        ctx.state.toastEl.classList.add("show");
+        setTimeout(ctx.ui.hideGuide, 1800);
+      }
+    };
+    var notifyDelay = Math.max(0,
+      Math.max(treasureDoneAt, ctx.state.treasureDoneAt || 0) - performance.now());
+    if (notifyDelay > 30) {
+      ctx.battle.scheduleOpeningTimer(notify, notifyDelay);
+    } else {
+      notify();
+    }
+    ctx.battle.refreshSkillDisplay();
+  }, Math.max(900, openingMs));
+  ctx.battle.refreshSkillDisplay();
+};
+     // リセット時に演出中コインをまとめて無効化する
+ctx.battle.cancelCoinRain = function cancelCoinRain() {
+  ctx.state.rainGeneration++;
+  ctx.state.pendingRainCoins = 0;
+  var layer = document.getElementById("coinRainLayer");
+  if (layer) layer.textContent = "";
+};
+
+/* 2D銀コインを start（画面座標）から target（着地点の投影位置）へ降らせる。
+   mode="tap"：通常投入。タップ位置の真上から回転しながら真下へ
+     0.175秒で落下（連打テンポ維持。長押し連投は通常時封止のまま）。
+   mode="bonus"：敵の座標から放射状に弾け飛び、放物線で台へ落下。
+   終端では俯瞰の楕円（scaleY約0.42）に寄せ、3Dコインへ自然につなぐ */
+ctx.battle.animateRainCoin = function animateRainCoin(start, target, mode, onArrive) {
+  var layer = document.getElementById("coinRainLayer");
+  var app = document.getElementById("app");
+  if (!layer || !app || ctx.state.pendingRainCoins > 64) { onArrive(); return; }
+  var appRect = app.getBoundingClientRect();
+  var sx = start.x - appRect.left, sy = start.y - appRect.top;
+  var tx = target.x - appRect.left, ty = target.y - appRect.top;
+  var size = target.diameter;
+  var el = document.createElement("div");
+  el.className = "rain-coin";
+  el.style.width = size + "px";
+  el.style.height = size + "px";
+  el.style.left = (sx - size / 2) + "px";
+  el.style.top = (sy - size / 2) + "px";
+  var img = document.createElement("img");
+  img.src = "assets/coin-silver.webp";
+  img.alt = "";
+  img.draggable = false;
+  el.appendChild(img);
+  layer.appendChild(el);
+  ctx.state.pendingRainCoins++;
+  var generation = ctx.state.rainGeneration;
+  var arrived = false;
+  function arrive() {
+    if (arrived) return;
+    arrived = true;
+    if (generation === ctx.state.rainGeneration) {
+      ctx.state.pendingRainCoins = Math.max(0, ctx.state.pendingRainCoins - 1);
+      onArrive();
+    }
+    el.remove();
+  }
+  var dx = tx - sx, dy = ty - sy;
+  function tf(fx, fy, rot, scaleY, scale) {
+    return "translate(" + (dx * fx) + "px," + (dy * fy) + "px) rotate(" + rot +
+      "deg) scale(" + (scale || 1) + "," + scaleY + ")";
+  }
+  var frames, duration;
+  if (mode === "tap") {
+    // 真下への重力落下：後半ほど速く、回転しながら俯瞰の楕円へ寄せる
+    frames = [
+      { transform: tf(0, 0, -14, 0.92, 0.88), opacity: 1 },
+      { transform: tf(0, 0.16, 10, 0.22, 0.94), opacity: 1, offset: 0.34 },
+      { transform: tf(0, 0.46, -8, 0.96, 0.98), opacity: 1, offset: 0.60 },
+      { transform: tf(0, 0.77, 5, 0.30, 1), opacity: 1, offset: 0.84 },
+      { transform: tf(0, 1, 2, 0.42, 1), opacity: 1 }
+    ];
+    duration = 175; // 0.15〜0.20秒。着地直前で3D物理コインへ切り替わる
+  } else if (mode === "bonus") {
+    // 敵から「ジャラッ！」と弾け飛ぶ初速（主に上・外向き）→放物線で台へ
+    var burstX = (Math.random() - 0.5) * appRect.width * 0.42;
+    var burstY = -(34 + Math.random() * 62);
+    burstX = Math.max(26 - sx, Math.min(appRect.width - 26 - sx, burstX));
+    var midX = burstX + (dx - burstX) * 0.55;
+    var midY = Math.min(burstY, dy) - 26 - Math.random() * 30;
+    function tfAbs(px, py, rot, scaleY, scale) {
+      return "translate(" + px + "px," + py + "px) rotate(" + rot +
+        "deg) scale(" + (scale || 1) + "," + scaleY + ")";
+    }
+    frames = [
+      { transform: tfAbs(0, 0, 0, 0.9, 0.55), opacity: 0 },
+      { transform: tfAbs(burstX * 0.55, burstY * 0.8, -24, 0.30, 0.95), opacity: 1, offset: 0.16 },
+      { transform: tfAbs(burstX, burstY, 18, 0.95, 1), opacity: 1, offset: 0.32 },
+      { transform: tfAbs(midX, midY, -14, 0.26, 1), opacity: 1, offset: 0.52 },
+      { transform: tfAbs(burstX + (dx - burstX) * 0.82, dy - Math.max(52, dy * 0.22), 10, 0.88, 1), opacity: 1, offset: 0.76 },
+      { transform: tfAbs(dx, dy, 4, 0.42, 1), opacity: 1 }
+    ];
+    duration = 660 + Math.random() * 120;
+  }
+  if (el.animate) {
+    var anim = el.animate(frames, { duration: duration, easing: "linear", fill: "forwards" });
+    anim.onfinish = arrive;
+    // アニメーションが止まっても物理コインが欠けないよう保険を掛ける
+    setTimeout(arrive, duration + 240);
+  } else {
+    setTimeout(arrive, Math.min(duration, 240));
+  }
+};
+
+
+/* 通常投入にクールダウンはない。マルチタップ連打した回数だけ降る
+   （通常時の長押し連投は封止し、時間凍結中の0.5秒長押し自動連打だけ
+   解禁する）。代わりに敵カウントが0になってから攻撃が着弾し終わる
+   までの間だけ投入をロックする（下の enemyAttackLockActive）。
+   スキル自動ドロップ・撃破ボーナス等のシステム側（isBonus）は
+   ロック対象外で従来通り降る */
+ctx.battle.dropCoin = function dropCoin(x, isBonus, origin) {
+  if (ctx.state.sleepPaused) return false; // スリープ再開待ち中は投入しない
+  if (ctx.state.ptmTutorialPause) return false; // PTMチュートリアル案内中は完全停止（Ver.-54）
+  if (!isBonus && ctx.state.tutorial && ctx.state.tutorial.inputLock) return false; // ガイド説明中は投入停止（Ver.-48）
+  /* スイープ確定後は遅延ボーナスを降らせない（確定時に加算済み。
+     リザルト表示後に数値が書き換わる事故を防ぐ） */
+  if (isBonus && ctx.state.finishCollectionFinalized) return false;
+  ctx.audio.ensureAudio();
+  if (ctx.state.openingActive) return false; // 開幕セットアップ中は投入ロック
+  if (ctx.state.warnSeqActive && !isBonus) return false; // WARNING〜FINAL ROUND演出中も投入ロック
+  if (ctx.state.cutinActive) { // カットイン中は投入ロック。撃破ボーナスは終了後に降らせる
+    if (isBonus) ctx.battle.battleLater(function () { ctx.battle.dropCoin(x, true, origin); }, 250);
+    return false;
+  }
+  /* 敵の攻撃モーション中（着弾まで）は盤面タップ／長押し投入と
+     全スキル発動をロック。システム側のボーナス・スキル自動
+     ドロップ（isBonus）は従来通り降る */
+  if (!isBonus && ctx.battle.enemyAttackLockActive()) return false;
+  var coinCount = ctx.phys.bodies.filter(function (b) { return b.kind === "coin"; }).length;
+  if (coinCount + ctx.state.pendingRainCoins >= ctx.phys.MAX_COINS) {
+    // 上限：いちばん古くて眠っているコインを静かに回収
+    var victim = null;
+    for (var i = 0; i < ctx.phys.bodies.length; i++) {
+      var b = ctx.phys.bodies[i];
+      if (b.kind === "coin" && b.asleep && b.p[1] < 1.2) { victim = b; break; }
+    }
+    if (!victim) return false;
+    ctx.phys.scene.remove(victim.mesh);
+    ctx.phys.bodies.splice(ctx.phys.bodies.indexOf(victim), 1);
+  }
+  // 一番奥（残った1.2枚分の中央）に、ほぼ水平な姿勢で真下に落とす。
+  // 奥中央でのタワー積みを抑えるため、落下位置と姿勢にごく微小な
+  // ランダム揺らぎ（横±0.035・前後±0.025・傾き約2度）だけ入れて
+  // 自然に散らばらせる。着地するまではプッシャーの前後にも山との
+  // 押し合いにも影響されず、ほぼ平らに着地する（確定物理値は不変）。
+  // 傾斜壁の上にも落とせる（滑って台に戻る）
+  var z = ctx.phys.dropZ() + (isBonus ? 0 : (Math.random() - 0.5) * 0.05);
+  var jx = Math.max(-2.75, Math.min(2.75,
+    x + (isBonus ? 0 : (Math.random() - 0.5) * 0.07)));
+  if (!isBonus) {
+    // クールダウンなし：タップした回数だけ即座に投入が確定する。
+    // 敵カウントは投入確定時（タップ時）に減る現行タイミングを維持し、
+    // 上空落下の着地待ちで遅らせない。時間凍結中は減らない
+    ctx.battle.onCoinInserted(); ctx.ui.hideGuide();
+  }
+  if (isBonus) {
+    /* 敵撃破ボーナス銀コイン：撃破した敵の位置から弾け飛んで台へ落ちる */
+    var bonusTarget = ctx.phys.rainSpawnPoint(jx, z);
+    ctx.battle.animateRainCoin(origin || bonusTarget, bonusTarget, "bonus", function () {
+      /* 撃破報酬・スキル／ギミック／ボーナス降下の着地も確定硬貨
+         クリック音へ統一（-17。大量時はaudio側で38ms・4声ガード） */
+      if (typeof ctx.audio.playBoardCoinSound === "function") {
+        ctx.audio.playBoardCoinSound();
+      } else ctx.audio.playInsertSound();
+      ctx.phys.spawnDroppedCoin(jx, z, bonusTarget.worldY,
+        -(2.0 + Math.max(0, bonusTarget.worldY - 1) * 0.9));
+    });
+    return true;
+  }
+  /* 通常投入（タップ／マルチタップ／時間凍結中自動連打すべて）：
+     タップした横位置の真上、バトルエリアの中段〜下部付近から
+     回転しながら真下へ0.175秒で落とし、上段プッシャーの着地点へ
+     到達したタイミングで3D物理コインとしてスポーン・着地させる。
+     山が高い時は着地点も高いので、落下距離を保てるよう開始位置を上げる */
+  var target = ctx.phys.landingPoint(jx, z);
+  var appRect = document.getElementById("app").getBoundingClientRect();
+  var battleRect = document.querySelector(".battle").getBoundingClientRect();
+  var startY = battleRect.top + battleRect.height * 0.60;
+  if (target.y - startY < 110) startY = target.y - 110;
+  startY = Math.max(appRect.top + 26, startY);
+  ctx.battle.animateRainCoin({ x: target.x, y: startY }, target, "tap", function () {
+    ctx.audio.playInsertSound(); // 着地の瞬間の確定硬貨クリック音（タップ／マルチタップ連打／時間凍結中自動連打すべて）
+    ctx.phys.spawnDroppedCoin(jx, z, target.worldY, -7.5);
+  });
+  return true;
+};
+
+ctx.battle.isSkillBoxBody = function isSkillBoxBody(b) {
+  return b.kind === "box" && !b.isBomb && !b.isObsidian && !b.isCrystal;
+};
+
+ctx.battle.skillBoxCount = function skillBoxCount() {
+  return ctx.phys.bodies.filter(function (b) {
+    return ctx.battle.isSkillBoxBody(b) && !b.counted && !b.sideFallen;
+  }).length;
+};
+
+ctx.battle.dropSkillBox = function dropSkillBox(x, z, tries) {
+  if (typeof ctx.state.battleOver !== "undefined" && ctx.state.battleOver) return;
+  if (typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0) return;
+  if (ctx.state.openingActive || ctx.state.cutinActive) { // 一時停止中は終了後に落とす
+    ctx.battle.battleLater(function () { ctx.battle.dropSkillBox(x, z, tries || 0); }, 350);
+    return;
+  }
+  if (ctx.battle.skillBoxCount() >= ctx.battle.SKILL_BOX_MAX) return; // 同時上限2個
+  if (ctx.phys.pusherFrontZ() > z - 0.55 && (tries || 0) < 24) {
+    /* 神威衝／終焉衝で前面が深く出ている間は、上面に乗って
+       運ばれ去らないよう、前面が通常範囲へ戻るまで少し待ってから落とす */
+    ctx.battle.battleLater(function () { ctx.battle.dropSkillBox(x, z, (tries || 0) + 1); }, 350);
+    return;
+  }
+  var ptmDrop = !!(ctx.state.ptmRun && ctx.state.ptmRun.inBattle);
+  var bx = Math.max(-1.95, Math.min(1.95, x));
+  if (ptmDrop) bx = Math.max(-2.04, Math.min(2.04, x)); // 両端レーンも内寄り中心まで
+  /* 既存のBOX・ボム等の真上に重ねて落とさない（縦積み防止）。
+     近ければ横へずらし、それでも近ければ少し奥へ逃がす。
+     PTMは抽選レーンを守るため、横ずらしは同じレーン内の
+     内寄り範囲（中心±0.24、両端は内側のみ）＋奥逃がしに限る */
+  for (var ci = 0; ci < 4; ci++) {
+    var clash = ctx.phys.bodies.some(function (o) {
+      return o.kind === "box" && !o.counted && !o.sideFallen &&
+        Math.abs(o.p[0] - bx) < 1.12 && Math.abs(o.p[2] - z) < 1.12;
+    });
+    if (!clash) break;
+    if (ptmDrop) {
+      var laneC = [-2.04, -1.02, 0, 1.02, 2.04][ctx.phys.laneIndexAt(bx)];
+      bx = laneC + (ci % 2 === 0 ? 0.24 : -0.24);
+      if (laneC <= -2.04) bx = laneC + 0.24;       // L1は内側へだけ
+      if (laneC >= 2.04) bx = laneC - 0.24;        // L5は内側へだけ
+      if (ci >= 1) z = Math.max(-1.55, z - 0.55);
+    } else {
+      bx += bx <= 0 ? 1.02 : -1.02;
+      bx = Math.max(-1.95, Math.min(1.95, bx));
+      if (ci === 2) z = Math.max(-1.55, z - 0.55);
+    }
+  }
+  var b = ctx.phys.markSkillBox(ctx.phys.spawnBox(bx, 3.35, z));
+  b.v = [0, -1.2, 0];
+  b.w = [0, 0, 0];
+  b.dropping = true; b.dropX = bx; b.dropZ = z; b.dropQ = b.q.slice();
+  /* 通常ステージではBOX説明・ガイドを一切出さない（PTMのみ案内表示） */
+  if (ptmDrop) {
+    ctx.battle.showBallToast("スキルBOXドロップ！手前に落とすと落ちたレーンの仲間がスキルOK！",
+      "blue", 2200);
+  }
+  ctx.battle.updateHud();
+};
+ // BOXが出ていない連続撃破数（保証枠用）
+ctx.battle.maybeDropSkillBoxOnKill = function maybeDropSkillBoxOnKill(enemy, allDown) {
+  /* 回収不可能なタイミングでは落とさない除外ルール：ソロPTMはその
+     部屋の最後の1体（門番含む、撃破で部屋が終了する敵）からは
+     ドロップなし。通常クエストは最終WAVEのボス撃破時のみドロップ
+     なし（道中WAVEや取り巻き撃破時は従来通り判定あり。次WAVEへ
+     持ち越せる全滅時も落とす）。
+     点検結果：エリア4だけ判定が抜けている箇所はなく、25%抽選の
+     偏り（11体連続ハズレ約4%）と、WAVE末に落ちたBOXが消えていた
+     ことが原因。対策として4体連続ハズレの次は保証ドロップにする
+     （全エリア共通・同時上限2個と最終ボス非ドロップは維持） */
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) {
+    if (allDown) return;
+  } else if (enemy && enemy.boss && ctx.save.isFinalWave()) {
+    return;
+  }
+  /* チュートリアルWAVE1は撃破ドロップでもスキルBOXを出さない
+     （Ver.-50。WAVE2から教材BOX＋通常ドロップ） */
+  if (ctx.state.tutorial && ctx.state.wave < 2) return;
+  if (ctx.battle.skillBoxCount() >= ctx.battle.SKILL_BOX_MAX) return;
+  var chance = enemy && enemy.boss ? 0.50 : 0.25;
+  if (ctx.state.skillBoxDryKills < 4 && Math.random() >= chance) {
+    ctx.state.skillBoxDryKills++;
+    return;
+  }
+  ctx.state.skillBoxDryKills = 0;
+  var x, z = -0.95 + Math.random() * 0.85;      // 盤面奥〜中段（z=-0.95〜-0.10）
+  if (ctx.state.ptmRun && ctx.state.ptmRun.inBattle) {
+    /* PTMドロップもL1〜L5ランダムレーン（Ver.-56）。中心は束中心
+       ±2.04の内寄りで、両端は内側へだけ小さくずらして横穴即落ちを防ぐ */
+    var dropLane = Math.floor(Math.random() * 5);
+    x = [-2.04, -1.02, 0, 1.02, 2.04][dropLane] +
+      (dropLane === 0 ? Math.random() * 0.18
+        : dropLane === 4 ? -Math.random() * 0.18
+        : (Math.random() - 0.5) * 0.36);
+  } else {
+    x = -1.65 + Math.random() * 3.3;            // 通常は左右に分散（不変）
+  }
+  ctx.battle.battleLater(function () { ctx.battle.dropSkillBox(x, z, 0); }, 420);
+};
+
+ctx.battle.bombParams = function bombParams() {
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) return ctx.ptm.ptmBombParams();
+  var key = ctx.save.MISSIONS[ctx.state.currentMissionIndex] &&
+    ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty;
+  return ctx.battle.BOMB_PARAMS[key] || ctx.battle.BOMB_PARAMS.sea_middle;
+};
+
+ctx.battle.magmaParams = function magmaParams() {
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) return ctx.ptm.ptmMagmaParams();
+  var key = ctx.save.MISSIONS[ctx.state.currentMissionIndex] &&
+    ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty;
+  return ctx.battle.MAGMA_PARAMS[key] || ctx.battle.MAGMA_PARAMS.volcano_middle;
+};
+
+/* 投下ギミック（エリア2ボム／エリア3マグマ玉）の共通パラメータ */
+ctx.battle.throwParams = function throwParams() { return ctx.ptm.gimmickMagmaActive() ? ctx.battle.magmaParams() : ctx.battle.bombParams(); };
+ // 背景レイヤーの傾き（船のローリング、最大±3°）
+ctx.battle.setSwellRot = function setSwellRot(deg) {
+  if (Math.abs(deg - ctx.state.swellRotDeg) < 0.01) return;
+  ctx.state.swellRotDeg = deg;
+  var el = document.getElementById("battleBgPirate");
+  if (el) el.style.setProperty("--swell-rot", deg.toFixed(2) + "deg");
+  var ptmEl = document.getElementById("battleBgPtm");
+  if (ptmEl) ptmEl.style.setProperty("--swell-rot", deg.toFixed(2) + "deg");
+};
+
+ctx.battle.showGimmickSign = function showGimmickSign(text, cls, ms) {
+  var el = document.getElementById("gimmickSign");
+  if (!el) return;
+  if (el.textContent !== text) el.textContent = text;
+  var cn = "show" + (cls ? " " + cls : "") +
+    (text && text.indexOf("\n") >= 0 ? " two-line" : "");
+  if (el.className !== cn) el.className = cn;
+  el.setAttribute("aria-hidden", "false");
+  ctx.state.gimmickSignUntil = performance.now() + (ms || 2600);
+};
+
+ctx.battle.hideGimmickSign = function hideGimmickSign() {
+  var el = document.getElementById("gimmickSign");
+  if (el) { el.className = ""; el.setAttribute("aria-hidden", "true"); }
+  ctx.state.gimmickSignUntil = 0;
+};
+
+ctx.battle.activeBombs = function activeBombs() {
+  var list = [];
+  for (var i = 0; i < ctx.phys.bodies.length; i++) {
+    if (ctx.phys.bodies[i].isBomb && !ctx.phys.bodies[i].counted && !ctx.phys.bodies[i].sideFallen) {
+      list.push(ctx.phys.bodies[i]);
+    }
+  }
+  return list;
+};
+
+ctx.battle.activeBomb = function activeBomb() {
+  var list = ctx.battle.activeBombs();
+  return list.length ? list[0] : null;
+};
+
+ctx.battle.clearBombs = function clearBombs() {
+  // ボム・マグマ玉・黒曜石ブロックはWAVE／クリア／一掃を跨がない
+  for (var i = ctx.phys.bodies.length - 1; i >= 0; i--) {
+    if (ctx.phys.bodies[i].isBomb || ctx.phys.bodies[i].isObsidian) {
+      ctx.phys.scene.remove(ctx.phys.bodies[i].mesh); ctx.phys.bodies.splice(i, 1);
+    }
+  }
+  ctx.battle.hideGimmickSign();
+  document.body.classList.remove("swell-active", "tremor-warn");
+  ctx.battle.setSwellRot(0);
+  /* エリア4凍結もWAVE／クリアを跨がない。
+     摩擦倍率はここで必ず通常（1）へ戻し、確定物理値へ正確に復帰 */
+  ctx.battle.endFreezeFx();
+};
+
+ctx.battle.resetGimmicks = function resetGimmicks() {
+  ctx.battle.clearBombs();
+  ctx.state.swellT = 0; ctx.state.swellDir = 1; ctx.state.swellAnnouncedCycle = -1;
+  ctx.state.tremorT = 0; ctx.state.tremorWarned = false;
+  ctx.state.gimmickLastClock = (typeof ctx.state.enemyAtkClock === "number") ? ctx.state.enemyAtkClock : null;
+  ctx.state.battleInserted = false; ctx.state.swellCamX = 0;
+  ctx.battle.resetSnowState();
+};
+
+ctx.battle.snowGimmickActive = function snowGimmickActive() {
+  return ctx.save.isArea4() || ctx.ptm.ptmGimmickKind() === "snow";
+};
+
+ctx.battle.snowMoonEnabled = function snowMoonEnabled() {
+  if (ctx.ptm.ptmGimmickKind() === "snow") return true;
+  if (!ctx.save.isArea4()) return false;
+  var key = ctx.save.MISSIONS[ctx.state.currentMissionIndex] &&
+    ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty;
+  return key !== "snow_beginner" || ctx.state.wave >= 3; // 初級はW3のみ
+};
+
+ctx.battle.snowAvalancheEnabled = function snowAvalancheEnabled() {
+  if (ctx.ptm.ptmGimmickKind() === "snow") return true;
+  if (!ctx.save.isArea4()) return false;
+  var key = ctx.save.MISSIONS[ctx.state.currentMissionIndex] &&
+    ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty;
+  return key !== "snow_beginner"; // 中級・上級のみ
+};
+
+ctx.battle.snowCrashDamage = function snowCrashDamage() {
+  if (ctx.ptm.ptmGimmickKind() === "snow") {
+    var f = (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun) ? ctx.state.ptmRun.floor : 1;
+    return Math.round(450 * Math.pow(1.22, Math.max(0, f - 1)));
+  }
+  var key = ctx.save.MISSIONS[ctx.state.currentMissionIndex] &&
+    ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty;
+  return key === "snow_upper" ? 1050 : key === "snow_middle" ? 650 : 450;
+};
+
+ctx.battle.freshSnowState = function freshSnowState() {
+  return {
+    freezeNext: 15, freezeRemain: 0, freezeInserts: 0,
+    moonT: 0, permMoon: false,
+    avalancheNext: 28 + Math.random() * 7, avalancheWarn: 0,
+    avalancheCount: 0,
+    toastText: "", toastCls: "", toastUntil: 0,
+    lastClock: (typeof ctx.state.enemyAtkClock === "number") ? ctx.state.enemyAtkClock : 0
+  };
+};
+
+ctx.battle.resetSnowState = function resetSnowState() {
+  ctx.state.snowState = ctx.battle.freshSnowState();
+  ctx.battle.endFreezeFx();
+  document.body.classList.remove("fullmoon", "avalanche-warn",
+    "snow-gimmick");
+};
+
+/* WAVE開始ごとに周期を最初から（雪崩はWAVE開始基準のため）。
+   永続満月もWAVEを跨がない */
+ctx.battle.resetSnowForWave = function resetSnowForWave() {
+  ctx.state.snowState = ctx.battle.freshSnowState();
+  ctx.battle.endFreezeFx();
+  document.body.classList.remove("fullmoon", "avalanche-warn");
+  document.body.classList.toggle("snow-gimmick",
+    ctx.battle.snowGimmickActive() && ctx.state.screen === "battle");
+};
+
+ctx.battle.endFreezeFx = function endFreezeFx() {
+  ctx.phys.state.freezeMuScale = 1; // 確定物理の摩擦へ正確に復帰
+  if (ctx.state.snowState) { ctx.state.snowState.freezeRemain = 0; ctx.state.snowState.freezeInserts = 0; }
+  document.body.classList.remove("freeze-active");
+};
+
+ctx.battle.freezeActive = function freezeActive() {
+  return !!(ctx.state.snowState && ctx.state.snowState.freezeRemain > 0);
+};
+
+ctx.battle.fullMoonActive = function fullMoonActive() {
+  if (!ctx.state.snowState || !ctx.battle.snowGimmickActive()) return false;
+  if (ctx.state.snowState.permMoon) return true;
+  return ctx.battle.snowMoonEnabled() && ctx.state.snowState.moonT >= 13; // 25秒周期の後半12秒
+};
+
+ctx.battle.snowToast = function snowToast(text, cls, ms) {
+  if (!ctx.state.snowState) ctx.state.snowState = ctx.battle.freshSnowState();
+  ctx.state.snowState.toastText = text;
+  ctx.state.snowState.toastCls = cls || "freeze";
+  ctx.state.snowState.toastUntil = performance.now() + (ms || 2200);
+  ctx.battle.showGimmickSign(text, ctx.state.snowState.toastCls, ms || 2200);
+};
+
+ctx.battle.wakeBoardBodies = function wakeBoardBodies() {
+  ctx.phys.bodies.forEach(function (b) {
+    if (!b.counted && !b.sideFallen) { b.asleep = false; b.sleepT = 0; }
+  });
+};
+
+ctx.battle.startFreeze = function startFreeze() {
+  ctx.state.snowState.freezeRemain = 10.5;
+  ctx.state.snowState.freezeInserts = 0;
+  ctx.phys.state.freezeMuScale = 0.5; // 盤面摩擦を通常の約50%へ
+  document.body.classList.add("freeze-active");
+  ctx.battle.wakeBoardBodies(); // 眠った山も滑り出せるように起こす
+  ctx.battle.snowToast("❄ 凍結！6枚投入でクラッシュ", "freeze", 2600);
+  if (typeof ctx.audio.barrierSound === "function") ctx.audio.barrierSound();
+};
+
+ctx.battle.endFreeze = function endFreeze(crashed) {
+  ctx.battle.endFreezeFx();
+  if (ctx.state.snowState) ctx.state.snowState.freezeNext = 11.5; // 22秒周期（開始→開始。持続10.5秒）
+  if (!crashed) {
+    ctx.battle.snowToast("❄ 凍結が解けた", "freeze", 1600);
+  }
+};
+
+/* 氷結クラッシュ：凍結を即解除し、敵全体へ固定ダメージ＋軽い前方衝撃 */
+ctx.battle.iceCrash = function iceCrash(lane) {
+  if (!ctx.battle.freezeActive()) return false;
+  var dmg = ctx.battle.snowCrashDamage();
+  ctx.battle.endFreeze(true);
+  ctx.battle.snowToast("❄ 氷結クラッシュ！敵全体に" + dmg + "ダメージ", "freeze", 2400);
+  var ring = document.getElementById("shockRing");
+  if (ring && !ctx.state.prefersReduced) {
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.03 : 0.09);
+  ctx.phys.state.shakeUntil = performance.now() + 420;
+  ctx.phys.bodies.forEach(function (b) { // 軽い前方衝撃
+    if (b.dropping || b.shelfDrop || b.counted || b.sideFallen) return;
+    if (b.p[1] < -0.15 || b.p[2] > 1.35) return;
+    b.asleep = false; b.sleepT = 0;
+    b.v[1] += b.kind === "box" ? 0.55 : 0.8;
+    b.v[2] += b.kind === "box" ? 0.5 : 0.75;
+  });
+  for (var di = 0; di < 3; di++) {
+    if (ctx.state.enemies[di] && ctx.state.enemies[di].alive) {
+      ctx.battle.hitEnemy(di, (lane != null && lane >= 0) ? lane : 2, dmg, {});
+    }
+  }
+  if (typeof ctx.audio.taipanSound === "function") ctx.audio.taipanSound();
+  ctx.battle.updateHud();
+  return true;
+};
+
+/* 雪崩の前方推進（ギミック本体とルナフェンリルのスキルで共用）。
+   includeBall=true のスキル版だけボール・結晶も押し出す */
+ctx.battle.avalanchePush = function avalanchePush(scale, includeBall) {
+  var fx = document.getElementById("avalancheFx");
+  if (fx && !ctx.state.prefersReduced) {
+    fx.classList.remove("go"); void fx.offsetWidth; fx.classList.add("go");
+  }
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.03 : 0.11);
+  ctx.phys.state.shakeUntil = performance.now() + 650;
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.dropping || b.shelfDrop || b.counted || b.sideFallen) return;
+    if (b.p[1] < -0.15 || b.p[2] > 1.35) return;
+    var isBox = b.kind === "box";
+    if (!includeBall && b.kind === "ball") return; // ギミックはコイン・BOXのみ
+    if (b.kind !== "coin" && !isBox && b.kind !== "ball" && !b.isCrystal) return;
+    b.asleep = false; b.sleepT = 0;
+    var targetVz = (2.3 + Math.random() * 0.5) * scale * (isBox ? 0.85 : 1);
+    if (b.v[2] < targetVz) b.v[2] = targetVz; // プッシャー約2往復分の推進
+    b.v[1] += (0.9 + Math.random() * 0.4) * scale;
+    b.v[0] += (Math.random() - 0.5) * 0.5 - b.p[0] * 0.06; // わずかな散らばり＋中央寄せ
+  });
+  if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+};
+
+ctx.battle.updateSnowGimmicks = function updateSnowGimmicks() {
+  if (!ctx.state.snowState) ctx.state.snowState = ctx.battle.freshSnowState();
+  var st = ctx.state.snowState;
+  var clock = (typeof ctx.state.enemyAtkClock === "number") ? ctx.state.enemyAtkClock : 0;
+  var dt = Math.max(0, Math.min(0.25, clock - st.lastClock));
+  st.lastClock = clock;
+  /* 敵の攻撃モーション中（コイン投入ロック中）は凍結・満月・雪崩の
+     タイマーを一時停止し、操作できない時間に消費させない。
+     カットイン中・WAVE遷移中は enemyAtkClock 自体が止まるため
+     dt=0 となり、同じく一時停止する */
+  if (typeof ctx.battle.enemyAttackLockActive === "function" &&
+      ctx.battle.enemyAttackLockActive()) dt = 0;
+  document.body.classList.add("snow-gimmick");
+  if (!ctx.state.battleInserted) return; // 最初の投入前は初期配置を守る
+  /* 凍結の周期 */
+  if (st.freezeRemain > 0) {
+    st.freezeRemain -= dt;
+    if (st.freezeRemain <= 0) ctx.battle.endFreeze(false);
+  } else {
+    st.freezeNext -= dt;
+    if (st.freezeNext <= 0) ctx.battle.startFreeze();
+  }
+  /* 満月の月齢（25秒周期・後半12秒が満月） */
+  if (ctx.battle.snowMoonEnabled() && !st.permMoon) {
+    st.moonT += dt;
+    if (st.moonT >= 25) st.moonT -= 25;
+  }
+  document.body.classList.toggle("fullmoon", ctx.battle.fullMoonActive());
+  /* 雪崩（予兆2.0秒→本発動、WAVEごとに最大2回） */
+  if (ctx.battle.snowAvalancheEnabled() && st.avalancheCount < 2) {
+    if (st.avalancheWarn > 0) {
+      st.avalancheWarn -= dt;
+      ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.015 : 0.045);
+      ctx.phys.state.shakeUntil = performance.now() + 120;
+      if (st.avalancheWarn <= 0) {
+        document.body.classList.remove("avalanche-warn");
+        st.avalancheCount++;
+        st.avalancheNext = 28 + Math.random() * 7;
+        ctx.battle.avalanchePush(1, false);
+        ctx.battle.snowToast("🏔 雪崩！コインが一気に押し出された", "freeze", 2000);
+      }
+    } else {
+      st.avalancheNext -= dt;
+      if (st.avalancheNext <= 0) {
+        st.avalancheWarn = 2.0;
+        document.body.classList.add("avalanche-warn");
+        if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
+      }
+    }
+  }
+  /* 上部コンパクトバナー（375pxでも見切れない短文で合成） */
+  var now = performance.now();
+  if (st.avalancheWarn > 0) {
+    ctx.battle.showGimmickSign("⚠ 雪崩が来る!!", "avalanche", 400);
+  } else if (now < st.toastUntil) {
+    ctx.battle.showGimmickSign(st.toastText, st.toastCls, 400);
+  } else {
+    var parts = [], cls = "freeze";
+    if (st.freezeRemain > 0) {
+      parts.push("❄凍結 残" + Math.ceil(st.freezeRemain) + "秒（" +
+        st.freezeInserts + "/6）");
+    }
+    if (st.permMoon) {
+      parts.push("🌕永続満月 ATK×1.5");
+      cls = "moon";
+    } else if (ctx.battle.fullMoonActive()) {
+      parts.push("🌕満月 ATK×1.5・撃破×1.3");
+      cls = parts.length > 1 ? "freeze" : "moon";
+    } else if (ctx.battle.snowMoonEnabled()) {
+      var icon = st.moonT < 4.3 ? "🌙" : st.moonT < 8.7 ? "🌓" : "🌔";
+      parts.push(icon + "満月まで" + Math.max(1, Math.ceil(13 - st.moonT)) + "秒");
+      cls = parts.length > 1 ? "freeze" : "moon";
+    }
+    /* 同時発動時は上下2段表示（375〜390pxでも1pxも見切れない） */
+    if (parts.length) ctx.battle.showGimmickSign(parts.join("\n"), cls, 400);
+    else ctx.battle.hideGimmickSign();
+  }
+};
+
+ctx.battle.spawnBomb = function spawnBomb(x) {
+  if (!ctx.state.bombGeo) {
+    ctx.state.bombGeo = new THREE.SphereGeometry(0.42, 28, 20);
+    ctx.state.bombCapGeo = new THREE.CylinderGeometry(0.13, 0.17, 0.16, 14);
+    ctx.state.bombFuseGeo = new THREE.SphereGeometry(0.11, 12, 10);
+  }
+  var group = new THREE.Group();
+  var shell = new THREE.Mesh(ctx.state.bombGeo, new THREE.MeshStandardMaterial({
+    color: 0x23232e, roughness: 0.35, metalness: 0.55,
+    emissive: 0x3a1050, emissiveIntensity: 0.55 }));
+  shell.castShadow = true;
+  group.add(shell);
+  var cap = new THREE.Mesh(ctx.state.bombCapGeo, new THREE.MeshStandardMaterial({
+    color: 0x8a6a3a, roughness: 0.5, metalness: 0.7 }));
+  cap.position.y = 0.44;
+  group.add(cap);
+  var spark = new THREE.Mesh(ctx.state.bombFuseGeo, new THREE.MeshBasicMaterial({
+    color: 0xffb03a }));
+  spark.position.set(0.10, 0.60, 0);
+  group.add(spark);
+  ctx.phys.scene.add(group);
+  var b = ctx.phys.makeBody("box", x, 3.30, -0.95, [0, 0, 0, 1], group, "bomb");
+  b.half = [0.42, 0.42, 0.42];
+  ctx.phys.refreshShape(b);
+  b.invMass = 1 / 2.4; // Boxより軽く、山に押されて手前へ運ばれる
+  b.isBomb = true;
+  b.bombRemain = ctx.battle.bombParams().fuse;
+  b.bombSpark = spark;
+  b.bombShell = shell;
+  b.v = [0, -1.2, 0]; b.w = [0, 0, 0];
+  b.dropping = true; b.dropX = x; b.dropZ = -0.95; b.dropQ = b.q.slice();
+  ctx.battle.updateHud();
+  return b;
+};
+
+/* 岩塊ジオメトリ：方向の関数だけで頂点を膨らませるので、重なった
+   頂点同士も同じだけ動いて面が割れない。flatShadingと合わせて
+   ゴツゴツした岩肌になる */
+ctx.battle.rockGeometry = function rockGeometry(radius, seed) {
+  var geo = new THREE.IcosahedronGeometry(radius, 1);
+  var pos = geo.attributes.position, v = new THREE.Vector3();
+  for (var i = 0; i < pos.count; i++) {
+    v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
+    var n = Math.sin(v.x * 6.3 + seed) * Math.sin(v.y * 5.1 - seed * 1.7) +
+            Math.sin(v.z * 7.7 + seed * 2.3) * Math.sin(v.x * 4.2 - seed) +
+            Math.sin((v.y + v.z) * 9.1 + seed * 0.6);
+    var k = 1 + n * 0.075; // ±約20%の凹凸
+    pos.setXYZ(i, v.x * radius * k, v.y * radius * k, v.z * radius * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+};
+
+/* 溶岩テクスチャ：黒い地殻の板が割れて、亀裂から赤熱した溶岩が
+   光る。mapとemissiveMapに同じ絵を使い、亀裂だけが発光する */
+ctx.battle.magmaTexture = function magmaTexture() {
+  if (ctx.state.magmaTex) return ctx.state.magmaTex;
+  ctx.state.magmaTex = ctx.phys.canvasTex(512, 256, function (g, w, h) {
+    var grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#ff7a12"); grad.addColorStop(0.5, "#f24e02");
+    grad.addColorStop(1, "#c22e02");
+    g.fillStyle = grad; g.fillRect(0, 0, w, h); // 下地は赤熱した溶岩
+    function rnd(seed) {
+      var x = Math.sin(seed * 149.3 + 97.7) * 24634.63;
+      return x - Math.floor(x);
+    }
+    // 地殻の板（不規則な多角形）を敷き詰め、板の隙間が亀裂になる
+    for (var i = 0; i < 110; i++) {
+      var cx = rnd(i * 3 + 1) * w, cy = rnd(i * 3 + 2) * h;
+      var rad = 16 + rnd(i * 5) * 30, sides = 5 + Math.floor(rnd(i * 7) * 3);
+      var li = 7 + rnd(i * 11) * 9;
+      g.fillStyle = "hsl(" + (14 + rnd(i * 13) * 14) + ",32%," + li + "%)";
+      g.beginPath();
+      for (var j = 0; j < sides; j++) {
+        var a = j / sides * Math.PI * 2 + rnd(i + j) * 0.5;
+        var rr = rad * (0.72 + rnd(i * 17 + j) * 0.45);
+        var px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr * 0.78;
+        if (j === 0) g.moveTo(px, py); else g.lineTo(px, py);
+        // 左右の継ぎ目でも柄が続くよう、反対側にも同じ板を描く
+        if (cx < rad) { /* 左端は右端へ複写 */ }
+      }
+      g.closePath(); g.fill();
+      if (cx < 52) { g.save(); g.translate(w, 0); g.fill(); g.restore(); }
+      if (cx > w - 52) { g.save(); g.translate(-w, 0); g.fill(); g.restore(); }
+    }
+    // 太い亀裂を何本か走らせて黄白く光らせる
+    g.lineCap = "round";
+    for (var k2 = 0; k2 < 16; k2++) {
+      var sx = rnd(k2 * 19 + 2) * w, sy = rnd(k2 * 23 + 3) * h;
+      g.strokeStyle = k2 % 3 ? "rgba(255,176,32,0.95)" : "rgba(255,236,160,0.98)";
+      g.lineWidth = 2.4 + rnd(k2 * 29) * 2.6;
+      g.shadowColor = "rgba(255,110,0,0.95)"; g.shadowBlur = 7;
+      g.beginPath(); g.moveTo(sx, sy);
+      var px2 = sx, py2 = sy;
+      for (var seg = 0; seg < 4; seg++) {
+        px2 += (rnd(k2 * 31 + seg) - 0.32) * 74;
+        py2 += (rnd(k2 * 37 + seg) - 0.5) * 46;
+        g.lineTo(px2, py2);
+      }
+      g.stroke();
+    }
+    g.shadowBlur = 0;
+  });
+  ctx.state.magmaTex.wrapS = ctx.state.magmaTex.wrapT = THREE.RepeatWrapping;
+  return ctx.state.magmaTex;
+};
+
+/* マグマ玉／黒曜石ブロック共通の見た目。hot=trueは赤熱した溶岩、
+   falseは冷えて暗くなった黒曜石（同じ岩塊形状で色だけ冷める） */
+ctx.battle.makeMagmaMesh = function makeMagmaMesh(hot) {
+  if (hot && !ctx.state.magmaGeo) ctx.state.magmaGeo = ctx.battle.rockGeometry(ctx.battle.MAGMA_R, 1.9);
+  if (!hot && !ctx.state.obsidianGeo) ctx.state.obsidianGeo = ctx.battle.rockGeometry(ctx.battle.MAGMA_R * 1.02, 4.6);
+  var group = new THREE.Group();
+  var shell = new THREE.Mesh(hot ? ctx.state.magmaGeo : ctx.state.obsidianGeo,
+    new THREE.MeshStandardMaterial(hot ? {
+      map: ctx.battle.magmaTexture(), emissiveMap: ctx.battle.magmaTexture(),
+      color: 0xffffff, roughness: 0.82, metalness: 0.05,
+      emissive: 0xff5a00, emissiveIntensity: 0.95, flatShading: true
+    } : {
+      color: 0x211a20, roughness: 0.94, metalness: 0.10,
+      emissive: 0x300f04, emissiveIntensity: 0.45, flatShading: true
+    }));
+  shell.castShadow = true; shell.receiveShadow = true;
+  group.add(shell);
+  // 表面の岩の突起（ゴツゴツ感の主役）。冷めたら同じ突起が暗くなる
+  var chunkMat = new THREE.MeshStandardMaterial(hot ? {
+    map: ctx.battle.magmaTexture(), emissiveMap: ctx.battle.magmaTexture(),
+    color: 0xd8c8bc, roughness: 0.85, metalness: 0.05,
+    emissive: 0xff5a00, emissiveIntensity: 0.8, flatShading: true
+  } : {
+    color: 0x2b222a, roughness: 0.94, metalness: 0.10,
+    emissive: 0x1c0a03, emissiveIntensity: 0.4, flatShading: true
+  });
+  var dirs = [[0.7, 0.55, 0.45], [-0.75, 0.4, 0.5], [0.15, 0.9, -0.4],
+              [-0.45, -0.55, 0.7], [0.85, -0.3, -0.42], [-0.2, 0.25, -0.95],
+              [0.35, -0.85, 0.35]];
+  dirs.forEach(function (d, i) {
+    var len = Math.hypot(d[0], d[1], d[2]);
+    var chunk = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.13 + (i % 3) * 0.035, 0), chunkMat);
+    chunk.position.set(d[0] / len * ctx.battle.MAGMA_R * 0.92,
+                       d[1] / len * ctx.battle.MAGMA_R * 0.92,
+                       d[2] / len * ctx.battle.MAGMA_R * 0.92);
+    chunk.rotation.set(i * 1.3, i * 2.1, i * 0.7);
+    chunk.castShadow = true;
+    group.add(chunk);
+  });
+  group.userData.shell = shell;
+  return group;
+};
+
+ctx.battle.spawnMagma = function spawnMagma(x) {
+  var group = ctx.battle.makeMagmaMesh(true);
+  ctx.phys.scene.add(group);
+  var b = ctx.phys.makeBody("box", x, 3.30, -0.95, [0, 0, 0, 1], group, "bomb");
+  b.half = [ctx.battle.MAGMA_R, ctx.battle.MAGMA_R, ctx.battle.MAGMA_R];
+  ctx.phys.refreshShape(b);
+  b.invMass = 1 / 2.6;
+  b.isBomb = true; b.isMagma = true;
+  b.bombRemain = ctx.battle.magmaParams().fuse;
+  b.bombShell = group.userData.shell; b.magmaCore = null;
+  b.v = [0, -1.2, 0]; b.w = [0, 0, 0];
+  b.dropping = true; b.dropX = x; b.dropZ = -0.95; b.dropQ = b.q.slice();
+  ctx.battle.updateHud();
+  return b;
+};
+
+/* 時間切れ：ジュッと蒸気を上げて黒曜石ブロックへ冷却石化する。
+   味方HPダメージは無し。通常コインより重く（invMass小）、
+   盤面に居座ってコインの流れを部分的に塞ぐお邪魔障害物になる。
+   手前／左右へ落とし切ればパリンと砕けて消滅（報酬なし） */
+ctx.battle.petrifyMagma = function petrifyMagma(b) {
+  b.isBomb = false; b.isMagma = false; b.isObsidian = true;
+  b.invMass = 1 / 5.2; // 重い
+  var rock = ctx.battle.makeMagmaMesh(false);
+  rock.position.copy(b.mesh.position);
+  rock.quaternion.copy(b.mesh.quaternion);
+  var old = b.mesh;
+  ctx.phys.scene.remove(old);
+  ctx.phys.scene.add(rock);
+  b.mesh = rock;
+  b.bombShell = null; b.magmaCore = null; b.bombSpark = null;
+  b.asleep = false; b.sleepT = 0;
+  ctx.battle.showGimmickSign("マグマ玉が冷えて黒曜石ブロックになった！落として砕こう",
+    "magma", 2600);
+  if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+  ctx.battle.updateHud();
+};
+
+/* 解除成功（熱いうちに手前へ落とす）：MAGMA BURST!!＋
+   スキルストック+1＋敵全体へ解除ダメージ */
+ctx.battle.magmaBurst = function magmaBurst(b, lane) {
+  var dmg = ctx.battle.magmaParams().burstDmg;
+  ctx.battle.showGimmickSign("MAGMA BURST!! 敵全体に" + dmg + "ダメージ＆ストック+1",
+    "magma", 2600);
+  var ring = document.getElementById("shockRing");
+  if (ring && !ctx.state.prefersReduced) {
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  var bFlash = document.getElementById("bombFlash");
+  if (bFlash && bFlash.animate && !ctx.state.prefersReduced) {
+    bFlash.animate([{ opacity: 0 }, { opacity: 1, offset: 0.18 }, { opacity: 0 }],
+      { duration: 520, easing: "ease-out" });
+  }
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.03 : 0.09);
+  ctx.phys.state.shakeUntil = performance.now() + 420;
+  for (var di = 0; di < 3; di++) {
+    if (ctx.state.enemies[di] && ctx.state.enemies[di].alive) {
+      ctx.battle.hitEnemy(di, (lane != null && lane >= 0) ? lane : 2, dmg, {});
+    }
+  }
+  if (typeof ctx.audio.taipanSound === "function") ctx.audio.taipanSound();
+  if (lane != null && lane >= 0) {
+    ctx.battle.addStock(lane);
+    ctx.battle.flashLane(lane, true);
+    ctx.phys.laneFlashUntil[lane] = performance.now() + 650;
+  }
+  ctx.battle.updateHud();
+};
+
+ctx.battle.obsidianShatter = function obsidianShatter(b) {
+  ctx.battle.showGimmickSign("黒曜石ブロックが砕けた！", "magma", 1800);
+  if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+  ctx.battle.updateHud();
+};
+
+ctx.battle.throwBomb = function throwBomb(idx) {
+  var e = ctx.state.enemies[idx];
+  if (!e || !e.alive || ctx.battle.activeBombs().length >= ctx.battle.throwParams().max) return;
+  var x = [-1.55, 0, 1.55][idx] || 0;
+  if (ctx.ptm.gimmickMagmaActive()) { // ヘルベロス／ヴォルガドラ（PTM B6系含む）がマグマ玉を投下
+    ctx.battle.spawnMagma(x);
+    if (!ctx.state.magmaSeen) {
+      ctx.state.magmaSeen = true;
+      ctx.battle.showGimmickSign("マグマ玉！熱いうちに手前に落とせばMAGMA BURST!!", "magma", 4200);
+    } else {
+      ctx.battle.showGimmickSign(e.name + "がマグマ玉を投げた！", "magma", 2600);
+    }
+  } else {
+    ctx.battle.spawnBomb(x);
+    if (!ctx.state.bombSeen) {
+      ctx.state.bombSeen = true;
+      ctx.battle.showGimmickSign("時限ボム！手前に落とせば解除できる！", "bomb", 4200);
+    } else {
+      ctx.battle.showGimmickSign(e.name + "が時限ボムを投げた！", "bomb", 2600);
+    }
+  }
+  if (typeof ctx.audio.curseSound === "function") ctx.audio.curseSound();
+};
+
+ctx.battle.explodeBomb = function explodeBomb(b) {
+  var idx = ctx.phys.bodies.indexOf(b);
+  if (idx >= 0) ctx.phys.bodies.splice(idx, 1);
+  ctx.phys.scene.remove(b.mesh);
+  /* 爆発：爆発中心から左右へ、コインを横方向へ強く吹き飛ばす。
+     横の初速が主役（中心近くで約4.6、半径2.6の縁でも約2.2）で、
+     上向きは摩擦に捕まらず横へ滑走できる程度の小さな跳ねだけ、
+     手前方向はほぼ付けない。真上・真下のコイン（dx≒0）も
+     左右どちらかへ必ず飛ばす。味方HPへの直接ダメージは入れない */
+  ctx.phys.bodies.forEach(function (o) {
+    if (o.counted || o.sideFallen || o.dropping || o.shelfDrop) return;
+    var dx = o.p[0] - b.p[0], dz = o.p[2] - b.p[2];
+    var d = Math.hypot(dx, dz);
+    if (d > 2.6 || o.p[1] > 1.7) return;
+    var k = Math.max(0, 1 - d / 2.6); // 中心1 → 縁0
+    var side = dx > 0.18 ? 1 : dx < -0.18 ? -1 : (o.id % 2 ? 1 : -1);
+    o.asleep = false; o.sleepT = 0;
+    /* 横へ吹っ飛ばす（既に同じ向きへ速く動いていれば上乗せしない） */
+    var blastVx = side * (2.2 + 2.4 * k);
+    if (o.v[0] * side < Math.abs(blastVx)) o.v[0] = blastVx;
+    o.v[1] += 1.1 + 1.5 * k;               // 小さく跳ねて横滑走を助ける
+    o.v[2] += (d > 0.05 ? dz / d : 0) * 0.45 * k; // 前後はほぼ無し
+    o.w = [(Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2,
+           side * (1.5 + Math.random() * 2)]; // 横回転で転がり飛ぶ
+  });
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.04 : 0.13);
+  ctx.phys.state.shakeUntil = performance.now() + 560;
+  var ring = document.getElementById("shockRing");
+  if (ring && !ctx.state.prefersReduced) {
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  var bFlash = document.getElementById("bombFlash");
+  if (bFlash && bFlash.animate && !ctx.state.prefersReduced) {
+    bFlash.animate([{ opacity: 0 }, { opacity: 1, offset: 0.18 }, { opacity: 0 }],
+      { duration: 520, easing: "ease-out" });
+  }
+  if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+  if (typeof ctx.audio.taipanSound === "function") ctx.audio.taipanSound();
+  ctx.battle.showGimmickSign("ボム爆発！コインが横へ吹き飛んだ！", "bomb urgent", 2400);
+  ctx.battle.updateHud();
+};
+
+ctx.battle.defuseBomb = function defuseBomb(b, lane) {
+  var dmg = ctx.battle.bombParams().defuseDmg;
+  ctx.battle.showGimmickSign("ボム解除！敵全体に" + dmg + "ダメージ＆スキルストック+1",
+    "", 2600);
+  /* 解除ダメージは敵全体へ（属性・コンボ・クリティカルなしの
+     固定値。着弾前に倒し切れば攻撃キャンセルも通常通り働く） */
+  for (var di = 0; di < 3; di++) {
+    if (ctx.state.enemies[di] && ctx.state.enemies[di].alive) {
+      ctx.battle.hitEnemy(di, (lane != null && lane >= 0) ? lane : 2, dmg, {});
+    }
+  }
+  if (typeof ctx.audio.barrierSound === "function") ctx.audio.barrierSound();
+  if (lane != null && lane >= 0) {
+    ctx.battle.addStock(lane);
+    ctx.battle.flashLane(lane, true);
+    ctx.phys.laneFlashUntil[lane] = performance.now() + 650;
+  }
+  ctx.battle.updateHud();
+};
+
+ctx.battle.triggerEnrage = function triggerEnrage(idx) {
+  var e = ctx.state.enemies[idx];
+  if (!e || e.enraged) return;
+  e.enraged = true;
+  if (e.moonrageCapable) {
+    /* 上級ルナフェンリルの永続満月：ATKは着弾時に×1.5（780→1170。
+       e.atk自体は書き換えず二重掛けを防ぐ）、カウントは14へ */
+    if (!ctx.state.snowState) ctx.state.snowState = ctx.battle.freshSnowState();
+    ctx.state.snowState.permMoon = true;
+    document.body.classList.add("fullmoon");
+    if (!e.isAttacking && e.turn > 14) e.turn = 14;
+    e.turnMax = Math.min(e.turnMax, 14);
+    var mel = document.getElementById("enemy" + idx);
+    if (mel) mel.classList.add("enraged", "moonraged");
+    ctx.battle.updateEnemyUi(idx);
+    ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, 0.08);
+    ctx.phys.state.shakeUntil = performance.now() + 600;
+    if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
+    ctx.battle.showBattleBanner("🌕 永続満月!!",
+      e.name + "が月光を纏った！攻撃力×1.5＆カウント14", false, "bb-final");
+    var mtoken = ++ctx.state.enrageBannerToken;
+    ctx.battle.battleLater(function () {
+      if (mtoken === ctx.state.enrageBannerToken && !ctx.state.battleOver && ctx.state.finishPhase === 0) {
+        ctx.battle.hideBattleBanner();
+      }
+    }, 1500);
+    return;
+  }
+  var overheat = !!e.overheatCapable; // 上級ヴォルガドラの灼熱覚醒
+  e.atk = overheat ? Math.round(e.atk * 1.3 / 10) * 10 // 1008→1310（係数適用後）
+                   : Math.round(e.atk * 1.3); // レヴィアード怒り
+  if (!e.isAttacking && e.turn > 14) e.turn = 14; // カウント18→14
+  e.turnMax = Math.min(e.turnMax, 14);
+  var el = document.getElementById("enemy" + idx);
+  if (el) el.classList.add("enraged");
+  ctx.battle.updateEnemyUi(idx);
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, 0.08);
+  ctx.phys.state.shakeUntil = performance.now() + 600;
+  if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
+  if (overheat) {
+    var bFlash = document.getElementById("bombFlash");
+    if (bFlash && bFlash.animate && !ctx.state.prefersReduced) {
+      bFlash.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 0 }],
+        { duration: 600, easing: "ease-out" });
+    }
+    ctx.battle.showBattleBanner("OVERHEAT!!",
+      e.name + "が灼熱覚醒！攻撃力アップ＆マグマ玉投下！", false, "bb-final");
+    // 発動の瞬間にマグマ玉を最大2個同時投下（同時上限2を超えない）
+    var room = ctx.battle.magmaParams().max - ctx.battle.activeBombs().length;
+    for (var mi = 0; mi < Math.min(2, room); mi++) {
+      ctx.battle.spawnMagma(mi === 0 ? -1.35 : 1.35);
+    }
+  } else {
+    ctx.battle.showBattleBanner("BOSS ENRAGED!!",
+      e.name + "が怒り狂った！攻撃力アップ！", false, "bb-final");
+  }
+  var token = ++ctx.state.enrageBannerToken;
+  ctx.battle.battleLater(function () {
+    if (token === ctx.state.enrageBannerToken && !ctx.state.battleOver && ctx.state.finishPhase === 0) {
+      ctx.battle.hideBattleBanner();
+    }
+  }, overheat ? 1200 : 1500);
+};
+
+/* 噴火の吹っ飛び1回分。scale=1が本震、余震は0.5。
+   コインは台パン級に跳ね上がり（上向き初速3.8〜5.2）、左右へ
+   強く（1.6〜3.2）、前後へもランダムに（-1.1〜+1.7）飛んで
+   回転しながら散らばる。横方向は中心から外向きを主にしつつ
+   3割は逆向きにも飛ばして、雪崩と横落ちリスクを両立させる。
+   ボール・Box・マグマ玉・黒曜石は重さに応じて弱める */
+ctx.battle.eruptionBlast = function eruptionBlast(scale) {
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.counted || b.sideFallen || b.dropping || b.shelfDrop) return;
+    if (b.p[1] < -0.15 || b.p[2] > 1.35) return;
+    b.asleep = false; b.sleepT = 0;
+    var heavy = b.isObsidian ? 0.45 : b.isMagma ? 0.6 :
+                b.kind === "ball" ? 0.7 : b.kind === "box" ? 0.65 : 1;
+    var k = heavy * scale;
+    var side = Math.random() < 0.7
+      ? (b.p[0] >= 0 ? 1 : -1)               // 主に外向きへ吹っ飛ぶ
+      : (Math.random() < 0.5 ? 1 : -1);      // 時々逆向きにも散る
+    b.v[1] += (3.8 + Math.random() * 1.4) * k;
+    b.v[0] += side * (1.6 + Math.random() * 1.6) * k;
+    b.v[2] += ((Math.random() - 0.4) * 2.8) * k; // 手前寄りだが奥へも飛ぶ
+    b.w = [(Math.random() - 0.5) * 7 * k,
+           (Math.random() - 0.5) * 5 * k,
+           side * (2 + Math.random() * 3) * k];
+  });
+};
+
+/* 小揺れ（床グラグラ）1回分。大噴火の余震（scale0.5）よりさらに弱く、
+   コインは吹っ飛ばず、わずかに浮いて左右へ小刻みにずれ、手前寄りに
+   崩れる程度。山に埋まって動かなかったコインが崩れて手前へ流れ、
+   盤面が枯渇しすぎるのを防ぐ。重い物ほど弱める */
+ctx.battle.smallTremorBlast = function smallTremorBlast(scale) {
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.counted || b.sideFallen || b.dropping || b.shelfDrop) return;
+    if (b.p[1] < -0.15 || b.p[2] > 1.35) return;
+    b.asleep = false; b.sleepT = 0;
+    var heavy = b.isObsidian ? 0.3 : b.isMagma ? 0.5 :
+                b.kind === "ball" ? 0.6 : b.kind === "box" ? 0.55 : 1;
+    var k = heavy * scale;
+    b.v[1] += (1.3 + Math.random() * 0.6) * k;
+    b.v[0] += (Math.random() - 0.5) * 1.1 * k;
+    b.v[2] += ((Math.random() - 0.25) * 0.9) * k; // 手前寄りに崩れる
+    b.w = [(Math.random() - 0.5) * 1.6 * k,
+           (Math.random() - 0.5) * 1.2 * k,
+           (Math.random() - 0.5) * 1.6 * k];
+  });
+};
+
+/* 小揺れの発動：控えめな地響き＋画面・背景の小さな揺れ＋
+   弱いインパルスを3回小刻みに（グラグラと床が震えて山が崩れる）。
+   予告サインは出さない（予告は大噴火の1秒前のみ） */
+ctx.battle.fireSmallTremor = function fireSmallTremor() {
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.02 : 0.055);
+  ctx.phys.state.shakeUntil = performance.now() + 750;
+  var bgEl = document.getElementById(ctx.ptm.ptmGimmickKind() ? "battleBgPtm" : "battleBgVolcano");
+  if (bgEl && bgEl.animate && !ctx.state.prefersReduced) {
+    bgEl.animate([
+      { transform: "translate(0,0) rotate(0deg) scale(1.14)" },
+      { transform: "translate(-4px,3px) rotate(-0.25deg) scale(1.14)", offset: 0.15 },
+      { transform: "translate(4px,-2px) rotate(0.2deg) scale(1.14)", offset: 0.35 },
+      { transform: "translate(-3px,-2px) rotate(-0.15deg) scale(1.14)", offset: 0.55 },
+      { transform: "translate(2px,2px) rotate(0.1deg) scale(1.14)", offset: 0.75 },
+      { transform: "translate(0,0) rotate(0deg) scale(1.14)" }
+    ], { duration: 750, easing: "ease-out" });
+  }
+  if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+  ctx.battle.smallTremorBlast(1);
+  [260, 520].forEach(function (delay, idx) {
+    ctx.battle.battleLater(function () {
+      if (ctx.state.screen === "battle" && !ctx.state.battleOver && ctx.state.finishPhase === 0 &&
+          !ctx.state.waveTransition && ctx.ptm.gimmickMagmaActive()) {
+        ctx.battle.smallTremorBlast(idx === 0 ? 0.8 : 0.65);
+      }
+    }, delay);
+  });
+};
+
+/* ギミック進行（フレームから呼ぶ。カットイン・編成中は呼ばれない） */
+ctx.battle.updateGimmicks = function updateGimmicks(dt) {
+  var now = performance.now();
+  /* エリア2（ボム導火線・投下・うねり）／エリア3（マグマ玉・投下・
+     噴火揺れ）の進行はエリア4と同様に enemyAtkClock の差分ベース
+     実時間で進める（省エネ30fps・低fpsでも周期が間延びしない。
+     1回あたり上限0.25秒は雪原ギミックと同じ停滞対策）。
+     敵の攻撃モーション中（投入ロック中）は導火線含め進行タイマーを
+     一時停止し、操作できない時間に爆発・消費させない */
+  var gClock = (typeof ctx.state.enemyAtkClock === "number") ? ctx.state.enemyAtkClock : 0;
+  var gdt = (ctx.state.gimmickLastClock == null) ? 0
+    : Math.max(0, Math.min(0.25, gClock - ctx.state.gimmickLastClock));
+  ctx.state.gimmickLastClock = gClock;
+  var attackLocked = typeof ctx.battle.enemyAttackLockActive === "function" &&
+    ctx.battle.enemyAttackLockActive();
+  if (attackLocked) gdt = 0;
+  var bombs = ctx.battle.activeBombs(); // 上級は同時2個まで
+  var inBattle = ctx.state.screen === "battle" && !ctx.state.battleOver && ctx.state.finishPhase === 0 &&
+    !ctx.state.waveTransition && !ctx.state.warnSeqActive && !ctx.state.openingActive;
+  /* 時限ボムの導火線（WAVE移行・クリア中は止まる。移行時は除去済み）。
+     表示は一番残り時間が短いボムに合わせる */
+  if (bombs.length && inBattle) {
+    var shortest = Infinity, exploded = [], anyMagma = false;
+    bombs.forEach(function (bomb) {
+      if (bomb.isMagma) anyMagma = true;
+      bomb.bombRemain -= gdt; // ボム・マグマ玉とも攻撃ロック中は停止（gdt=0）
+      shortest = Math.min(shortest, bomb.bombRemain);
+      var urgent = bomb.bombRemain <= 3;
+      if (bomb.bombSpark) {
+        var pulse = 1 + Math.sin(now / (urgent ? 55 : 130)) * 0.45;
+        bomb.bombSpark.scale.setScalar(pulse);
+      }
+      if (bomb.bombShell) {
+        bomb.bombShell.material.emissiveIntensity = bomb.isMagma
+          ? (urgent ? 1.3 + Math.sin(now / 60) * 0.7 : 0.95)
+          : (urgent ? 0.9 + Math.sin(now / 70) * 0.6 : 0.55);
+      }
+      if (bomb.magmaCore) {
+        var cp = 1 + Math.sin(now / (urgent ? 60 : 140)) * 0.35;
+        bomb.magmaCore.scale.setScalar(cp);
+      }
+      if (bomb.bombRemain <= 0) exploded.push(bomb);
+    });
+    if (anyMagma) {
+      ctx.battle.showGimmickSign("マグマ玉 あと" + Math.max(0, Math.ceil(shortest)) +
+        "秒！熱いうちに手前へ落とせ！",
+        "magma" + (shortest <= 3 ? " urgent" : ""), 400);
+    } else {
+      ctx.battle.showGimmickSign("時限ボム あと" + Math.max(0, Math.ceil(shortest)) +
+        "秒！手前に落として解除！",
+        "bomb" + (shortest <= 3 ? " urgent" : ""), 400);
+    }
+    exploded.forEach(function (bomb) {
+      if (bomb.isMagma) ctx.battle.petrifyMagma(bomb); // 時間切れは黒曜石化（HPダメージなし）
+      else ctx.battle.explodeBomb(bomb);
+    });
+  } else if (!bombs.length && ctx.state.gimmickSignUntil && now > ctx.state.gimmickSignUntil) {
+    ctx.battle.hideGimmickSign();
+  }
+  if (!inBattle || !(ctx.save.isArea2() || ctx.save.isArea3() || ctx.ptm.ptmGimmickKind() ||
+        ctx.battle.snowGimmickActive())) {
+    document.body.classList.remove("swell-active", "tremor-warn",
+      "avalanche-warn");
+    ctx.state.swellCamX *= 0.9;
+    ctx.battle.setSwellRot(0); // 背景の傾きを水平へ戻す
+    return;
+  }
+  /* ボム投下スケジュール（同時最大数に達している間はタイマーも
+     止める。上級は1個目が残っている間に2個目を投げられる。
+     エリア4／PTM雪ギミックではボム・マグマ玉を投げない） */
+  if ((ctx.save.isArea2() || ctx.save.isArea3() ||
+        ["bomb", "magma", "wave"].indexOf(ctx.ptm.ptmGimmickKind()) >= 0) &&
+      ctx.battle.activeBombs().length < ctx.battle.throwParams().max) {
+    for (var i = 0; i < 3; i++) {
+      var e = ctx.state.enemies[i];
+      if (!e || !e.alive || e.bombLeft <= 0) continue;
+      e.bombTimer -= gdt;
+      if (e.bombTimer <= 0) {
+        e.bombLeft--;
+        e.bombTimer = ctx.battle.throwParams().interval; // 次の投下まで
+        ctx.battle.throwBomb(i);
+        break;
+      }
+    }
+  }
+  /* 神殿の噴火揺れ（トレマー）：全難易度共通の30秒サイクル。
+     10秒・20秒に小揺れ（床グラグラ：控えめな地響き＋小さな揺れで
+     コイン山が崩れる程度。吹っ飛ばさない。予告サインなし）、
+     30秒に大噴火（1.0秒前に地響き＋背景溶岩発光＋警告サイン、
+     続いて約1.7秒、カメラと背景が大きく振動し、銀コイン・ボール・
+     マグマ玉・黒曜石が上＋ランダム方向へ吹っ飛ぶ。0.5秒後に弱めの
+     余震でもう一度跳ねる）。
+     小揺れで山に埋まったコインが手前へ崩れて補給されるため、
+     大噴火までの間も盤面が枯渇しすぎない。
+     UI文字・味方カードは揺らさない（カメラ＋背景のみ）。
+     盤面一掃中は inBattle が false になり無効。最初の投入前は
+     発動せず初期配置を守る。WAVE遷移で resetGimmicks が
+     tremorT を0へ戻す（サイクルはWAVEごとに最初から） */
+  if (ctx.ptm.gimmickMagmaActive()) {
+    if (!ctx.state.battleInserted) return;
+    var period = 30;
+    var prevTremorT = ctx.state.tremorT;
+    ctx.state.tremorT += gdt;
+    // 10秒・20秒の小揺れ（閾値を跨いだ瞬間に1回だけ）
+    if ((prevTremorT < 10 && ctx.state.tremorT >= 10) ||
+        (prevTremorT < 20 && ctx.state.tremorT >= 20)) {
+      ctx.battle.fireSmallTremor();
+    }
+    if (!ctx.state.tremorWarned && ctx.state.tremorT >= period - 1.0) {
+      ctx.state.tremorWarned = true;
+      document.body.classList.add("tremor-warn");
+      if (!ctx.battle.activeBomb()) {
+        ctx.battle.showGimmickSign("≪ 噴火の揺れ ≫", "tremor", 1100);
+      }
+      if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+    }
+    if (ctx.state.tremorT >= period) {
+      ctx.state.tremorT = 0; ctx.state.tremorWarned = false;
+      document.body.classList.remove("tremor-warn");
+      /* 大きく揺らす：カメラシェイクは従来の約1.5倍の振幅で長めに、
+         背景レイヤーも scale(1.14) を保ったまま大きく平行移動＋
+         わずかな回転で振る（はみ出し済みで黒フチは出ない） */
+      ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.04 : 0.16);
+      ctx.phys.state.shakeUntil = performance.now() + 1700;
+      var bgEl = document.getElementById(ctx.ptm.ptmGimmickKind() ? "battleBgPtm" : "battleBgVolcano");
+      if (bgEl && bgEl.animate && !ctx.state.prefersReduced) {
+        bgEl.animate([
+          { transform: "translate(0,0) rotate(0deg) scale(1.14)" },
+          { transform: "translate(-16px,10px) rotate(-0.9deg) scale(1.15)", offset: 0.08 },
+          { transform: "translate(15px,-9px) rotate(0.8deg) scale(1.15)", offset: 0.18 },
+          { transform: "translate(-13px,-8px) rotate(-0.7deg) scale(1.14)", offset: 0.30 },
+          { transform: "translate(11px,8px) rotate(0.6deg) scale(1.14)", offset: 0.43 },
+          { transform: "translate(-8px,5px) rotate(-0.4deg) scale(1.14)", offset: 0.58 },
+          { transform: "translate(6px,-4px) rotate(0.3deg) scale(1.14)", offset: 0.74 },
+          { transform: "translate(-3px,2px) rotate(-0.15deg) scale(1.14)", offset: 0.88 },
+          { transform: "translate(0,0) rotate(0deg) scale(1.14)" }
+        ], { duration: 1700, easing: "ease-out" });
+      }
+      var ring2 = document.getElementById("shockRing");
+      if (ring2 && !ctx.state.prefersReduced) {
+        ring2.classList.remove("go"); void ring2.offsetWidth; ring2.classList.add("go");
+      }
+      var tFlash = document.getElementById("bombFlash");
+      if (tFlash && tFlash.animate && !ctx.state.prefersReduced) {
+        tFlash.animate([{ opacity: 0 }, { opacity: 0.85, offset: 0.12 },
+                        { opacity: 0.25, offset: 0.45 }, { opacity: 0 }],
+          { duration: 900, easing: "ease-out" });
+      }
+      if (typeof ctx.audio.taipanSound === "function") ctx.audio.taipanSound();
+      if (!ctx.battle.activeBomb()) ctx.battle.showGimmickSign("噴火！コインが吹っ飛ぶ！", "tremor", 1700);
+      ctx.battle.eruptionBlast(1);
+      /* 余震：着地しかけたコインがもう一度跳ねる（弱め）。
+         WAVE移行・クリアに入っていたら発動しない */
+      ctx.battle.battleLater(function () {
+        if (ctx.state.screen === "battle" && !ctx.state.battleOver && ctx.state.finishPhase === 0 &&
+            !ctx.state.waveTransition && ctx.ptm.gimmickMagmaActive()) {
+          ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.03 : 0.10);
+          ctx.phys.state.shakeUntil = performance.now() + 800;
+          if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+          ctx.battle.eruptionBlast(0.5);
+        }
+      }, 520);
+    }
+    return;
+  }
+  if (ctx.battle.snowGimmickActive()) { // エリア4／PTM強制「雪」：凍結・満月・雪崩
+    ctx.state.swellCamX *= 0.9;
+    ctx.battle.setSwellRot(0);
+    ctx.battle.updateSnowGimmicks();
+    return;
+  }
+  if (!ctx.ptm.gimmickSwellActive()) { // PTM時限ボムのみのフロアではうねりなし
+    ctx.state.swellCamX *= 0.9;
+    ctx.battle.setSwellRot(0);
+    return;
+  }
+  /* 波のうねり：14秒周期のうち4.5秒間、コインがはっきり横へ流れる
+     （向きは周期ごとに左右交互）。最初の投入前は発動せず、初期配置の
+     無操作安定を守る。
+     旧仕様は横加速度0.5を足すだけだったため、山の静止摩擦
+     （実効で重力の半分超）に毎フレーム打ち消されてほぼ動かなかった。
+     そこで盤面一掃の加速補正と同じく、横速度そのものを目標値まで
+     引き上げる方式にする（目標は最大0.5＝コイン直径の半分/秒で、
+     4.5秒の山なり包絡で最大約1.4枚分流れる計算）。
+     崩壊防止の歯止め：最下層（眠ったまま）は土台として残し2層目
+     以上だけ流す／流れ方向の端（|x|>2.05）に達したコインはそれ
+     以上押さず横落ちさせない／スキルBox・ボール・ボムは流さない／
+     手前落下口の直前（z>1.05）は対象外 */
+  if (!ctx.state.battleInserted) return;
+  ctx.state.swellT += gdt;
+  var cycle = Math.floor(ctx.state.swellT / 14);
+  var phase = ctx.state.swellT - cycle * 14;
+  var active = phase >= 9 && phase < 13.5;
+  document.body.classList.toggle("swell-active", active);
+  if (active && !attackLocked) { // 攻撃ロック中は横流れも一時停止
+    var dir = cycle % 2 === 0 ? 1 : -1;
+    var prog = (phase - 9) / 4.5;
+    var env = Math.sin(prog * Math.PI); // 0→1→0 の山なり
+    var targetVx = dir * env * 0.50;
+    ctx.state.swellCamX = dir * env * 0.10;
+    /* 船のローリング：背景レイヤーだけ最大±3.4°傾ける（scale(1.10)＋
+       はみ出し済みで黒い隙間なし。UI・味方カードは水平のまま。
+       コインの横流れと同方向・同包絡で連動する） */
+    ctx.battle.setSwellRot((typeof ctx.state.prefersReduced !== "undefined" && ctx.state.prefersReduced)
+      ? 0 : dir * env * 3.4);
+    if (ctx.state.swellAnnouncedCycle !== cycle) {
+      ctx.state.swellAnnouncedCycle = cycle;
+      if (!ctx.battle.activeBomb()) {
+        ctx.battle.showGimmickSign("波のうねり！盤面が" + (dir > 0 ? "右" : "左") + "へ流れる",
+          "", 2400);
+      }
+    }
+    ctx.phys.bodies.forEach(function (b) {
+      if (b.kind !== "coin") return; // Box・ボール・ボムは流さない
+      if (b.counted || b.sideFallen || b.dropping || b.shelfDrop) return;
+      if (b.p[1] < -0.1 || b.p[2] > 1.05) return;
+      if (b.asleep && b.p[1] < 0.20) return; // 最下層は土台として残す
+      if (b.p[0] * dir > 2.05) return; // 端まで来たら押さない（横落ち防止）
+      if (b.asleep) { b.asleep = false; b.sleepT = 0; }
+      /* 目標横速度まで引き上げる（既に速く流れている時は邪魔しない） */
+      if (b.v[0] * dir < Math.abs(targetVx)) b.v[0] = targetVx;
+    });
+  } else if (!active) {
+    ctx.state.swellCamX *= 0.92;
+    ctx.battle.setSwellRot(ctx.state.swellRotDeg * 0.92); // うねり終了後は水平へ戻す
+  }
+};
+
+
+/* 通常バトル曲はエリアで切り替える（エリア2＝Fair Winds Ahead、
+   エリア3＝Through the Molten Gate、エリア4＝Steel Beneath the
+   Aurora。最終WAVEのボス曲は全エリア共通で Steel Against The
+   Throne） */
+ctx.battle.battleBgmId = function battleBgmId() {
+  // PTM通常部屋は専用曲 Gilded Vault Standoff（bgm_11・64kbps AAC）。
+  // 門番部屋は initWave の bossEntry 判定でボス曲 final になる
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) return "ptm";
+  return ctx.save.isArea4() ? "battle4" : ctx.save.isArea3() ? "battle3"
+    : ctx.save.isArea2() ? "battle2" : "battle";
+};
+
+/* 現在のバトルで鳴らすべき曲（編成／ガチャから戻る時用）。
+   PTMは1WAVEでも通常部屋なら専用曲、門番部屋ならボス曲 */
+ctx.battle.currentBattleBgmId = function currentBattleBgmId() {
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) {
+    var cell = ctx.state.ptmRun.cells[ctx.state.ptmRun.currentRoom];
+    return cell && cell.type === "boss" ? "final" : "ptm";
+  }
+  return ctx.save.isFinalWave() ? "final" : ctx.battle.battleBgmId();
+};
+
+ctx.battle.chargeNeedForLane = function chargeNeedForLane(lane) {
+  var mon = (typeof ctx.save.partyMonster === "function") ? ctx.save.partyMonster(lane) : null;
+  if (!mon || mon.noSkill) return 20; // スキルなしはゲージ計算の分母用ダミー
+  return (typeof ctx.save.effChargeNeed === "function")
+    ? ctx.save.effChargeNeed(mon) : (ctx.battle.CHARGE_NEED_BY_RARITY[mon.rarity] || 20);
+};
+
+ctx.battle.elementMultiplier = function elementMultiplier(atkElement, defElement) {
+  var row = ctx.save.ELEMENT_CHART[atkElement];
+  return (row && row[defElement]) || 1.0;
+};
+
+/* ===== バトル連動系持続バフ（Ver.2026-12-26-32 / A-2） =====
+   クリ率UP・コンボブースト・ダブルカウント・全レーン連動の期限は
+   すべて phys.state の simTime 基準で一元管理する。歯車メニュー・
+   カットイン・スリープ中は simTime が止まり、WAVE遷移・WARNING中は
+   shiftSkillDeadlines が期限をずらすため、残り時間は巻き戻らない。
+   重ね掛けは Math.max で延長保護（短い時間で上書きしない） */
+ctx.battle.linkBuffActive = function linkBuffActive(key) {
+  return ctx.phys.state.simTime < ctx.phys.state[key];
+};
+ctx.battle.critBuffActive = function critBuffActive() {
+  return ctx.battle.linkBuffActive("critBuffUntil");
+};
+ctx.battle.comboBoostActive = function comboBoostActive() {
+  return ctx.battle.linkBuffActive("comboBoostUntil");
+};
+ctx.battle.doubleCountActive = function doubleCountActive() {
+  return ctx.battle.linkBuffActive("doubleCountUntil");
+};
+ctx.battle.allLaneActive = function allLaneActive() {
+  return ctx.battle.linkBuffActive("allLaneUntil");
+};
+/* コイン落下コンボの維持時間：通常約1.4秒、コンボブースト中は
+   約2.5秒へ延長する（メニュー・カットイン・スリープの残り時間
+   計算もこの窓で統一する） */
+ctx.battle.comboWindowMs = function comboWindowMs() {
+  return ctx.battle.comboBoostActive() ? 2500 : 1400;
+};
+/* COMBO表示の維持時間：通常約1.3秒、コンボブースト中は約2.5秒 */
+ctx.battle.hitComboDisplayMs = function hitComboDisplayMs() {
+  return ctx.battle.comboBoostActive() ? 2500 : ctx.battle.HIT_COMBO_DISPLAY_MS;
+};
+
+ctx.battle.comboMultiplier = function comboMultiplier() {
+  return Math.min(2.0, 1.0 + Math.floor(ctx.state.hitCombo / 5) * 0.1);
+};
+
+ctx.battle.updateHitComboDisplay = function updateHitComboDisplay(pop) {
+  if (ctx.state.hitCombo < 2) { ctx.state.comboEl.classList.remove("show"); return; }
+  /* 敵の攻撃中は「● 敵の攻撃中」バナーと重なるため表示しない
+     （コンボ数・倍率は保持し、攻撃終了後の次のヒットで再表示） */
+  if (typeof ctx.battle.enemyAttackLockActive === "function" && ctx.battle.enemyAttackLockActive()) {
+    ctx.battle.hideHitCombo();
+    return;
+  }
+  ctx.state.comboNumEl.textContent = ctx.state.hitCombo;
+  /* 倍率は現行仕様「5コンボごとに+10%」（comboMultiplier と同一式。
+     ダメージ計算は不変で表示だけ仕様に合わせる）。2〜4コンボは
+     +0%のため倍率表記を出さず「2 COMBO!」のように数だけ表示し、
+     5コンボから「5 COMBO! (+10%)」「10 COMBO! (+20%)」と出す */
+  if (ctx.state.comboPctEl) {
+    var comboBonusPct = Math.round((ctx.battle.comboMultiplier() - 1) * 100);
+    ctx.state.comboPctEl.textContent = comboBonusPct > 0
+      ? "(+" + comboBonusPct + "%)" : "";
+    ctx.state.comboPctEl.style.display = comboBonusPct > 0 ? "" : "none";
+  }
+  ctx.state.comboEl.classList.toggle("big", ctx.state.hitCombo >= 10);
+  ctx.state.comboEl.classList.toggle("huge", ctx.state.hitCombo >= 20);
+  ctx.state.comboEl.classList.toggle("d3", ctx.state.hitCombo >= 100);
+  ctx.state.comboEl.classList.toggle("d4", ctx.state.hitCombo >= 1000);
+  ctx.state.comboEl.classList.add("show");
+  if (pop) {
+    ctx.state.comboEl.classList.remove("pop");
+    void ctx.state.comboEl.offsetWidth;
+    ctx.state.comboEl.classList.add("pop");
+  }
+  /* 表示は実時間で約1.3秒（コンボブースト中は約2.5秒）後に自動
+     消去する（フレームが間引かれても居座らない）。バーは表示の
+     残り時間を表す */
+  ctx.state.hitComboDisplayDur = ctx.battle.hitComboDisplayMs();
+  ctx.state.hitComboDisplayUntil = performance.now() + ctx.state.hitComboDisplayDur;
+  if (ctx.state.comboBarFillEl) ctx.state.comboBarFillEl.style.width = "100%";
+  clearTimeout(ctx.state.hitComboHideTimer);
+  ctx.state.hitComboHideTimer = setTimeout(function () {
+    if (performance.now() >= ctx.state.hitComboDisplayUntil - 20) ctx.battle.hideHitCombo();
+  }, ctx.state.hitComboDisplayDur);
+};
+
+ctx.battle.hideHitCombo = function hideHitCombo() {
+  ctx.state.comboEl.classList.remove("show");
+  ctx.state.hitComboDisplayUntil = 0;
+  clearTimeout(ctx.state.hitComboHideTimer);
+};
+
+ctx.battle.registerHitCombo = function registerHitCombo() {
+  ctx.state.hitCombo++;
+  ctx.state.hitComboRemain = 4000;
+  if (ctx.state.hitCombo > ctx.state.maxCombo) ctx.state.maxCombo = ctx.state.hitCombo; // 最大コンボ（リザルト表示用）
+  ctx.battle.updateHitComboDisplay(true);
+};
+
+ctx.battle.resetBattleSystems = function resetBattleSystems() {
+  ctx.state.hitCombo = 0; ctx.state.hitComboRemain = 0;
+  ctx.phys.state.critBuffUntil = 0; ctx.phys.state.critBuffBonus = 0;
+  ctx.phys.state.comboBoostUntil = 0; ctx.phys.state.doubleCountUntil = 0;
+  ctx.phys.state.allLaneUntil = 0;
+  ctx.state.atkBuffRemain = 0; ctx.state.takenDebuffRemain = 0; ctx.state.barrierActive = false; ctx.state.guardRemain = 0;
+  ctx.state.moonVeilRemain = 0;
+  ctx.state.laneAtkCount = [0,0,0,0,0];
+  ctx.battle.hideHitCombo();
+  if (ctx.state.comboBarFillEl) ctx.state.comboBarFillEl.style.width = "0%";
+};
+
+/* コンボ・バフ・デバフのタイマー進行（フレームから呼ぶ）。
+   カットイン中はフレーム側で呼ばれず、WAVE移行・開幕・全回収・
+   ゲームオーバー中はここで止める */
+ctx.battle.updateBattleTimers = function updateBattleTimers(dt) {
+  if (ctx.state.screen !== "battle" || ctx.state.cutinActive || ctx.state.openingActive || ctx.state.overlayScreenOpen ||
+      ctx.state.waveTransition || ctx.state.battleOver || ctx.state.finishPhase > 0) return;
+  if (ctx.state.hitCombo > 0) {
+    ctx.state.hitComboRemain -= dt * 1000;
+    if (ctx.state.hitComboRemain <= 0) {
+      ctx.state.hitCombo = 0; ctx.state.hitComboRemain = 0; ctx.battle.hideHitCombo();
+    } else if (ctx.state.comboBarFillEl && ctx.state.hitCombo >= 2) {
+      /* バーはCOMBO表示（実時間約1.3秒／ブースト中約2.5秒）の残りを表す */
+      ctx.state.comboBarFillEl.style.width = Math.max(0, Math.min(100,
+        (ctx.state.hitComboDisplayUntil - performance.now()) /
+          ((ctx.state.hitComboDisplayDur || ctx.battle.HIT_COMBO_DISPLAY_MS) / 100))) + "%";
+    }
+  }
+  var buffChanged = false;
+  if (ctx.state.atkBuffRemain > 0) {
+    ctx.state.atkBuffRemain = Math.max(0, ctx.state.atkBuffRemain - dt);
+    if (ctx.state.atkBuffRemain === 0) buffChanged = true;
+  }
+  if (ctx.state.takenDebuffRemain > 0) {
+    ctx.state.takenDebuffRemain = Math.max(0, ctx.state.takenDebuffRemain - dt);
+    if (ctx.state.takenDebuffRemain === 0) buffChanged = true;
+  }
+  if (ctx.state.guardRemain > 0) {
+    ctx.state.guardRemain = Math.max(0, ctx.state.guardRemain - dt);
+    if (ctx.state.guardRemain === 0) buffChanged = true;
+  }
+  if (ctx.state.moonVeilRemain > 0) {
+    ctx.state.moonVeilRemain = Math.max(0, ctx.state.moonVeilRemain - dt);
+    if (ctx.state.moonVeilRemain === 0) buffChanged = true;
+  }
+  if (buffChanged) ctx.battle.refreshSkillDisplay();
+};
+
+ctx.battle.flashLane = function flashLane(lane, isBox) {
+  var el = ctx.state.laneEls[lane];
+  var now = performance.now();
+  el.classList.add("flash");
+  if (isBox) el.classList.add("flash-box");
+  if (now - ctx.state.laneFlashAt[lane] < 60) { ctx.state.laneFlashAt[lane] = now; return; }
+  ctx.state.laneFlashAt[lane] = now;
+  clearTimeout(ctx.state.laneFlashTimers[lane]);
+  var arm = function (ms) {
+    ctx.state.laneFlashTimers[lane] = setTimeout(function () {
+      var remain = 420 - (performance.now() - ctx.state.laneFlashAt[lane]);
+      if (remain > 30) { arm(remain); return; }
+      el.classList.remove("flash"); el.classList.remove("flash-box");
+    }, ms);
+  };
+  arm(420);
+};
+
+ctx.battle.updateHud = function updateHud() {
+  if (ctx.state.hudBatchDepth > 0) { ctx.state.hudDirty = true; return; }
+  ctx.battle.updateHudNow();
+};
+
+ctx.battle.beginHudBatch = function beginHudBatch() { ctx.state.hudBatchDepth++; };
+
+ctx.battle.endHudBatch = function endHudBatch() {
+  ctx.state.hudBatchDepth--;
+  if (ctx.state.hudBatchDepth <= 0) {
+    ctx.state.hudBatchDepth = 0;
+    if (ctx.state.hudDirty) { ctx.state.hudDirty = false; ctx.battle.updateHudNow(); }
+  }
+};
+
+ctx.battle.updateHudNow = function updateHudNow() {
+  ctx.state.fallenEl.textContent = ctx.state.fallenCount;
+  ctx.state.onTableEl.textContent = ctx.phys.bodies.filter(function (b) { return b.kind === "coin"; }).length;
+  for (var i = 0; i < ctx.phys.LANE_COUNT; i++) {
+    // レーン別カウント（laneCounts）は内部で維持し、カードの丸数字表示は出さない。
+    // 進捗は下部のチャージゲージのみで表す（ストック上限1・×2バッジなし）
+    var laneMon = ctx.save.partyMonster(i);
+    ctx.state.laneBoxEls[i].textContent = laneMon.noSkill ? "スキルなし"
+      : ctx.state.laneStock[i] > 0 ? "スキルOK" : "ストックなし";
+    ctx.state.laneEls[i].classList.toggle("stocked",
+      !laneMon.noSkill && ctx.state.laneStock[i] > 0);
+    // ゲージ＝発動までのチャージ量（レア度別必要枚数。ストック時は満タン）
+    var gaugePct = laneMon.noSkill ? 0
+      : ctx.state.laneStock[i] >= ctx.battle.STOCK_MAX ? 100
+      : Math.min(100, ctx.state.laneCharge[i] / ctx.battle.chargeNeedForLane(i) * 100);
+    ctx.state.laneGaugeEls[i].style.width = gaugePct + "%";
+    // 必要コイン進捗ドット（●●○）：貯まると通常攻撃して0に戻る。
+    // あと1枚で攻撃できるリーチ時はピルを金縁発光で強調し、
+    // 次に灯るドット（next）を白く光らせる（必要1枚のキャラは常時リーチ）
+    var mon = ctx.save.partyMonster(i), dots = "";
+    var reach = mon.need - ctx.state.laneAtkCount[i] === 1;
+    for (var d = 0; d < mon.need; d++) {
+      dots += '<span class="' + (d < ctx.state.laneAtkCount[i] ? "on"
+        : (reach && d === ctx.state.laneAtkCount[i] ? "next" : "")) + '">●</span>';
+    }
+    if (ctx.state.laneNeedDotsEls[i]) {
+      if (ctx.state.laneNeedDotsEls[i]._html !== dots) {
+        ctx.state.laneNeedDotsEls[i].innerHTML = dots;
+        ctx.state.laneNeedDotsEls[i]._html = dots;
+      }
+      ctx.state.laneNeedDotsEls[i].classList.toggle("reach", reach);
+    }
+    ctx.state.laneEls[i].setAttribute("aria-disabled", ctx.state.laneStock[i] > 0 ? "false" : "true");
+    ctx.state.laneEls[i].setAttribute("aria-label", "レーン" + (i + 1) +
+      (i === ctx.save.leaderIndex() ? "（リーダー）" : "") + "の" + mon.name +
+      "（" + ctx.save.rarityLabel(mon) + "）" +
+      (mon.noSkill ? "スキル：なし" : "スキル" + mon.skillName) +
+      "、通常攻撃まであとコイン" + (mon.need - ctx.state.laneAtkCount[i]) + "枚" +
+      (mon.noSkill ? ""
+        : ctx.state.laneStock[i] >= ctx.battle.STOCK_MAX ? "、スキル発動可能"
+        : "、スキルまでコインあと" +
+          Math.max(0, ctx.battle.chargeNeedForLane(i) - ctx.state.laneCharge[i]) + "枚") +
+      (!mon.noSkill && ctx.state.laneStock[i] > 0 ? "、タップで発動" : "、発動できません"));
+  }
+  ctx.battle.refreshSkillDisplay();
+};
+
+/* ストックを1回分にする（上限1）。増えたら true。
+   ゲージは0へ戻し、発動後に次回分を貯め直す */
+ctx.battle.addStock = function addStock(lane) {
+  var mon = ctx.save.partyMonster(lane);
+  if (mon && mon.noSkill) return false; // スキルなしはBOXでもストックしない
+  if (ctx.state.laneStock[lane] >= ctx.battle.STOCK_MAX) return false;
+  ctx.state.laneStock[lane] = ctx.battle.STOCK_MAX;
+  ctx.state.laneCharge[lane] = 0;
+  return true;
+};
+
+/* コイン落下による再チャージ。レア度別必要枚数で満タン→ストック1回分。
+   スキル効果時間中でも加算する（裏ルールなし）。ストックがある間だけ
+   上乗せしない */
+ctx.battle.chargeLane = function chargeLane(lane) {
+  var mon = ctx.save.partyMonster(lane);
+  if (mon && mon.noSkill) return; // スキルなしはチャージしない
+  if (!ctx.battle.roundCountingActive()) return; // 移行・DANGER・開幕・クリア中は加算しない
+  if (ctx.state.laneStock[lane] >= ctx.battle.STOCK_MAX) return;
+  ctx.state.laneCharge[lane]++;
+  if (ctx.state.laneCharge[lane] < ctx.battle.chargeNeedForLane(lane)) return;
+  ctx.state.laneCharge[lane] = 0;
+  if (!ctx.battle.addStock(lane)) return;
+  ctx.battle.updateHud(); // カードせり上がり＆発光（stocked）
+  var el = ctx.state.laneEls[lane];
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  clearTimeout(ctx.state.laneFlashTimers[lane]);
+  ctx.state.laneFlashTimers[lane] = setTimeout(function () {
+    el.classList.remove("flash"); el.classList.remove("flash-box");
+  }, 420);
+  var nowMs = performance.now();
+  if (nowMs - ctx.state.lastReadySeAt >= 350) { ctx.state.lastReadySeAt = nowMs; ctx.audio.boxFanfare(); }
+};
+     // MISSION COMPLETE!!〜一掃〜リザルト遷移中
+ctx.battle.syncStateFlags = function syncStateFlags() {
+  ctx.state.isSkillCutinActive = !!ctx.state.cutinActive;
+  ctx.state.isWaveTransitioning = !!ctx.state.waveTransition;
+  ctx.state.isStageClearing = ctx.state.finishPhase > 0;
+};
+
+/* 味方スキルカードをタップ不可にする条件。WAVE遷移中・別スキル
+   カットイン中・クリア進行中・敵攻撃モーション中（「敵の攻撃中」
+   ピル点灯中）は全キャラ・全スキルを発動ロックし、割り込みを
+   根本から防ぐ（Ver.2026-12-26-39。敵攻撃終了後は通常通り解除） */
+ctx.battle.skillActivationLocked = function skillActivationLocked() {
+  ctx.battle.syncStateFlags();
+  return ctx.state.screen !== "battle" || ctx.state.battleOver || ctx.state.openingActive ||
+    ctx.state.isSkillCutinActive || ctx.state.isWaveTransitioning || ctx.state.isStageClearing ||
+    ctx.state.warnSeqActive || ctx.state.sleepPaused || ctx.state.ptmTutorialPause ||
+    !ctx.state.roundActive ||
+    (typeof ctx.battle.enemyAttackLockActive === "function" &&
+      ctx.battle.enemyAttackLockActive());
+};
+ // 最大コンボ数（リザルト表示用）
+ctx.battle.leftmostAlive = function leftmostAlive() {
+  for (var i = 0; i < 3; i++) if (ctx.state.enemies[i] && ctx.state.enemies[i].alive) return i;
+  return -1;
+};
+
+ctx.battle.updateTargetMarker = function updateTargetMarker(popIdx) {
+  for (var i = 0; i < 3; i++) {
+    var el = document.getElementById("enemy" + i);
+    if (!el) continue;
+    var on = i === ctx.state.targetEnemy && !ctx.state.battleOver &&
+             ctx.state.enemies[i] && ctx.state.enemies[i].alive;
+    el.classList.toggle("targeted", !!on);
+    if (on && i === popIdx) {
+      var marker = el.querySelector(".target-marker");
+      if (marker && marker.animate) {
+        marker.animate([
+          { transform: "scale(1.5)", opacity: 0.4 },
+          { transform: "scale(0.94)", opacity: 1, offset: 0.65 },
+          { transform: "scale(1)", opacity: 1 }
+        ], { duration: 340, easing: "ease-out" });
+      }
+    }
+  }
+};
+
+ctx.battle.setTarget = function setTarget(idx) {
+  if (idx < 0 || !ctx.state.enemies[idx] || !ctx.state.enemies[idx].alive) return;
+  ctx.state.targetEnemy = idx;
+  ctx.battle.updateTargetMarker(idx); // マーカーが一瞬拡大→収束して手応えを出す
+};
+
+ctx.battle.currentTarget = function currentTarget() {
+  if (ctx.state.targetEnemy >= 0 && ctx.state.enemies[ctx.state.targetEnemy] && ctx.state.enemies[ctx.state.targetEnemy].alive) {
+    return ctx.state.targetEnemy;
+  }
+  ctx.state.targetEnemy = ctx.battle.leftmostAlive();
+  ctx.battle.updateTargetMarker(-1);
+  return ctx.state.targetEnemy;
+};
+ // {id, fn, independent, remaining, startedAt}
+/* 敵攻撃・撃破ボーナス・WAVE移行などの遅延処理。カットイン一時停止中と
+   開幕セットアップ中は実行せず、終了後へ繰り延べる（敵カウント停止の徹底）。
+   スリープ凍結中はタイマー自体を止めて残り時間を保持し、再開ボタン
+   押下後に残り時間から再開する（復帰直後に勝手に進行しない） */
+ctx.battle.armBattleTimer = function armBattleTimer(entry) {
+  if (ctx.state.sleepPaused || ctx.state.ptmTutorialPause ||
+      (typeof ctx.ui.isMenuModalOpen === "function" && ctx.ui.isMenuModalOpen())) {
+    entry.id = null; return; // スリープ／歯車メニュー中は再開まで発火させない
+  }
+  entry.startedAt = performance.now();
+  entry.id = setTimeout(function () {
+    entry.id = null;
+    var i = ctx.state.battleTimers.indexOf(entry);
+    if (i >= 0) ctx.state.battleTimers.splice(i, 1);
+    /* WAVE遷移・クリア進行のステップ（independent）はカットインや
+       開幕演出に引きずられて繰り延べない。遷移タイマーはスキル側の
+       一時停止とは独立に必ず進み、ROUND FIGHT!! の自動非表示と
+       バトル再開が保証される */
+    if (!entry.independent && (ctx.state.cutinActive || ctx.state.openingActive)) {
+      entry.remaining = 200;
+      ctx.state.battleTimers.push(entry);
+      ctx.battle.armBattleTimer(entry);
+      return;
+    }
+    entry.fn();
+  }, Math.max(0, entry.remaining));
+};
+
+ctx.battle.battleLater = function battleLater(fn, ms, independent) {
+  var entry = { id: null, fn: fn, independent: !!independent,
+                remaining: ms, startedAt: 0 };
+  ctx.state.battleTimers.push(entry);
+  ctx.battle.armBattleTimer(entry);
+  return entry;
+};
+
+ctx.battle.clearBattleTimers = function clearBattleTimers() {
+  ctx.state.battleTimers.forEach(function (t) { if (t.id) clearTimeout(t.id); });
+  ctx.state.battleTimers.length = 0;
+};
+
+ctx.battle.pauseBattleTimers = function pauseBattleTimers() {
+  var now = performance.now();
+  ctx.state.battleTimers.forEach(function (t) {
+    if (t.id) {
+      clearTimeout(t.id); t.id = null;
+      t.remaining = Math.max(0, t.remaining - (now - t.startedAt));
+    }
+  });
+};
+
+ctx.battle.resumeBattleTimers = function resumeBattleTimers() {
+  ctx.state.battleTimers.slice().forEach(function (t) { if (!t.id) ctx.battle.armBattleTimer(t); });
+};
+
+/* ===== PTMチュートリアル専用一時停止ゲート（Ver.-54） =====
+   フェーズ3（初回出撃直後のマップ案内）表示中は、ptmTick側の
+   AI・制限時間停止に加えて、万一バトルと重なっても物理・敵
+   カウント・遅延タイマー・投入・スキルが一切進まないよう
+   ここでも一括停止する。解除時は残り時間から再開し、停止分を
+   物理・PTMタイマーへ持ち込まない。歯車メニュー／スリープと
+   重なった場合も arm 系ガードにより勝手に再開しない */
+ctx.state.ptmTutorialPause = false;
+ctx.battle.setPtmTutorialPause = function setPtmTutorialPause(on) {
+  on = !!on;
+  if (ctx.state.ptmTutorialPause === on) return;
+  ctx.state.ptmTutorialPause = on;
+  if (on) {
+    ctx.battle.pauseBattleTimers();
+    pausePausableTimers(ctx.state.openingTimers);
+    pausePausableTimers(treasureTimers);
+  } else {
+    ctx.state.ptmLastTickAt = performance.now();
+    ctx.state.lastT = performance.now();
+    ctx.battle.resumeBattleTimers();
+    resumePausableTimers(ctx.state.openingTimers);
+    resumePausableTimers(treasureTimers);
+  }
+  ctx.battle.syncBattleLoop();
+};
+
+/* ===== 歯車メニュー完全一時停止（Ver.2026-12-25-23） =====
+   メニューを開いている間、物理・敵カウント・PTMタイマーに加えて
+   WAVE遷移（battleTimers）・カットイン終了・開幕演出（着地SE・
+   お宝発見・完了）・コンボ途切れも止め、閉じた瞬間に残り時間
+   から再開する。開幕コインの落下位置（openingFall.startAt）や
+   実時間基準の期限も停止分だけ後ろへずらして見た目と同期させる */
+ctx.battle.pauseForMenu = function pauseForMenu() {
+  ctx.state.menuOpeningStartedAt = ctx.state.openingStartedAt || 0;
+  ctx.battle.pauseBallToastTimer(); // 珠出現バナーは残り時間で止める
+  ctx.battle.pauseBattleTimers(); // WAVE遷移・DANGER・ボール落下等の遅延処理
+  pausePausableTimers(ctx.state.openingTimers); // 開幕演出タイマー
+  pausePausableTimers(treasureTimers); // お宝発見ポップ
+  if (ctx.state.cutinActive && ctx.state.cutinTimer) {
+    clearTimeout(ctx.state.cutinTimer); ctx.state.cutinTimer = null;
+    ctx.state.menuCutinRemain = Math.max(0,
+      ctx.state.cutinDurMs - (performance.now() - ctx.state.cutinStartedAt));
+    ctx.state.cutinAnims.forEach(function (a) { try { a.pause(); } catch (e) {} });
+  }
+  if (ctx.state.combo > 0 && !ctx.state.cutinActive) {
+    clearTimeout(ctx.state.comboResetTimer);
+    ctx.state.menuComboRemain = Math.max(0,
+      ctx.battle.comboWindowMs() - (performance.now() - ctx.state.lastFallAt));
+  } else ctx.state.menuComboRemain = null;
+};
+
+ctx.battle.resumeFromMenu = function resumeFromMenu(dur) {
+  if (dur > 0) {
+    /* 開幕がメニュー開放中に再開されていない場合だけ落下位置をずらす
+       （スリープ復帰で開幕を再生し直した場合は新しい開始時刻が正） */
+    if ((ctx.state.openingStartedAt || 0) === (ctx.state.menuOpeningStartedAt || 0)) {
+      ctx.phys.bodies.forEach(function (b) {
+        if (b.openingFall) b.openingFall.startAt += dur;
+      });
+      if (ctx.state.openingBannerUntil) ctx.state.openingBannerUntil += dur;
+      if (ctx.state.treasureDoneAt) ctx.state.treasureDoneAt += dur;
+    }
+    if (ctx.state.battleStartAt > 0 && !ctx.state.clearTimeFrozen &&
+        ctx.state.screen === "battle") {
+      ctx.state.battleStartAt += dur; // クリアタイムにメニュー時間を数えない
+    }
+  }
+  if (dur > 0 && ctx.state.finishPhase > 0) {
+    /* クリア一掃の実時間期限もメニュー分だけ後ろへずらす
+       （開いたまま一掃タイムアウトが裏で進まない） */
+    if (ctx.state.finishSweepAt) ctx.state.finishSweepAt += dur;
+    if (ctx.state.finishStartAt) ctx.state.finishStartAt += dur;
+    if (ctx.state.finishEmptyAt) ctx.state.finishEmptyAt += dur;
+    if (ctx.state.lastBallGetPopEndAt) ctx.state.lastBallGetPopEndAt += dur;
+  }
+  ctx.battle.resumeBallToastTimer(); // 珠出現バナーを残り時間から再開
+  ctx.battle.resumeBattleTimers();
+  resumePausableTimers(ctx.state.openingTimers);
+  resumePausableTimers(treasureTimers);
+  if (ctx.state.cutinActive && ctx.state.menuCutinRemain != null) {
+    var token = ctx.state.cutinToken, lane = ctx.state.cutinLane;
+    ctx.state.cutinAnims.forEach(function (a) { try { a.play(); } catch (e) {} });
+    ctx.state.cutinTimer = setTimeout(function () {
+      ctx.battle.endCutin(token, lane);
+    }, ctx.state.menuCutinRemain);
+    ctx.state.menuCutinRemain = null;
+  }
+  if (ctx.state.menuComboRemain != null && ctx.state.combo > 0 &&
+      !ctx.state.cutinActive) {
+    ctx.state.lastFallAt += dur;
+    clearTimeout(ctx.state.comboResetTimer);
+    ctx.state.comboResetTimer = setTimeout(function () {
+      ctx.state.combo = 0;
+      document.body.classList.remove("fever");
+    }, ctx.state.menuComboRemain);
+  }
+  ctx.state.menuComboRemain = null;
+};
+
+/* 撤退・やり直し・データ初期化時の全タイマークリア。
+   進行中タイマーを残さず、スリープ途中保存も破棄する
+   （呼び出し側で clearSleepSave と合わせて使う） */
+ctx.battle.clearAllBattleTimersForExit = function clearAllBattleTimersForExit() {
+  ctx.battle.clearBattleTimers();
+  ctx.battle.clearOpeningTimers();
+  ctx.battle.clearTreasurePop();
+  ctx.battle.cancelCutin();
+  ctx.battle.cancelCoinRain();
+  clearTimeout(ctx.state.comboResetTimer);
+  clearTimeout(ctx.state.comboTimer);
+  ctx.battle.clearBallToastTimerState();
+  clearTimeout(ctx.state.ballGetPopTimer);
+  clearTimeout(ctx.state.hitComboHideTimer);
+  if (ctx.state.laneFlashTimers) {
+    ctx.state.laneFlashTimers.forEach(function (t) { if (t) clearTimeout(t); });
+  }
+  if (typeof ctx.battle.stopClearSparkles === "function") {
+    ctx.battle.stopClearSparkles(true);
+  }
+  ctx.state.menuCutinRemain = null;
+  ctx.state.menuComboRemain = null;
+  ctx.state.openingActive = false;
+  ctx.state.waveTransition = false; ctx.state.isWaveTransitioning = false;
+  ctx.state.warnSeqActive = false;
+  if (typeof ctx.battle.hideWarningFx === "function") ctx.battle.hideWarningFx();
+  ctx.battle.hideBattleBanner();
+};
+
+ctx.battle.fmtNum = function fmtNum(n) { return n.toLocaleString("ja-JP"); };
+
+ctx.battle.updatePlayerHp = function updatePlayerHp() {
+  var fill = document.getElementById("playerHpFill");
+  var text = document.getElementById("playerHpText");
+  var wrap = document.getElementById("playerHp");
+  var frac = Math.max(0, ctx.state.playerHp / ctx.save.PLAYER_MAX_HP);
+  if (fill) fill.style.width = (frac * 100) + "%";
+  if (text) text.textContent = ctx.battle.fmtNum(Math.max(0, Math.round(ctx.state.playerHp))) + " / " + ctx.battle.fmtNum(ctx.save.PLAYER_MAX_HP);
+  if (wrap) {
+    wrap.classList.toggle("low", frac <= 0.3);
+    wrap.setAttribute("aria-label", "プレイヤーHP " + Math.max(0, Math.round(ctx.state.playerHp)));
+  }
+  // ピンチ演出：残りHP25%以下（0より大きい間）で赤ビネットが脈打つ
+  document.body.classList.toggle("pinch", frac <= 0.25 && ctx.state.playerHp > 0);
+};
+
+ctx.battle.updateEnemyUi = function updateEnemyUi(idx) {
+  var e = ctx.state.enemies[idx];
+  if (!e) return;
+  var bar = document.getElementById("enemyHp" + idx);
+  if (bar) bar.style.width = (Math.max(0, e.hp / e.maxHp) * 100) + "%";
+  var badge = document.getElementById("turn" + idx);
+  if (badge) {
+    // 攻撃モーション中は「!!」で固定し、カウントが減らないことを示す
+    badge.textContent = !e.alive ? "—" : e.isAttacking ? "!!" : e.turn;
+    badge.classList.toggle("danger",
+      e.alive && (e.isAttacking || e.turn <= 5)); // あと5タップ以内／攻撃中は危険表示
+    badge.setAttribute("aria-label", !e.alive ? "撃破済み"
+      : e.isAttacking ? "攻撃モーション中。コイン投入とスキル発動はロック中"
+      : "あと" + e.turn + "タップで攻撃" + (ctx.phys.stopActive() ? "（時間凍結発動中でカウント停止中）" : ""));
+  }
+  var ui = document.getElementById("enemyUi" + idx);
+  if (ui) ui.classList.toggle("dead", !e.alive);
+};
+
+/* holdTransition: ロゴ演出が終わるまで waveTransition（コンボ・バフ・
+   敵カウントの一時停止）を維持する */
+ctx.battle.initWave = function initWave(w, spawnAnim, keepBgm, holdTransition) {
+  ctx.battle.cancelAllEnemyAttacks(); // 前WAVEの攻撃モーション・飛翔弾を残さない
+  if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs(); // 時限ボムもWAVEを跨がない
+  ctx.state.wave = w;
+  var diff = ctx.save.currentDifficulty(); // 難易度ごとの係数・敵構成
+  var waveDef = diff.waves[w - 1];
+  var bossEntry = null;
+  waveDef.forEach(function (entry) { if (entry.boss) bossEntry = entry; });
+  ctx.state.enemies = [0, 1, 2].map(function (slot) {
+    var entry = null;
+    waveDef.forEach(function (e) { if (e.slot === slot) entry = e; });
+    if (!entry) { // このスロットは不在
+      return { hp: 0, maxHp: 1, turn: 0, turnMax: 0, element: "light",
+               atk: 0, alive: false, boss: false, absent: true,
+               isAttacking: false, attack: null };
+    }
+    var mon = ctx.save.MONSTERS[entry.id];
+    // 基礎値 × 難易度係数（初級×1.0/1.0・中級HP×1.8攻撃×1.4・上級HP×4.3攻撃×2.6）
+    var maxHp = Math.round(entry.hp * diff.hpScale);
+    return { hp: maxHp, maxHp: maxHp, turn: entry.turn, turnMax: entry.turn,
+             id: entry.id, name: mon.name, rarity: mon.rarity,
+             element: mon.element,
+             atk: Math.round(entry.atk * diff.atkScale), alive: true,
+             boss: !!entry.boss, absent: false, isAttacking: false, attack: null,
+             pattern: mon.attackPattern || null,
+             bombLeft: entry.bomb || 0,
+             bombTimer: entry.bombTimer || ((entry.bomb &&
+               ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty ===
+                 "volcano_beginner") ? 3.5 : 7),
+             enrageCapable: !!(entry.enrage || entry.overheat ||
+               entry.moonrage),
+             overheatCapable: !!entry.overheat,
+             moonrageCapable: !!entry.moonrage, enraged: false };
+  });
+  ctx.state.waveTransition = !!holdTransition;
+  ctx.state.isWaveTransitioning = ctx.state.waveTransition;
+  if (!ctx.state.waveTransition) ctx.state.waveTransitionSince = 0;
+  else if (!ctx.state.waveTransitionSince) ctx.state.waveTransitionSince = performance.now();
+  ctx.state.allDownSince = 0; // 新WAVEの敵がいるので全滅監視をリセット
+  var badge = document.getElementById("waveBadge");
+  if (badge) badge.innerHTML = bossEntry
+    ? ctx.save.totalWaves() + "/" + ctx.save.totalWaves() + "&nbsp;FINAL"
+    : w + "/" + ctx.save.totalWaves() + "&nbsp;ショート";
+  for (var i = 0; i < 3; i++) {
+    var el = document.getElementById("enemy" + i);
+    var ui = document.getElementById("enemyUi" + i);
+    var e = ctx.state.enemies[i], absent = !!e.absent;
+    if (el) {
+      el.classList.remove("dead", "hit", "atk-charge", "atk-action",
+        "spawn", "spawn-boss",
+        "spawn-zoom", "boss", "enraged", "moonraged", "no-tint",
+        "rarity-n", "rarity-r", "rarity-sr", "rarity-ssr",
+        "el-fire", "el-water", "el-wood", "el-light", "el-dark");
+      el.style.transform = ""; // 攻撃モーションの変形を残さない
+      el.querySelectorAll(".atk-aura, .atk-label").forEach(function (n) {
+        n.remove();
+      });
+      el.classList.toggle("absent", absent);
+      if (!absent) {
+        if (e.boss) el.classList.add("boss");
+        el.classList.add("rarity-" + e.rarity.toLowerCase(), "el-" + e.element);
+        var monDef = ctx.save.MONSTERS[e.id];
+        // 全37体が個別透過立ち絵のため旧属性色替え（hue-rotate）は廃止。
+        // 出現直後から本来の色で出す（ヒノコ水色変色の根治）
+        if (monDef.battleScale) {
+          /* エリア2の6体はスロット幅によらず絶対サイズを揃える：
+             ザコ基準幅25.5% × battleScale（クラーケス約1.3倍・
+             レヴィアード約1.55倍）になるよう --es を逆算する */
+          var slotW = e.boss ? 0.4125 : i === 1 ? 0.33 : 0.26;
+          el.style.setProperty("--es",
+            (0.255 * monDef.battleScale / slotW).toFixed(3));
+        } else {
+          // レアリティで大きさ差（ボスは元々大きいので等倍寄り）
+          el.style.setProperty("--es",
+            e.boss ? "0.98" : e.rarity === "SR" ? "1.06" : e.rarity === "R" ? "0.96" : "0.84");
+        }
+        el.style.setProperty("--ec", ctx.save.ELEMENT_INFO[e.element].color);
+        var img = el.querySelector("img");
+        if (img) {
+          img.style.filter = ""; // 前WAVEの被弾フラッシュ等の残留を消す
+          img.src = ctx.save.MONSTERS[e.id].battleSprite;
+          img.alt = ctx.save.ELEMENT_INFO[e.element].label + "属性の敵" + e.name;
+        }
+        var nameEl = el.querySelector(".enemy-name");
+        if (nameEl) nameEl.textContent = e.name + "・" + e.rarity;
+        el.setAttribute("aria-label", e.name + "（" +
+          ctx.save.ELEMENT_INFO[e.element].label + "属性・" + e.rarity +
+          "）をターゲットにする");
+      }
+      if (spawnAnim && !absent) {
+        void el.offsetWidth;
+        // ボス戦はボス中央大きめ＋取り巻き左右が奥から着地・ズームイン
+        el.classList.add(bossEntry ? (e.boss ? "spawn-boss" : "spawn-zoom")
+                                   : "spawn");
+      }
+    }
+    if (ui) {
+      ui.classList.toggle("absent", absent);
+      ui.classList.remove("spawn-ui");
+      if (spawnAnim && !absent) { void ui.offsetWidth; ui.classList.add("spawn-ui"); }
+      if (!absent) { // 属性アイコンを敵の属性に合わせる（相性判定の手がかり）
+        var ico = ui.querySelector(".attr-ico");
+        if (ico) {
+          ico.style.background = "radial-gradient(circle at 35% 28%,#ffffff88,transparent 55%)," +
+            ctx.save.ELEMENT_INFO[e.element].color;
+          ico.innerHTML = ctx.save.elementIconSvg(e.element);
+        }
+      }
+    }
+    ctx.battle.updateEnemyUi(i);
+  }
+  ctx.state.targetEnemy = ctx.battle.leftmostAlive(); // WAVE開始時は一番左の敵を自動ターゲット
+  ctx.battle.updateTargetMarker(-1);
+  // ROUND 1〜2は通常バトル曲、3/3突入で最終ラウンド曲へ切り替え。
+  // ROUND 1→2は同じ曲なのでマネージャーがスキップして鳴らし続ける
+  if (!keepBgm) ctx.audio.setBgm(bossEntry ? "final" : ctx.battle.battleBgmId());
+  ctx.battle.resetSnowForWave(); // エリア4ギミック周期はWAVEごとに最初から
+  /* チュートリアル（Ver.-48／HPはVer.-51でSR5体火力向けに引上げ）：
+     敵構成は通常初級のまま、HP・攻撃カウントだけ教材用に上書きする。
+     WAVE1は現行550/700の約2.27/2.29倍＝1250/1600（コイン十数枚の
+     落下で攻撃＆コインチャージを体感して倒せる硬さ）、WAVE2は
+     現行750/950/750のちょうど3.0倍＝2250/2850/2250（通常攻撃で
+     すぐ溶けず、ロックオン→ゲージ満タン→神威衝まで成立する硬さ）。
+     物理・通常バトルの数値は不変 */
+  if (ctx.state.tutorial) {
+    var tutDef = w === 1
+      ? [{ hp: 1250, turn: 999 }, { hp: 1600, turn: 999 }, null]
+      : [{ hp: 2250, turn: 16 }, { hp: 2850, turn: 19 }, { hp: 2250, turn: 14 }];
+    ctx.state.enemies.forEach(function (e, i) {
+      var d = tutDef[i];
+      if (!d || e.absent) return;
+      e.hp = d.hp; e.maxHp = d.hp; e.turn = d.turn; e.turnMax = d.turn;
+      e.atk = 30; e.boss = false;
+      ctx.battle.updateEnemyUi(i);
+    });
+    var tutBadge = document.getElementById("waveBadge");
+    if (tutBadge) tutBadge.innerHTML = w + "/2&nbsp;チュートリアル";
+    if (typeof ctx.ui.tutorialOnWave === "function") ctx.ui.tutorialOnWave(w);
+  }
+  /* WAVE切り替えではスキルBOXを補充しない（撃破ドロップのみ） */
+  // FINAL ROUNDロゴは startWaveTransition の3段階演出側で出す
+  if (typeof ctx.ptm.ptmAfterInitWave === "function") ctx.ptm.ptmAfterInitWave(); // PTMバッジ上書き
+};
+
+ctx.battle.resetBattle = function resetBattle(keepBgm) {
+  ctx.battle.endRound(); // 新バトルは開幕配置完了まで計上しない（未消化攻撃も破棄）
+  ctx.battle.clearTreasurePop(); // お宝発見ポップを残さない
+  ctx.state.battleGeneration++;
+  ctx.battle.cancelAllEnemyAttacks(); // 攻撃モーション・飛翔弾・残像を即破棄（投入ロックも解除）
+  ctx.battle.clearBattleTimers();
+  ctx.state.battleOver = false;
+  ctx.battle.preloadBossWarning(); // ボス突入エンブレムを先読み
+  // 保持ボールはステージ単位。リトライ／リセットで0に戻る
+  // （ゲームオーバー時は開封できず、そのまま失われる）
+  ctx.state.heldBallColors = [];
+  ctx.state.skillBoxDryKills = 0;
+  ctx.state.pendingBallColors = []; ctx.state.pendingBonusCoins = 0; ctx.state.waveClearHealApplied = false;
+  ctx.battle.updateBallHud(false);
+  ctx.battle.clearBallToastQueue(); // 保留中の通知バナーも破棄する
+  ctx.state.finishPhase = 0; ctx.state.isStageClearing = false; ctx.state.finishMode = null;
+  var collectSkip = document.getElementById("ptmCollectSkipBtn");
+  if (collectSkip) collectSkip.hidden = true; // PTM回収ボタンは通常へ残さない
+  ctx.state.finishCollectionFinalized = false;
+  ctx.state.isWaveTransitioning = false; ctx.state.waveTransitionSince = 0; ctx.state.allDownSince = 0;
+  ctx.state.finishSeMuted = false; // 全回収フィニッシュを解除
+  ctx.state.finishSweepAt = 0; ctx.state.finishEmptyAt = 0;
+  ctx.battle.stopClearSparkles(true); // キラキラ光粒・トドメの光も残さない
+  ctx.state.warnSeqActive = false; ctx.battle.hideWarningFx(); ctx.battle.clearBallGetPop(); // WARNING演出も解除
+  ctx.state.comboEl.classList.remove("warn-hidden"); // COMBO非表示も解除
+  ctx.phys.state.sweepState = null; // 盤面一掃制御も解除
+  ctx.battle.resetBattleSystems(); // ヒットコンボ・バフ・バリア・攻撃チャージを初期化
+  ctx.state.battleStartAt = performance.now(); ctx.state.clearTimeMs = 0; ctx.state.clearTimeFrozen = false;
+  ctx.phys.state.pusherGlowUntil = 0;
+  ctx.state.maxCombo = 0;
+  ctx.battle.clearBoardSkillTimers(); // 左壁・右壁・幻影壁・スリップ（自動両壁含む）も下ろす
+  var fd = document.getElementById("finishDark");
+  if (fd) fd.classList.remove("show", "fast"); // 暗転オーバーレイを消す
+  ctx.state.playerHp = ctx.save.PLAYER_MAX_HP;
+  ctx.battle.updatePlayerHp();
+  ctx.battle.hideBattleBanner();
+  document.body.classList.toggle("area2", ctx.save.isArea2()); // 海賊船の背景・配色
+  document.body.classList.toggle("area3", ctx.save.isArea3()); // 溶岩神殿の背景・配色
+  document.body.classList.toggle("area4", ctx.save.isArea4()); // 月夜の雪原の背景・配色
+  if (ctx.save.isArea2()) ctx.battle.preloadPirateBg(); // エリア2開始時に専用背景を読み込む
+  if (ctx.save.isArea3()) ctx.battle.preloadVolcanoBg(); // エリア3開始時に専用背景を読み込む
+  if (ctx.save.isArea4()) ctx.battle.preloadSnowBg(); // エリア4開始時に専用背景を読み込む
+  ctx.phys.applyAreaBoardTheme(ctx.save.currentMission().area); // 盤面をエリア別配色へ切替
+  if (typeof ctx.battle.resetGimmicks === "function") ctx.battle.resetGimmicks();
+  ctx.battle.initWave(1, false, keepBgm);
+  if (typeof ctx.ptm.ptmAfterResetBattle === "function") ctx.ptm.ptmAfterResetBattle(); // PTM背景・盤面
+};
+
+/* variant: "bb-round"（ROUND 2）／"bb-final"（FINAL ROUND）／
+   "bb-mission"（MISSION COMPLETE!!）でロゴの色とバウンドを切り替える */
+ctx.battle.showBattleBanner = function showBattleBanner(title, sub, action, variant) {
+  var banner = document.getElementById("battleBanner");
+  var titleEl = document.getElementById("bbTitle");
+  if (variant === "bb-mission") {
+    // クリアロゴは静的配置のカラフルSVG（.mc-logo）をCSSで出す。
+    // テキストタイトルは隠し、読み上げ用ラベルだけ残す
+    titleEl.textContent = title;
+    titleEl.setAttribute("aria-label", "MISSION COMPLETE!!");
+  } else {
+    titleEl.textContent = title;
+    titleEl.removeAttribute("aria-label");
+  }
+  document.getElementById("bbSub").textContent = sub || "";
+  banner.classList.remove("show", "action", "bb-round", "bb-final",
+    "bb-mission", "bb-clear", "bb-floor", "bb-center-hold",
+    "bb-docked", "bb-fading");
+  void banner.offsetWidth;
+  banner.classList.add("show");
+  if (action) banner.classList.add("action");
+  if (variant) variant.split(" ").forEach(function (v) {
+    if (v) banner.classList.add(v);
+  });
+  /* 大文字バナーの実測フィット：端末フォントの字幅差で右端が
+     見切れないよう、表示直後に実測して必要なら字サイズを縮める
+     （FLOOR CLEAR!! 等。SVGロゴのbb-missionは対象外） */
+  titleEl.style.fontSize = "";
+  if (variant !== "bb-mission" && title) {
+    var avail = Math.min(window.innerWidth || 375,
+      banner.clientWidth || 375) - 36;
+    var tw = titleEl.scrollWidth;
+    if (tw > avail && tw > 0) {
+      var cur = parseFloat(getComputedStyle(titleEl).fontSize) || 32;
+      titleEl.style.fontSize =
+        Math.max(18, Math.floor(cur * avail / tw)) + "px";
+    }
+  }
+  ctx.state.bannerShownAt = performance.now();
+  // ROUND X / FINAL ROUND だけを自動非表示ウォッチドッグの対象にする
+  // （BOSS ENRAGED!! 等の bb-final 流用バナーは対象外）
+  ctx.state.bannerIsRound = title === "FINAL ROUND" || /^ROUND \d+$/.test(title);
+  /* チュートリアル中はバナーと吹き出し／ミニガイドを重ねない
+     （Ver.2026-12-27-49。表示制御のみでバナー自体は不変） */
+  if (ctx.state.tutorial && typeof ctx.ui.syncTutorialBanner === "function") {
+    ctx.ui.syncTutorialBanner();
+  }
+};
+
+ctx.battle.hideBattleBanner = function hideBattleBanner() {
+  ctx.state.bannerIsRound = false; ctx.state.bannerShownAt = 0;
+  var banner = document.getElementById("battleBanner");
+  banner.classList.remove("show", "action", "bb-round", "bb-final",
+    "bb-mission", "bb-clear", "bb-floor", "bb-center-hold",
+    "bb-docked", "bb-fading");
+  /* バナー終了後にチュートリアルの吹き出し／ミニガイドを戻す */
+  if (ctx.state.tutorial && typeof ctx.ui.syncTutorialBanner === "function") {
+    ctx.ui.syncTutorialBanner();
+  }
+};
+
+ctx.battle.preloadPirateBg = function preloadPirateBg() {
+  if (ctx.state.pirateBgLoaded) return;
+  ctx.state.pirateBgLoaded = true;
+  var img = document.getElementById("battleBgPirateImg");
+  if (img && !img.getAttribute("src")) {
+    img.src = "assets/bg/bg_area2_pirate.webp";
+  }
+};
+
+ctx.battle.preloadVolcanoBg = function preloadVolcanoBg() {
+  if (ctx.state.volcanoBgLoaded) return;
+  ctx.state.volcanoBgLoaded = true;
+  var img = document.getElementById("battleBgVolcanoImg");
+  if (img && !img.getAttribute("src")) {
+    img.src = "assets/bg/bg_area3_volcano.webp";
+  }
+};
+
+ctx.battle.preloadSnowBg = function preloadSnowBg() {
+  if (ctx.state.snowBgLoaded) return;
+  ctx.state.snowBgLoaded = true;
+  var img = document.getElementById("battleBgSnowfieldImg");
+  if (img && !img.getAttribute("src")) {
+    img.src = "assets/bg/bg_area4_snowfield.webp";
+  }
+};
+
+ctx.battle.preloadBossWarning = function preloadBossWarning() {
+  ctx.audio.loadSample("se11"); // 唸り声は毎回確認（読込済みなら即戻る）
+  ctx.audio.decodeSample("se11");
+  if (ctx.state.bossWarningPreloaded) return;
+  ctx.state.bossWarningPreloaded = true;
+  /* WARNING画像はバトル開始時に初めて取得する（起動時・メニューでは
+     読まない。LTE軽快化Ver.2026-12-26-29） */
+  document.querySelectorAll("#warnFx img[data-src]").forEach(function (img) {
+    img.src = img.getAttribute("data-src");
+    img.removeAttribute("data-src");
+  });
+  var pre = new Image();
+  pre.src = "assets/ui/boss_warning.webp";
+};
+
+/* WARNING オーバーレイの表示／非表示（アニメーションは毎回最初から） */
+ctx.battle.showWarningFx = function showWarningFx() {
+  var el = document.getElementById("warnFx");
+  if (!el) return;
+  el.classList.remove("show");
+  void el.offsetWidth;
+  el.classList.add("show");
+};
+
+ctx.battle.hideWarningFx = function hideWarningFx() {
+  var el = document.getElementById("warnFx");
+  if (el) el.classList.remove("show");
+};
+
+ctx.battle.showBallGetPop = function showBallGetPop(color) {
+  var sweeping = typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0;
+  var dur = sweeping ? 900 : 1000;
+  ctx.state.ballGetPopQueue.push({ color: color, dur: dur, replays: 0 });
+  ctx.state.lastBallGetPopEndAt =
+    Math.max(performance.now(), ctx.state.lastBallGetPopEndAt) + dur + 60;
+  ctx.battle.playNextBallGetPop();
+};
+
+ctx.battle.playNextBallGetPop = function playNextBallGetPop() {
+  if (ctx.state.ballGetPopPlaying) return;
+  var item = ctx.state.ballGetPopQueue[0];
+  if (!item) return;
+  if (ctx.state.cutinActive || ctx.state.warnSeqActive) { // 演出に被せて見逃さないよう終了後に再生
+    ctx.state.lastBallGetPopEndAt = Math.max(ctx.state.lastBallGetPopEndAt,
+      performance.now() + item.dur + 240);
+    clearTimeout(ctx.state.ballGetPopTimer);
+    ctx.state.ballGetPopTimer = setTimeout(ctx.battle.playNextBallGetPop, 180);
+    return;
+  }
+  ctx.state.ballGetPopQueue.shift();
+  ctx.state.ballGetPopPlaying = true;
+  ctx.audio.ballGetSound(item.color); // 獲得SEはポップ出現と同時
+  var el = document.getElementById("ballGetPop");
+  if (!el) { ctx.state.ballGetPopPlaying = false; ctx.battle.playNextBallGetPop(); return; }
+  el.style.setProperty("--bgp-dur", item.dur + "ms");
+  el.classList.remove("show", "blue", "red", "gold");
+  void el.offsetWidth; // アニメーションを最初から再生し直す
+  el.classList.add("show",
+    item.color === "gold" ? "gold" : item.color === "red" ? "red" : "blue");
+  clearTimeout(ctx.state.ballGetPopTimer);
+  ctx.state.ballGetPopTimer = setTimeout(function () {
+    el.classList.remove("show", "blue", "red", "gold");
+    ctx.state.ballGetPopPlaying = false;
+    if ((ctx.state.cutinActive || ctx.state.warnSeqActive) && item.replays < 2) {
+      // 再生中にカットイン等へ隠れた分は、終了後にもう一度見せる
+      item.replays++;
+      ctx.state.ballGetPopQueue.unshift(item);
+      ctx.state.lastBallGetPopEndAt = Math.max(ctx.state.lastBallGetPopEndAt,
+        performance.now() + item.dur + 240);
+    }
+    ctx.battle.playNextBallGetPop();
+  }, item.dur + 80);
+};
+
+ctx.battle.clearBallGetPop = function clearBallGetPop() {
+  clearTimeout(ctx.state.ballGetPopTimer);
+  ctx.state.ballGetPopTimer = null;
+  ctx.state.ballGetPopQueue.length = 0;
+  ctx.state.ballGetPopPlaying = false;
+  ctx.state.lastBallGetPopEndAt = 0;
+  var el = document.getElementById("ballGetPop");
+  if (el) el.classList.remove("show", "blue", "red", "gold");
+};
+
+/* 一掃タイムアウト等の強制回収で、物理ボールがその場で光って
+   消える閃光（盤面に残さずGET!!へつなぐ） */
+ctx.battle.spawnBallCollectFlash = function spawnBallCollectFlash(b) {
+  var layer = document.getElementById("fxLayer");
+  if (!layer || !b) return;
+  var pt = ctx.phys.worldToScreen(b.p[0], b.p[1], b.p[2]);
+  var size = 104;
+  var flash = document.createElement("div");
+  flash.className = "boom-spark";
+  flash.style.left = (pt.x - size / 2) + "px";
+  flash.style.top = (pt.y - size / 2) + "px";
+  flash.style.width = size + "px";
+  flash.style.height = size + "px";
+  flash.style.background = "radial-gradient(circle, rgba(255,255,255,1) 0%, " +
+    (b.ballColor === "gold"
+      ? "rgba(255,240,170,.98) 32%, rgba(255,190,30,.6) 58%, rgba(255,170,0,0) 76%)"
+      : b.ballColor === "red"
+      ? "rgba(255,150,150,.95) 32%, rgba(255,60,60,.55) 58%, rgba(255,40,40,0) 76%)"
+      : "rgba(190,246,255,.95) 32%, rgba(73,214,255,.55) 58%, rgba(40,169,255,0) 76%)");
+  layer.appendChild(flash);
+  if (flash.animate) {
+    flash.animate([
+      { transform: "scale(.4)", opacity: 1 },
+      { transform: "scale(1.65)", opacity: 0 }
+    ], { duration: 460, easing: "ease-out" }).onfinish = function () {
+      flash.remove();
+    };
+  } else setTimeout(function () { flash.remove(); }, 460);
+};
+
+/* トドメの余韻：最後の敵が消える瞬間の強い光フラッシュ。
+   敵の位置の光の芯＋画面全体の白〜金の閃光を約0.45秒で減衰させる
+   （通常の撃破爆発 spawnExplosion と重ねて、最後の1体だけ特別にする） */
+ctx.battle.spawnFinishFlash = function spawnFinishFlash(idx) {
+  var layer = document.getElementById("clearFx");
+  if (!layer || ctx.state.prefersReduced) return;
+  var full = document.createElement("div");
+  full.className = "clear-flash-full";
+  layer.appendChild(full);
+  if (full.animate) {
+    full.animate([
+      { opacity: 0.95 }, { opacity: 0.55, offset: 0.35 }, { opacity: 0 }
+    ], { duration: 460, easing: "ease-out" }).onfinish = function () {
+      full.remove();
+    };
+  } else setTimeout(function () { full.remove(); }, 460);
+  var el = document.getElementById("enemy" + idx);
+  if (!el || !el.animate) return;
+  var lr = layer.getBoundingClientRect(), r = el.getBoundingClientRect();
+  var size = Math.max(r.width, r.height) * 2.1;
+  var core = document.createElement("div");
+  core.className = "clear-flash-core";
+  core.style.left = (r.left + r.width / 2 - lr.left - size / 2) + "px";
+  core.style.top = (r.top + r.height * 0.46 - size / 2) + "px";
+  core.style.width = size + "px";
+  core.style.height = size + "px";
+  layer.appendChild(core);
+  core.animate([
+    { transform: "scale(.35)", opacity: 1 },
+    { transform: "scale(1.15)", opacity: .9, offset: 0.4 },
+    { transform: "scale(1.55)", opacity: 0 }
+  ], { duration: 520, easing: "ease-out" }).onfinish = function () {
+    core.remove();
+  };
+};
+
+ctx.battle.spawnClearSparkles = function spawnClearSparkles(n) {
+  if (ctx.state.prefersReduced) return;
+  n = ctx.save.ecoCount(n); // 省電力時は光粒を約半分に
+  var layer = document.getElementById("clearFx");
+  if (!layer) return;
+  for (var i = 0; i < n; i++) {
+    if (layer.childElementCount >= ctx.save.ecoCount(36)) return;
+    var piece = document.createElement("div");
+    piece.className = "clear-spark";
+    var color = ctx.battle.CLEAR_SPARK_COLORS[
+      Math.floor(Math.random() * ctx.battle.CLEAR_SPARK_COLORS.length)];
+    var w = 4 + Math.random() * 4;
+    piece.style.left = (Math.random() * 100) + "%";
+    piece.style.width = w + "px";
+    piece.style.height = w + "px";
+    piece.style.background = color;
+    piece.style.color = color;
+    piece.style.setProperty("--sway",
+      ((Math.random() - 0.5) * 70).toFixed(0) + "px");
+    var dur = 2600 + Math.random() * 1700;
+    piece.style.animationDuration = dur.toFixed(0) + "ms";
+    piece.style.animationDelay = (Math.random() * 350).toFixed(0) + "ms";
+    layer.appendChild(piece);
+    (function (node) {
+      node.addEventListener("animationend", function () { node.remove(); });
+    })(piece);
+  }
+};
+
+ctx.battle.startClearSparkles = function startClearSparkles() {
+  ctx.battle.stopClearSparkles(false);
+  ctx.battle.spawnClearSparkles(18); // ロゴ登場の瞬間に少し舞わせる
+  ctx.state.finishSparkleTimer = setInterval(function () {
+    if (ctx.state.finishPhase !== 1) { ctx.battle.stopClearSparkles(false); return; }
+    ctx.battle.spawnClearSparkles(2);
+  }, 420);
+};
+
+ctx.battle.stopClearSparkles = function stopClearSparkles(clearDom) {
+  if (ctx.state.finishSparkleTimer) {
+    clearInterval(ctx.state.finishSparkleTimer);
+    ctx.state.finishSparkleTimer = null;
+  }
+  if (clearDom) {
+    var layer = document.getElementById("clearFx");
+    if (layer) layer.innerHTML = "";
+  }
+};
+
+/* 最後の敵を撃破した瞬間の爆発エフェクト（閃光＋火花の飛散） */
+ctx.battle.spawnExplosion = function spawnExplosion(idx) {
+  if (ctx.state.prefersReduced) return;
+  var layer = document.getElementById("fxLayer");
+  var el = document.getElementById("enemy" + idx);
+  if (!layer || !el || !el.animate) return;
+  var r = el.getBoundingClientRect();
+  var cx = r.left + r.width / 2, cy = r.top + r.height * 0.46;
+  var flash = document.createElement("div");
+  flash.className = "boom-spark";
+  var fs = Math.max(r.width, r.height) * 1.25;
+  flash.style.left = (cx - fs / 2) + "px";
+  flash.style.top = (cy - fs / 2) + "px";
+  flash.style.width = fs + "px";
+  flash.style.height = fs + "px";
+  flash.style.background = "radial-gradient(circle, rgba(255,255,255,1) 0%, " +
+    "rgba(255,220,120,.95) 30%, rgba(255,140,40,.55) 58%, rgba(255,80,20,0) 76%)";
+  layer.appendChild(flash);
+  flash.animate([
+    { transform: "scale(.3)", opacity: 1 },
+    { transform: "scale(1.5)", opacity: 0 }
+  ], { duration: 560, easing: "ease-out" }).onfinish = function () { flash.remove(); };
+  var colors = ["#ffe95e", "#ffb01e", "#ff7043", "#ffffff", "#ff5252"];
+  for (var i = 0; i < ctx.save.ecoCount(24); i++) { // 省電力時は火花を約半分に
+    var sp = document.createElement("div");
+    sp.className = "boom-spark";
+    var sz = 5 + Math.random() * 9;
+    sp.style.left = (cx - sz / 2) + "px";
+    sp.style.top = (cy - sz / 2) + "px";
+    sp.style.width = sz + "px";
+    sp.style.height = sz + "px";
+    sp.style.background = colors[i % colors.length];
+    sp.style.boxShadow = "0 0 10px " + colors[i % colors.length];
+    layer.appendChild(sp);
+    var ang = Math.random() * Math.PI * 2;
+    var dist = 60 + Math.random() * 130;
+    (function (node, dx, dy) {
+      node.animate([
+        { transform: "translate(0,0) scale(1)", opacity: 1 },
+        { transform: "translate(" + dx + "px," + (dy + 46) + "px) scale(.25)",
+          opacity: 0 }
+      ], { duration: 620 + Math.random() * 260, easing: "cubic-bezier(.2,.7,.4,1)" }
+      ).onfinish = function () { node.remove(); };
+    })(sp, Math.cos(ang) * dist, Math.sin(ang) * dist - 34);
+  }
+};
+
+/* 攻撃先はレーンによらず、常に現在のターゲット敵 */
+ctx.battle.chooseTarget = function chooseTarget(lane) {
+  return ctx.battle.currentTarget();
+};
+
+ctx.battle.hitEnemy = function hitEnemy(idx, lane, dmg, opts) {
+  opts = opts || {};
+  /* ラウンド世代ガード：発射／発生時点の roundSeq を保持し、敵全滅で
+     世代が進んでいたら繰延ヒットを次WAVEへ持ち越さず破棄する */
+  if (opts.roundSeq == null) opts.roundSeq = ctx.state.roundSeq || 0;
+  if (opts.roundSeq !== (ctx.state.roundSeq || 0)) return;
+  if (ctx.state.cutinActive || ctx.state.openingActive) { // 一時停止中はヒットも終了後へ
+    var gen = ctx.state.battleGeneration;
+    setTimeout(function () {
+      if (gen === ctx.state.battleGeneration) ctx.battle.hitEnemy(idx, lane, dmg, opts);
+    }, 200);
+    return;
+  }
+  var e = ctx.state.enemies[idx];
+  if (!e || !e.alive || ctx.state.battleOver) return;
+  var el = document.getElementById("enemy" + idx);
+  e.hp -= dmg;
+  if (opts.crit) ctx.audio.critSound(); else ctx.audio.hitSound();
+  if (opts.crit) { // 軽微なヒットシェイク
+    ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, 0.045);
+    ctx.phys.state.shakeUntil = performance.now() + 280;
+  }
+  if (el) {
+    el.classList.remove("hit"); void el.offsetWidth; el.classList.add("hit");
+    setTimeout(function () { el.classList.remove("hit"); }, 340);
+  }
+  /* 突進中は元の敵が隠れているため、前面のクローンを光らせて
+     ダメージ数字もクローン位置へ出す（着弾前撃破の手応えを保つ） */
+  var atkClone = (e.isAttacking && e.attack) ? e.attack.clone : null;
+  if (atkClone && atkClone.animate) {
+    atkClone.animate([
+      { filter: "brightness(2.3) drop-shadow(0 0 22px rgba(255,45,35,.9))" },
+      { filter: "brightness(1) drop-shadow(0 0 20px rgba(255,45,35,.8))" }
+    ], { duration: 300, easing: "ease-out" });
+  }
+  var layer = document.getElementById("fxLayer");
+  if (layer && el && (layer.querySelectorAll(".dmg").length < 16 || opts.crit)) {
+    var r = (atkClone || el).getBoundingClientRect();
+    var dmgEl = document.createElement("div");
+    // 有利=大きくWEAK!／不利=小さく青グレー／クリティカル=黄金色太枠大文字
+    dmgEl.className = "dmg" +
+      (opts.elemMult > 1 ? " dmg-weak" : opts.elemMult < 1 ? " dmg-resist" : "") +
+      (opts.crit ? " dmg-crit" : "");
+    dmgEl.innerHTML =
+      (opts.crit ? '<span class="dmg-label">CRITICAL!!</span>' : "") +
+      (opts.elemMult > 1 ? '<span class="dmg-label">WEAK!</span>' : "") + dmg;
+    dmgEl.style.left = (r.left + r.width * (0.35 + Math.random() * 0.3)) + "px";
+    dmgEl.style.top = (r.top + r.height * 0.32) + "px";
+    dmgEl.style.color = ctx.save.LANE_CSS_COLORS[lane];
+    layer.appendChild(dmgEl);
+    if (dmgEl.animate) {
+      dmgEl.animate([
+        { transform: "translate(-50%,-50%) scale(.6)", opacity: 0 },
+        { transform: "translate(-50%,-90%) scale(1.25)", opacity: 1, offset: 0.3 },
+        { transform: "translate(-50%,-170%) scale(1)", opacity: 0 }
+      ], { duration: 750, easing: "ease-out" }).onfinish = function () { dmgEl.remove(); };
+    } else setTimeout(function () { dmgEl.remove(); }, 750);
+  }
+  if (e.hp > 0 && e.enrageCapable && !e.enraged && e.hp <= e.maxHp / 2) {
+    ctx.battle.triggerEnrage(idx); // 上級レヴィアード：HP50%以下で怒りモード
+  }
+  if (e.hp <= 0) { e.hp = 0; ctx.battle.killEnemy(idx); }
+  ctx.battle.updateEnemyUi(idx);
+};
+
+/* 最終ダメージ計算：攻撃力×スキル倍率×属性倍率×コンボ倍率×
+   クリティカル1.8×攻撃バフ1.3×被ダメデバフ1.5×乱数0.95〜1.05。
+   ヒットした瞬間にコンボ+1してから倍率を決める（全体攻撃は敵ごとに呼ぶ） */
+ctx.battle.dealDamage = function dealDamage(idx, lane, skillMult, roundSeq) {
+  if (roundSeq != null && roundSeq !== (ctx.state.roundSeq || 0)) return false;
+  var e = ctx.state.enemies[idx];
+  if (!e || !e.alive || ctx.state.battleOver) return false;
+  if (ctx.state.tutorial && typeof ctx.ui.tutorialOnHit === "function") {
+    ctx.ui.tutorialOnHit(); // チュートリアル初攻撃案内（Ver.-48）
+  }
+  ctx.battle.registerHitCombo();
+  var mon = ctx.save.partyMonster(lane);
+  var elemMult = ctx.battle.elementMultiplier(mon.element, e.element);
+  var critRate = Math.min(1.0, ctx.save.CRIT_RATE[mon.rarity] +
+    (ctx.state.hitCombo >= 10 ? 0.05 : 0) +
+    (ctx.battle.critBuffActive() ? ctx.phys.state.critBuffBonus : 0));
+  var isCrit = Math.random() < critRate;
+  var rawDamage =
+    ctx.save.effAtk(mon) *
+    skillMult *
+    elemMult *
+    ctx.battle.comboMultiplier() *
+    (isCrit ? 1.8 : 1.0) *
+    (ctx.state.atkBuffRemain > 0 ? 1.3 : 1.0) *
+    (ctx.state.takenDebuffRemain > 0 ? 1.5 : 1.0) *
+    (0.95 + Math.random() * 0.10);
+  var finalDamage = Math.max(1, Math.floor(rawDamage));
+  ctx.battle.hitEnemy(idx, lane, finalDamage,
+    { crit: isCrit, elemMult: elemMult, roundSeq: roundSeq });
+  return true;
+};
+
+/* 発動中のスキルタイマーを即座に全部止める（STAGE CLEAR確定時）。
+   両壁・神威衝・時間凍結・終焉衝と、表示中の
+   カットイン（終了時の効果発動含む）も止める */
+ctx.battle.stopAllSkills = function stopAllSkills() {
+  ctx.battle.cancelCutin();
+  ctx.battle.clearBoardSkillTimers();
+  ctx.phys.state.godUntil = -1; // godBlendはupdatePusherが約0.6秒で滑らかに戻す
+  ctx.phys.state.taipanUntil = -1; ctx.phys.state.taipanNextShock = -1;
+  ctx.phys.state.stopUntil = -1;
+  ctx.phys.state.endState = null; ctx.phys.state.endQueued = 0;
+  ctx.phys.state.sweepState = null; // 盤面一掃制御も止める（クリア確定時は開始前）
+  ctx.phys.state.pusherGlowUntil = 0; ctx.phys.state.shakeUntil = 0;
+  ctx.state.atkBuffRemain = 0; ctx.state.takenDebuffRemain = 0; ctx.state.barrierActive = false; ctx.state.guardRemain = 0;
+  ctx.state.moonVeilRemain = 0;
+  if (typeof ctx.state.pendingSkillTimers !== "undefined") {
+    ctx.state.pendingSkillTimers.forEach(function (t) { clearTimeout(t); });
+    ctx.state.pendingSkillTimers.length = 0;
+  }
+  ctx.battle.refreshSkillDisplay();
+};
+
+ctx.battle.killEnemy = function killEnemy(idx) {
+  var e = ctx.state.enemies[idx];
+  if (!e || !e.alive) return; // 二重撃破では何もしない
+  e.hp = 0;
+  e.alive = false;
+  /* 着弾前に倒し切ったら進行中の攻撃モーション・飛翔弾・着弾予定を
+     即座にキャンセルし、ダメージを受けずに済む（爽快感の核） */
+  ctx.battle.cancelEnemyAttack(idx);
+  if (idx === ctx.state.targetEnemy) {
+    // ターゲットを倒した瞬間、生存している一番左の敵へ自動移行
+    ctx.state.targetEnemy = ctx.battle.leftmostAlive();
+    ctx.battle.updateTargetMarker(ctx.state.targetEnemy);
+  }
+  var el = document.getElementById("enemy" + idx);
+  ctx.battle.spawnExplosion(idx); // 撃破エフェクト（閃光＋火花）は全敵共通
+  if (el) {
+    /* 出現・攻撃・被弾アニメーションを全部外してから dead を付ける。
+       spawn-boss／spawn-zoom が残っているとCSSの後勝ちで撃破
+       アニメーションが上書きされ、消えたはずの立ち絵が残ってしまう */
+    el.classList.remove("spawn", "spawn-boss", "spawn-zoom",
+      "atk-charge", "atk-action", "hit", "tap", "targeted");
+    void el.offsetWidth;
+    el.classList.add("dead");
+  }
+  ctx.battle.updateEnemyUi(idx); // HPバー・攻撃カウントも即座に消去する
+  ctx.audio.enemyDownSound();
+  // 撃破ボーナス：通常5枚／ボス8枚（ココガニ／オブシナイトは
+  // 通常の1.5倍＝8枚）を、倒した敵の座標から放射状に弾け飛ばし、
+  // 放物線を描いてコイン台上段へ落とす（Ver.-36で枚数削減＋
+  // 落下Xを奥側左右へ分散し中央の山積み・珠の横流れを軽減）
+  var killCoins = Math.round(((e.id === "cocogani" || e.id === "obsiknight")
+      ? 7.5 : (e.boss ? 8 : 5)) *
+    (typeof ctx.ptm.ptmRewardMult === "function" ? ctx.ptm.ptmRewardMult() : 1) *
+    (typeof ctx.battle.fullMoonActive === "function" && ctx.battle.fullMoonActive() ? 1.3 : 1));
+  // PTMギミック階は1.3倍／満月中の撃破も1.3倍
+  var enemyCenterX = [-1.9, 0, 1.9][idx] || 0; // 敵の表示位置（左・中央・右）に対応する盤面の横位置
+  var enemyOrigin = null;
+  if (el) {
+    var er = el.getBoundingClientRect();
+    enemyOrigin = { x: er.left + er.width / 2, y: er.top + er.height * 0.46 };
+  }
+  for (var i = 0; i < killCoins; i++) {
+    ctx.state.pendingBonusCoins++; // 落下待ちとして記録（スリープ復元で降らせ直す）
+    (function (n) {
+      ctx.battle.battleLater(function () {
+        ctx.state.pendingBonusCoins = Math.max(0, ctx.state.pendingBonusCoins - 1);
+        var spread = [-1.6, -0.8, 0, 0.8, 1.6, -1.2, 1.2, -0.4, 0.4, 0][n % 10];
+        var dropX = Math.max(-2.4, Math.min(2.4,
+          enemyCenterX * 0.55 + spread + (Math.random() - 0.5) * 0.3));
+        if (!ctx.state.battleOver) ctx.battle.dropCoin(dropX, true, enemyOrigin);
+      }, 80 + n * 55);
+    })(i);
+  }
+  /* クリア条件は「出現している全員（ボス＋取り巻き）のHPが0」。
+     中央のボスだけ倒しても、取り巻きが残っていればクリアにならない */
+  var allDown = ctx.state.enemies.every(function (en) {
+    return en.absent || (!en.alive && en.hp <= 0);
+  });
+  ctx.battle.maybeDropSkillBoxOnKill(e, allDown); // 撃破ドロップ（通常25%／ボス50%）
+  if (allDown && !ctx.state.waveTransition) ctx.battle.beginWaveClear(idx);
+};
+
+/* WAVEクリア開始（通常の全滅判定と、生存敵0が続いた時の
+   フェイルセーフ監視の両方から呼ぶ共通入口）。二重開始は
+   waveTransition / finishPhase で防ぐ */
+ctx.battle.beginWaveClear = function beginWaveClear(lastIdx) {
+  if (ctx.state.waveTransition || ctx.state.finishPhase > 0 || ctx.state.battleOver) return;
+  /* 敵全滅の瞬間に除外区間へ入る（通常・最終・PTM共通の単一入口）。
+     未消化の味方攻撃キュー／遅延ダメージはここでクリアし、次WAVE・
+     ボス登場と同時の攻撃を防ぐ。既存ドット／チャージは維持する */
+  ctx.battle.endRound();
+  /* ラストプッシュは完全無効化：盤面にスキルBOX・結晶が残っていても
+     延長待機せず即クリア演出へ。通常WAVE遷移では残BOXは消去せず
+     位置・状態そのまま次WAVEへ引き継ぐ（initWaveは盤面を消さない） */
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) {
+    ctx.ptm.ptmOnWaveClear(lastIdx); // PTMはROOM CLEAR演出→マップ復帰（ボールなし）
+    return;
+  }
+  ctx.battle.cancelAllEnemyAttacks(); // クリア後に残った攻撃でダメージが入らないよう破棄
+  if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs(); // ボム／マグマ玉／黒曜石はWAVEクリアで無害消滅
+  /* チュートリアル最終WAVE（Ver.-48）：リザルト・珠開封・記録へ進まず
+     TUTORIAL CLEAR演出から導入フローへ戻す（非破壊） */
+  if (ctx.state.tutorial && ctx.state.wave >= 2 &&
+      typeof ctx.ui.tutorialOnClear === "function") {
+    ctx.state.waveTransition = true;
+    ctx.state.isWaveTransitioning = true;
+    ctx.state.waveTransitionSince = performance.now();
+    ctx.ui.tutorialOnClear();
+    return;
+  }
+  ctx.state.waveTransition = true;
+  ctx.state.isWaveTransitioning = true;
+  ctx.state.waveTransitionSince = performance.now();
+  ctx.state.allDownSince = 0;
+  ctx.state.waveClearHealApplied = false; // 回復は遷移演出の中で行う（スリープ保存の正規化用）
+  if (ctx.save.isFinalWave()) {
+    // 最終WAVEのボール抽選はクリア確定前に行う。ボールはトドメの
+    // 余韻＋MISSION COMPLETE!!表示の後、盤面一掃の開始直後
+    // （撃破から約2.4秒）に台へ落ち、両壁＋高速一掃で手前へ
+    // 回収されればゲットになる。確定後の新規出現判定・出現通知
+    // バナーは出さない
+    ctx.battle.scheduleMonsterBall(2400, true);
+    ctx.battle.startStageClearFinish(lastIdx); // トドメ→特大ロゴ→一掃→余韻→フェード→リザルト
+  } else {
+    ctx.battle.scheduleMonsterBall(1350); // WAVE CLEAR表示の頃に台の上へ落とす
+    ctx.battle.startWaveTransition(ctx.state.wave + 1);
+  }
+};
+
+/* WAVE移行演出。演出中は waveTransition を維持し、コンボ4秒タイマー・
+   10秒バフ/デバフタイマー・敵カウントに加え、すべてのスキル持続
+   タイマー（両壁・神威衝・時間凍結）も一時停止する
+   （frame側で期限を simTime の進行分だけ後ろへずらす）。通知バナー
+   （ボール出現等）は演出中キューに保留し、バトル再開時に表示する。
+   - 通常WAVE（ROUND 2）：WAVE CLEAR! → 敵登場＋ROUND 2ロゴ（約0.8秒）
+   - 最終WAVE：WAVE CLEAR! → 通常BGMを0.25秒でフェードアウトして
+     一瞬の静寂 → BGM無音のまま唸り声だけでドラゴンエンブレムの
+     WARNING演出（約2.1秒、外周回転＋中央脈動）→
+     ボス＆取り巻き着地・ズームイン（約0.6秒、まだ無音）→
+     FINAL ROUNDロゴ表示と同時にボス曲（Steel Against The Throne）を
+     開始（約1.0秒）→ 再開 */
+ctx.battle.startWaveTransition = function startWaveTransition(next) {
+  ctx.battle.cancelAllEnemyAttacks(); // WAVEクリア時に攻撃タイマー・飛翔弾を破棄
+  var gen = ctx.state.battleGeneration;
+  var alive = function () { return gen === ctx.state.battleGeneration && !ctx.state.battleOver; };
+  ctx.battle.holdCurrentBallToast(); // 表示中の通知も演出に被せない
+  ctx.battle.battleLater(function () {
+    if (!alive()) return;
+    ctx.battle.showBattleBanner("WAVE CLEAR!", "HPが少し回復した", false);
+    ctx.audio.waveClearSound(false);
+    /* WAVEクリア回復はパーティ最大HPに対する割合（初級25%・中級20%・
+       上級15%）。固定値+800で実質全回復していた不具合の修正 */
+    var healRate = ctx.save.currentDifficulty().waveClearHealRate || 0.2;
+    ctx.state.playerHp = Math.min(ctx.save.PLAYER_MAX_HP,
+      ctx.state.playerHp + Math.floor(ctx.save.PLAYER_MAX_HP * healRate));
+    ctx.state.waveClearHealApplied = true;
+    ctx.battle.updatePlayerHp();
+  }, 700, true);
+  if (next >= ctx.save.totalWaves()) {
+    ctx.battle.battleLater(function () { // WARNING前に通常BGMを止めて静寂を作る
+      if (!alive()) return;
+      ctx.audio.fadeOutBgm(250); // 0.25秒フェードアウト→無音（排他制御は維持）
+    }, 1250, true);
+    ctx.battle.battleLater(function () { // Step 1: WARNINGエンブレム（約2.1秒、BGM無音＋唸り声のみ）
+      if (!alive()) return;
+      ctx.battle.hideBattleBanner();
+      var badge = document.getElementById("waveBadge");
+      if (badge) badge.innerHTML = ctx.save.totalWaves() + "/" + ctx.save.totalWaves() + "&nbsp;FINAL";
+      ctx.state.warnSeqActive = true; // 投入・スキルもロックして警告に集中させる
+      // WARNING!!!!〜FINAL ROUND演出中はCOMBO表示・タイマーバーを
+      // 隠して重なりを解消する（コンボ数・残り時間は保持したまま）
+      ctx.state.comboEl.classList.add("warn-hidden");
+      ctx.battle.showWarningFx();
+      ctx.audio.warningSound();
+      ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, 0.045); // ズドンと叩きつける衝撃
+      ctx.phys.state.shakeUntil = performance.now() + 650;
+    }, 1600, true);
+    ctx.battle.battleLater(function () { // Step 2: ボス＆取り巻き登場（約0.6秒）
+      if (!alive()) return;
+      ctx.battle.hideWarningFx();
+      /* keepBgm=true：ボス登場時点ではまだ無音のままにし、ボス曲は
+         FINAL ROUNDロゴ表示のタイミングで開始する */
+      ctx.battle.initWave(next, true, true, true); // HPバー・属性・攻撃カウントも一緒に出る
+    }, 3700, true);
+    ctx.battle.battleLater(function () { // 着地のドシン！
+      if (!alive()) return;
+      ctx.audio.bossLandSound();
+      ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, 0.07);
+      ctx.phys.state.shakeUntil = performance.now() + 380;
+    }, 4150, true);
+    ctx.battle.battleLater(function () { // Step 3: FINAL ROUNDロゴ（約1.0秒）＋ボス曲開始
+      if (!alive()) return;
+      var boss = null;
+      ctx.state.enemies.forEach(function (e) { if (e.boss) boss = e; });
+      ctx.battle.showBattleBanner("FINAL ROUND",
+        boss ? boss.name + "が立ちはだかる！" : "", false, "bb-final");
+      ctx.audio.setBgm("final"); // Steel Against The Throne（無音から頭出し）
+    }, 4300, true);
+    ctx.battle.battleLater(function () { // ロゴが消えると同時にバトル再開
+      if (!alive()) return;
+      ctx.battle.hideBattleBanner();
+      ctx.state.warnSeqActive = false;
+      ctx.state.waveTransition = false; ctx.state.isWaveTransitioning = false;
+      ctx.state.waveTransitionSince = 0;
+      ctx.battle.beginRound(); // DANGER〜FINAL ROUND完了＝ボス戦正式開始
+      // COMBO表示を元のコンボ数・残り時間のまま再表示する
+      ctx.state.comboEl.classList.remove("warn-hidden");
+      ctx.battle.updateHitComboDisplay(false);
+      ctx.battle.flushBallToastQueue(); // 保留していた通知バナーをここで表示
+    }, 5300, true);
+  } else {
+    ctx.battle.battleLater(function () {
+      if (!alive()) return;
+      ctx.battle.hideBattleBanner();
+      ctx.battle.initWave(next, true, false, true);
+      ctx.battle.showBattleBanner("ROUND " + next, "FIGHT!!", false, "bb-round");
+    }, 1700, true);
+    ctx.battle.battleLater(function () {
+      if (!alive()) return;
+      ctx.battle.hideBattleBanner();
+      ctx.state.waveTransition = false; ctx.state.isWaveTransitioning = false;
+      ctx.state.waveTransitionSince = 0;
+      ctx.battle.beginRound(); // 次WAVE登場完了＝正式開始、計上再開
+      ctx.battle.flushBallToastQueue(); // 保留していた通知バナーをここで表示
+    }, 2500, true);
+  }
+};
+
+/* ================= クリア時全回収フィニッシュ =================
+   最終ラウンドの敵全滅（クリア確定）からリザルトまでの流れ：
+   ①トドメの余韻 約0.45秒（ボス曲を素早くフェードアウトし、敵消滅の
+     強い光フラッシュで間を作る。クリア文字はまだ出さない。物理は
+     通常速度のまま＝スロー演出は入れない）
+   ②MISSION COMPLETE!!特大ロゴがファンファーレ（se_10）とともに
+     中央へ登場し、約1.7秒間は盤面一掃を始めず勝利の余韻を見せる。
+     ファンファーレの0.5秒後にクリア曲を開始し、全回収〜フェード〜
+     リザルト画面まで止めず・再生し直さず流し続ける（回収中のコイン
+     獲得SEは通常の60%でクリア曲を邪魔しない）
+   ③盤面一掃の開始と同時にロゴは消さず画面上部中央へ縮小スライドし、
+     一掃中も輝き続ける
+   ④回収完了後、最後のGET!!が見終わってから約0.75秒の余韻
+     （キラキラ光粒は舞い続け、獲得枚数を確認できる）
+   ⑤約0.45秒の暗転フェードアウト→リザルトへフェードイン。
+     リザルトは約0.4秒の一呼吸のあとコイン／EXP加算→ボール開封
+   - 操作入力（コイン投入・スキルボタン）はクリア確定の瞬間に
+     ロックし、発動中の通常スキルタイマーを終了する
+   - 両壁を自動展開して横落ちを完全に防ぐ（updateWalls が finishPhase を見る）
+   - 盤面一掃は終焉衝スキルとは分離した専用制御で、押し出しも
+     戻りも大幅高速化する（引き込み上限6.0/秒→0.68秒で手前ギリギリまで
+     押し切り→0.38秒で戻る）。押し出し中は残存コイン・ボール・Boxへ
+     手前方向の加速補正も与え、端や角に1枚引っかからないようにする。
+     残っていれば高速サイクルを繰り返すが、一掃開始から最大2.8秒で
+     上限タイムアウトとし、残存分をまとめて回収加算する（ボールは
+     GET扱い）。回収中はコインカウンターが増え、獲得SEは通常の
+     60%でピッチ上昇しながら鳴る
+   - クリア確定後は新規ボール出現判定・出現通知バナーを止め、一掃中は
+     既存ボールを落とした「GET!!」だけを表示する。「エンド 発動中」や
+     カードの「発動中！」も出さない（専用表示はロゴの
+     ロゴのみ） */
+ctx.battle.startStageClearFinish = function startStageClearFinish(lastIdx) {
+  /* 念のための最終確認：取り巻きでも1体でも生きていればクリアにしない */
+  if (ctx.state.enemies.some(function (en) { return !en.absent && en.alive; })) return;
+  ctx.battle.cancelAllEnemyAttacks(); // クリア確定で攻撃タイマー・飛翔弾を即破棄
+  /* MISSION COMPLETE!!〜盤面一掃のあいだ敵の立ち絵・HPバー・攻撃
+     カウントが一切残らないよう、全スロットを確実に消去状態にする */
+  for (var ei = 0; ei < 3; ei++) {
+    var eel = document.getElementById("enemy" + ei);
+    if (eel) {
+      eel.classList.remove("spawn", "spawn-boss", "spawn-zoom",
+        "atk-charge", "atk-action", "hit", "tap", "targeted");
+      eel.classList.add("dead");
+    }
+    ctx.battle.updateEnemyUi(ei);
+  }
+  ctx.state.targetEnemy = -1;
+  ctx.battle.updateTargetMarker(-1);
+  if (!ctx.state.clearTimeFrozen) { // 最終ラウンドの敵全滅時点で即座に確定停止（全回収・リザルト中は動かさない）
+    ctx.state.clearTimeMs = ctx.state.battleStartAt ? performance.now() - ctx.state.battleStartAt : 0;
+    ctx.state.clearTimeFrozen = true;
+  }
+  ctx.battle.stopAllSkills(); // 発動中の通常スキルタイマーを終了（両壁はこの後自動展開）
+  if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs(); // ボムは一掃に混ぜない
+  ctx.state.finishMode = null; // 通常クエストのフィニッシュ
+  ctx.state.finishCollectionFinalized = false;
+  ctx.state.finishPhase = 1;
+  ctx.state.isStageClearing = true;
+  ctx.battle.clearSleepSave(); // クリア確定でスリープ保存は消去（古い続きを出さない）
+  ctx.state.finishSeMuted = false;
+  ctx.state.finishSeCombo = 0; // 全回収の獲得SEは元の高さ（1.00倍）から音階上昇させる
+  ctx.state.finishStartAt = performance.now();
+  ctx.state.hitCombo = 0; ctx.state.hitComboRemain = 0;
+  ctx.state.comboEl.classList.remove("show", "warn-hidden");
+  ctx.battle.clearBallToastQueue(); // 出現通知バナー・保留分を消し、一掃中はGET!!のみにする
+  document.body.classList.remove("fever");
+  document.body.classList.remove("pinch"); // クリア後はピンチ演出を消す
+  ctx.phys.state.pusherGlowUntil = performance.now() + 9000; // 回収中はプッシャーを黄金に発光させる（進行中は延長）
+  /* 全コイン起こしはここでは行わない。クリア確定の瞬間に盤面全部を
+     起こすと、ロゴ表示中（約2.15秒）ずっと全コインの物理計算が走って
+     処理落ちの原因になるため、起こすのは一掃開始時（Step 3）まで
+     遅らせる。トドメ〜ロゴ表示のあいだ盤面は通常速度で静かに動き、
+     最後の一気に流れる一掃の爽快感はそのまま残る */
+  /* Step 1: トドメの余韻（約0.45秒）。すぐクリア文字を出さず、
+     ボス戦BGMを素早くフェードアウトし、敵消滅の強い光フラッシュで
+     「倒した」間を作る（物理スローは入れない）。爆発エフェクト自体は
+     killEnemy 側で最後の敵にも再生済み（二重にしない）。
+     この間コイン投入は finishPhase でロック済み */
+  ctx.audio.fadeOutBgm(250); // 最終ラウンド曲を0.25秒でフェードアウト→静寂
+  ctx.audio.preloadClearBgm(); // クリア曲は確定時点で先読みし、開始時の取得待ちをなくす
+  ctx.battle.spawnFinishFlash(lastIdx);
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, 0.06);
+  ctx.phys.state.shakeUntil = performance.now() + 420;
+  ctx.state.finishSweepAt = performance.now() + ctx.battle.FINISH_TODOME_MS + ctx.battle.FINISH_LOGO_HOLD_MS;
+  ctx.state.finishEmptyAt = 0;
+  var gen = ctx.state.battleGeneration;
+  ctx.battle.battleLater(function () {
+    // Step 2: 勝利ファンファーレとともに特大ロゴが中央へドーン！
+    // 約1.7秒間は盤面一掃を始めず、放射光・衝撃波リング・キラキラ光粒と
+    // ともに勝利の余韻をしっかり見せる
+    if (gen !== ctx.state.battleGeneration || ctx.state.finishPhase !== 1) return;
+    if (!ctx.audio.playSample("se10", 1.0)) ctx.audio.waveClearSound(true); // ファンファーレを1回
+    ctx.audio.scheduleBgm("clear", 500); // ファンファーレの0.5秒後にクリア曲（全回収〜リザルト継続）
+    ctx.battle.showBattleBanner("MISSION COMPLETE!!", "",
+      false, "bb-mission");
+    ctx.battle.startClearSparkles();
+  }, ctx.battle.FINISH_TODOME_MS, true);
+  ctx.battle.battleLater(function () {
+    // Step 3: 高速盤面一掃を開始。ロゴは消さず画面上部中央
+    // （お城の背景エリア）へ縮小スライドし、クリアロゴ下の添え文字を
+    // 添えて一掃中も輝き続ける
+    if (gen !== ctx.state.battleGeneration || ctx.state.finishPhase !== 1) return;
+    var banner = document.getElementById("battleBanner");
+    if (banner) banner.classList.add("bb-docked");
+    // 眠った山もここで初めて起こして、雪崩のように一気に押し出す
+    ctx.phys.bodies.forEach(function (b) {
+      if (!b.counted && !b.sideFallen) { b.asleep = false; b.sleepT = 0; }
+    });
+    if (!ctx.phys.state.sweepState) ctx.phys.startFinishSweep(); // 一掃専用の高速制御で全回収（スキル表示なし）
+  }, ctx.battle.FINISH_TODOME_MS + ctx.battle.FINISH_LOGO_HOLD_MS, true);
+  ctx.battle.refreshSkillDisplay();
+};
+
+/* 台上に残っているコイン・Box（落下演出中でまだ物理化していない
+   撃破ボーナス銀コインも含む）の数 */
+ctx.battle.tableRemainCount = function tableRemainCount() {
+  /* 落下待ちボーナス・落下待ち珠も「まだ回収が確定していない分」
+     として数える（先にリザルトへ進んで数値が後から変わらない） */
+  var n = ctx.state.pendingRainCoins + (ctx.state.finishMode ? 0 :
+    ctx.state.pendingBonusCoins + ctx.state.pendingBallColors.length);
+  for (var i = 0; i < ctx.phys.bodies.length; i++) {
+    if (!ctx.phys.bodies[i].counted && !ctx.phys.bodies[i].sideFallen) n++;
+  }
+  return n;
+};
+
+/* 上限タイムアウト時の残存分まとめ回収。隅に引っかかって落ち切らな
+   かったコイン・Box・ボールも、通常の落下回収と同じカウント・
+   ボールGET判定・獲得SEピッチ上昇で加算してから暗転する */
+ctx.battle.collectRemainingForFinish = function collectRemainingForFinish() {
+  ctx.battle.beginHudBatch(); // 残存分を何十枚まとめて回収してもHUD反映は最後に1回
+  var nowMs = performance.now();
+  var gen = ctx.state.battleGeneration;
+  var baseCombo = ctx.state.finishSeCombo, coinN = 0, boxFanfareDone = false;
+  // 落下演出中でまだ物理化していない撃破ボーナスコインも数えて止める
+  if (ctx.state.pendingRainCoins > 0) {
+    coinN += ctx.state.pendingRainCoins;
+    for (var pi = 0; pi < ctx.state.pendingRainCoins; pi++) {
+      ctx.state.fallenCount++; ctx.state.finishSeCombo++;
+    }
+    ctx.battle.cancelCoinRain();
+  }
+  ctx.phys.bodies.slice().forEach(function (b) {
+    if (b.isBomb || b.isCrystal) { // 結晶は強制回収では獲得できない（PTM回収はここを通らない）
+      ctx.phys.scene.remove(b.mesh); ctx.phys.bodies.splice(ctx.phys.bodies.indexOf(b), 1); return;
+    }
+    if (b.counted || b.sideFallen) return;
+    b.counted = true; b.countedAt = nowMs;
+    b.removeAt = nowMs + 1280;
+    b.asleep = false; b.sleepT = 0;
+    if (b.v[2] < 3.0) b.v[2] = 3.0; // 暗転中に手前へ流れ込む見た目にする
+    var lane = ctx.phys.laneIndexAt(Math.max(-2.75, Math.min(2.75, b.p[0])));
+    if (b.kind === "ball") {
+      /* タイムアウト強制回収でもボールはGET扱い（GET!!表示・保持数
+         加算）。物理ボールは盤面に残さず、その場で光って即座に
+         消滅させてからGET!!を再生する */
+      ctx.state.heldBallColors.push(b.ballColor);
+      ctx.battle.updateBallHud(true);
+      ctx.battle.flashLane(lane, true);
+      ctx.phys.laneFlashUntil[lane] = nowMs + 650;
+      ctx.battle.spawnBallCollectFlash(b);
+      if (b.mesh) b.mesh.visible = false;
+      b.removeAt = nowMs + 40; // 次フレームで物理ごと除去する
+      ctx.battle.showBallGetPop(b.ballColor);
+    } else if (b.kind === "coin") {
+      coinN++;
+      ctx.battle.onCoinFallen(lane); // カウンター＋SEピッチ上昇（60%音量）は通常回収と同じ
+    } else {
+      ctx.battle.onBoxFallen(lane, boxFanfareDone); // ファンファーレは重ねず1回だけ
+      boxFanfareDone = true;
+    }
+  });
+  /* 同時回収では獲得SEの60ms間引きで1音しか鳴らないため、暗転中に
+     ピッチを上げながら数音だけ追って鳴らし、音階上昇を聞かせる */
+  if (coinN > 1) {
+    var steps = Math.min(5, coinN - 1);
+    for (var k = 1; k <= steps; k++) {
+      (function (kk) {
+        setTimeout(function () {
+          if (gen !== ctx.state.battleGeneration || ctx.state.finishPhase === 0 ||
+              ctx.state.finishSeMuted) return;
+          ctx.audio.chime(baseCombo + Math.round(coinN * kk / steps));
+        }, kk * 65);
+      })(k);
+    }
+  }
+  ctx.battle.updateHud();
+  ctx.battle.endHudBatch();
+};
+
+/* スイープ最終確定（Ver.2026-12-25-24）：暗転開始時とリザルト
+   表示直前に1回だけ実行し、盤面残コイン・落下待ちボーナス・
+   落下待ち珠・回収珠をすべて即時確定してからリザルトを描く。
+   確定後の遅延ボーナス降下は dropCoin 側で止めるため、表示後に
+   EXP・獲得コイン・最大コンボ・珠数が書き換わることはない */
+ctx.battle.finalizeFinishCollection = function finalizeFinishCollection() {
+  if (ctx.state.finishCollectionFinalized) return;
+  if (ctx.state.finishPhase === 0 || ctx.state.finishMode) return; // 通常クエストのみ
+  ctx.state.finishCollectionFinalized = true;
+  if (ctx.state.pendingBonusCoins > 0) {
+    ctx.state.fallenCount += ctx.state.pendingBonusCoins;
+    ctx.state.finishSeCombo += ctx.state.pendingBonusCoins;
+    ctx.state.pendingBonusCoins = 0;
+  }
+  if (ctx.state.pendingBallColors.length) {
+    ctx.state.pendingBallColors.forEach(function (color) {
+      ctx.state.heldBallColors.push(color); // 落下待ち珠もGET確定
+    });
+    ctx.state.pendingBallColors = [];
+    ctx.battle.updateBallHud(true);
+  }
+  if (ctx.battle.tableRemainCount() > 0) ctx.battle.collectRemainingForFinish();
+  ctx.battle.cancelCoinRain(); // 遅れて着地する演出コインを無効化
+  ctx.battle.updateHud();
+};
+
+/* メインループから毎フレーム呼ぶ。残っていれば高速サイクル
+   （高速引き込み→0.68秒押し切り→0.38秒戻り）を繰り返す。一掃開始
+   から最大2.8秒が上限タイムアウトで、残存分はまとめて回収加算する。
+   回収が終わったら即座に切り替えず、最後のGET!!演出が見終わって
+   から約0.75秒の余韻を置く（この間もキラキラ光粒は舞い続け、上部の
+   ロゴと獲得枚数を見て一息つける）。余韻のあとフェードでリザルトへ */
+ctx.battle.updateStageClearFinish = function updateStageClearFinish(now) {
+  if (ctx.state.finishPhase !== 1) return;
+  ctx.phys.state.pusherGlowUntil = Math.max(ctx.phys.state.pusherGlowUntil, now + 600); // 回収中は黄金発光を続ける
+  if (now < ctx.state.finishSweepAt) return; // トドメ＋MISSION COMPLETE!!表示中は一掃を始めない
+  var remain = ctx.battle.tableRemainCount();
+  var sweepTimeout = ctx.state.finishMode ? ctx.state.finishMode.sweepTimeout
+    : ctx.battle.FINISH_SWEEP_TIMEOUT_MS;
+  var timedOut = now - ctx.state.finishSweepAt >= sweepTimeout;
+  if (!ctx.state.finishEmptyAt && !timedOut && !ctx.phys.state.sweepState && remain > 0) {
+    ctx.phys.bodies.forEach(function (b) {
+      if (!b.counted && !b.sideFallen) { b.asleep = false; b.sleepT = 0; }
+    });
+    ctx.phys.startFinishSweep(); // まだ残っていれば高速サイクルでもう一度押し切る
+  }
+  if (!ctx.state.finishEmptyAt) {
+    if (timedOut) {
+      if (ctx.state.finishMode && ctx.state.finishMode.ptmCollect) {
+        /* PTM回収の安全上限：残存分は強制回収せず放棄して次へ
+           （手前回収済みのコイン・結晶だけ保持。Ver.-56） */
+        ctx.state.finishEmptyAt = now;
+      } else {
+        // 上限2.8秒：残存分をまとめて回収加算（ボールはGET!!表示）し、
+        // ここを回収完了として余韻に入る
+        if (remain > 0) ctx.battle.collectRemainingForFinish();
+        ctx.state.finishEmptyAt = now;
+      }
+    } else if (remain === 0) {
+      ctx.state.finishEmptyAt = now; // すべて落ち切った。押し出しの途中でも余韻へ
+    }
+  } else if (remain > 0 && !timedOut) {
+    ctx.state.finishEmptyAt = 0; // 余韻中に遅れてボール等が現れたら回収を続ける
+  }
+  if (ctx.state.finishEmptyAt) {
+    /* PTM ROOM/FLOOR CLEARの中央ホールド中は、一掃が早く終わっても
+       暗転へ進まない（ロゴ＋報酬サブ行を中央で読み切らせる。
+       MISSION COMPLETE!! は finishMode なしのため影響なし） */
+    if (ctx.state.finishMode && ctx.state.finishMode.centerHoldUntil &&
+        now < ctx.state.finishMode.centerHoldUntil) return;
+    // 最後のGET!!が見終わる時刻と回収完了時刻の遅い方から約0.75秒
+    var lingerFrom = Math.max(ctx.state.finishEmptyAt, ctx.state.lastBallGetPopEndAt);
+    var lingerMs = ctx.state.finishMode ? ctx.state.finishMode.linger : ctx.battle.FINISH_LINGER_MS;
+    if (now - lingerFrom >= lingerMs) {
+      if (ctx.state.finishMode) ctx.ptm.ptmFinishDarken(); else ctx.battle.startFinishDarken();
+    }
+  }
+};
+
+/* 余韻のあとの滑らかなフェード遷移：約0.45秒かけて暗転フェード
+   アウトし、暗転し切った所でリザルトへ切り替えて約0.45秒で
+   フェードインする（パッと切り替えない） */
+ctx.battle.startFinishDarken = function startFinishDarken() {
+  if (ctx.state.finishPhase !== 1) return;
+  ctx.battle.finalizeFinishCollection(); // 暗転前に回収を完全確定
+  ctx.state.finishPhase = 2;
+  ctx.state.isStageClearing = true;
+  ctx.battle.stopClearSparkles(false); // 新規の光粒は止め、舞っている分はフェードの裏で落ち切る
+  var banner = document.getElementById("battleBanner");
+  if (banner) banner.classList.add("bb-fading"); // 上部ロゴも一緒にフェード
+  var fd = document.getElementById("finishDark");
+  if (fd) fd.classList.add("show"); // 約0.45秒フェードで暗転
+  var gen = ctx.state.battleGeneration;
+  ctx.battle.battleLater(function () {
+    if (gen !== ctx.state.battleGeneration || ctx.state.finishPhase !== 2) return;
+    ctx.state.finishSeMuted = true; // 暗転完了と同時に獲得SE完全ミュート＆カウント凍結
+    ctx.battle.clearBallGetPop();
+    ctx.battle.stopClearSparkles(true);
+    ctx.battle.hideBattleBanner();
+    ctx.state.battleOver = true;
+    ctx.battle.updateTargetMarker(-1);
+    ctx.battle.finalizeFinishCollection(); // 念のため表示直前にも確定（1回だけ）
+    ctx.ui.showResult(); // 確定済み数値で1回だけ描画する
+    // リザルトを暗転の下に置いてからオーバーレイを外し、フェードインさせる
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        if (gen === ctx.state.battleGeneration && fd) fd.classList.remove("show");
+      });
+    });
+  }, ctx.battle.FINISH_FADE_MS + 10, true);
+};
+
+ctx.battle.spawnPillar = function spawnPillar(lane, strong, cardRect, stageRect) {
+  if (ctx.state.prefersReduced || ctx.state.pillarActive[lane] >= 2) return;
+  var layer = document.getElementById("fxLayer");
+  if (!layer || !cardRect || !stageRect) return;
+  var x = cardRect.left + cardRect.width / 2;
+  var bottom = cardRect.top + 4;                       // カード上端から
+  var top = stageRect.top + stageRect.height * 0.05;   // 盤面の上部付近まで
+  var w = strong ? 54 : 38;
+  var el = document.createElement("div");
+  el.className = "pillar";
+  el.style.setProperty("--pc", ctx.save.LANE_CSS_COLORS[lane]);
+  el.style.left = (x - w / 2) + "px";
+  el.style.top = top + "px";
+  el.style.width = w + "px";
+  el.style.height = Math.max(40, bottom - top) + "px";
+  layer.appendChild(el);
+  ctx.state.pillarActive[lane]++;
+  var doneP = function () { ctx.state.pillarActive[lane]--; el.remove(); };
+  if (el.animate) {
+    el.animate([
+      { transform: "scaleY(0.12) scaleX(1.6)", opacity: 0 },
+      { transform: "scaleY(1) scaleX(1)", opacity: 1, offset: 0.30 },
+      { transform: "scaleY(1) scaleX(0.5)", opacity: 0 }
+    ], { duration: strong ? 300 : 240, easing: "ease-out" }).onfinish = doneP;
+  } else setTimeout(doneP, 240);
+};
+
+ctx.battle.shootLight = function shootLight(lane, skillMult, forcedIdx) {
+  /* 除外区間（移行・DANGER・開幕・クリア確定後）では新規発射しない。
+     通常攻撃は onCoinFallen 側でも計上自体を止めている */
+  if (!ctx.battle.roundCountingActive()) return;
+  var targetIdx = (forcedIdx != null) ? forcedIdx : ctx.battle.chooseTarget(lane);
+  if (targetIdx < 0 || !ctx.state.enemies[targetIdx] || !ctx.state.enemies[targetIdx].alive) return;
+  var mult = skillMult || 1.0; // 通常攻撃は1.0
+  var shootGen = ctx.state.battleGeneration;
+  var shootSeq = ctx.state.roundSeq || 0; // 発射時点のラウンド世代
+  var layer = document.getElementById("fxLayer");
+  var card = ctx.state.laneEls[lane];
+  var enemy = document.getElementById("enemy" + targetIdx);
+  /* 未消化攻撃キューへ登録。敵全滅（endRound）で cancel され、
+     演出・タイマー・ダメージとも次WAVEへ持ち越さない */
+  var shot = { lane: lane, seq: shootSeq, timer: null, anim: null,
+               el: null, mini: false, settled: false, cancel: null };
+  if (!ctx.state.pendingAllyAttacks) ctx.state.pendingAllyAttacks = [];
+  ctx.state.pendingAllyAttacks.push(shot);
+  var settle = function () {
+    if (shot.settled) return false;
+    shot.settled = true;
+    var qi = ctx.state.pendingAllyAttacks.indexOf(shot);
+    if (qi >= 0) ctx.state.pendingAllyAttacks.splice(qi, 1);
+    if (shot.timer) { clearTimeout(shot.timer); shot.timer = null; }
+    if (shot.anim) { try { shot.anim.cancel(); } catch (err) {} shot.anim = null; }
+    if (shot.mini) {
+      shot.mini = false;
+      ctx.state.miniActive[lane]--; ctx.state.miniTotal--;
+    }
+    if (shot.el) { shot.el.remove(); shot.el = null; }
+    return true;
+  };
+  shot.cancel = settle; // キュークリア時はダメージなしで破棄
+  var hit = function () {
+    if (shot.settled) return;
+    if (ctx.state.sleepPaused) { ctx.battle.battleLater(hit, 60); return; } // 再開後に着弾させる
+    if (!settle()) return;
+    if (shootGen !== ctx.state.battleGeneration) return; // リトライ前の攻撃は捨てる
+    if (shootSeq !== (ctx.state.roundSeq || 0)) return; // 前WAVEの攻撃は次WAVEへ当てない
+    // 飛行中にターゲットが倒れていたら、同一ラウンド内の現在の
+    // ターゲットへ当てる（全体攻撃の対象指定時は倒れていたら当たらない）
+    var hitIdx = (ctx.state.enemies[targetIdx] && ctx.state.enemies[targetIdx].alive)
+      ? targetIdx : (forcedIdx != null ? -1 : ctx.battle.currentTarget());
+    if (hitIdx >= 0) ctx.battle.dealDamage(hitIdx, lane, mult, shootSeq);
+  };
+  if (!layer || !card || !enemy) { hit(); return; }
+  var cr = card.getBoundingClientRect(), er = enemy.getBoundingClientRect();
+  var sr = ctx.phys.container.getBoundingClientRect();
+  ctx.battle.spawnPillar(lane, mult > 1, cr, sr); // 白い光柱がシュパッと立ち昇る（スキルは太め）
+  var nowMs = performance.now();
+  var canMini = !ctx.state.prefersReduced && ctx.state.miniActive[lane] < 3 && ctx.state.miniTotal < ctx.save.ecoCount(14) &&
+                nowMs - ctx.state.miniLastAt[lane] >= 120;
+  if (!canMini) { shot.timer = setTimeout(hit, 300); return; } // 演出は省いてもダメージは出す
+  ctx.state.miniLastAt[lane] = nowMs;
+  var size = mult > 1 ? 56 : 46;
+  var x0 = cr.left + cr.width / 2, y0 = cr.top + 2;      // カード位置から
+  var x1 = er.left + er.width / 2, y1 = er.top + er.height * 0.45;
+  var riseY = sr.top + sr.height * 0.30;                 // 光柱に沿って盤面上部へ
+  var el = document.createElement("div");
+  el.className = "mini-chara";
+  el.style.setProperty("--mc", ctx.save.LANE_CSS_COLORS[lane]);
+  el.style.left = (x0 - size / 2) + "px";
+  el.style.top = (y0 - size / 2) + "px";
+  el.style.width = size + "px";
+  el.style.height = size + "px";
+  var img = document.createElement("img");
+  var miniMon = ctx.save.partyMonster(lane);
+  img.src = ctx.save.monsterArt(miniMon);
+  img.alt = "";
+  img.draggable = false;
+  if (miniMon.artPos) {
+    img.style.objectPosition = miniMon.artPos;
+    img.style.transformOrigin = miniMon.artPos;
+    img.style.transform = "scale(" + miniMon.artScale + ")";
+  }
+  el.appendChild(img);
+  layer.appendChild(el);
+  shot.el = el; shot.mini = true;
+  ctx.state.miniActive[lane]++; ctx.state.miniTotal++;
+  if (el.animate) {
+    var mx = (x0 + x1) / 2, my = Math.min(riseY, y1) - 26; // 弧を描いて敵へ
+    shot.anim = el.animate([
+      { transform: "translate(0,12px) scale(0.55)", opacity: 0 },
+      { transform: "translate(0,-16px) scale(1.14)", opacity: 1, offset: 0.14 },
+      { transform: "translate(0," + (riseY - y0) + "px) scale(1.04)", opacity: 1, offset: 0.44 },
+      { transform: "translate(" + (mx - x0) + "px," + (my - y0) + "px) scale(0.96)", opacity: 1, offset: 0.74 },
+      { transform: "translate(" + (x1 - x0) + "px," + (y1 - y0) + "px) scale(0.72)", opacity: 0.95 }
+    ], { duration: 540, easing: "cubic-bezier(.3,.6,.4,1)" });
+    shot.anim.onfinish = hit; // 着弾（settleでミニキャラ除去・カウンタ戻し）
+  } else shot.timer = setTimeout(hit, 120);
+};
+
+/* コインを1枚投入するごとに、生きている敵全員のカウントが1減る。
+   数字は「あと何回タップしたら攻撃してくるか」。投入していない間は
+   減らず、時間凍結発動中も減らない。0になった敵は即ダメージでは
+   なく攻撃モーション（isAttacking）へ入り、約3.0秒後に着弾する */
+ctx.battle.onCoinInserted = function onCoinInserted() {
+  ctx.state.battleInserted = true; // 波のうねり解禁（初期配置の無操作安定を守るため投入後から）
+  if (ctx.state.tutorial && typeof ctx.ui.tutorialOnInsert === "function") {
+    ctx.ui.tutorialOnInsert(); // チュートリアル進行通知（Ver.-48）
+  }
+  /* 凍結中にコインを6枚投入したら氷結クラッシュ（時間凍結中の
+     投入も数える。クラッシュで全滅した場合は下の遷移判定で止まる） */
+  if (ctx.battle.freezeActive() && !ctx.state.battleOver && !ctx.state.waveTransition && !ctx.state.openingActive &&
+      !ctx.state.cutinActive) {
+    ctx.state.snowState.freezeInserts++;
+    if (ctx.state.snowState.freezeInserts >= 6) ctx.battle.iceCrash(2);
+  }
+  /* 除外区間（移行・DANGER・開幕・クリア確定後）は敵行動カウントも
+     減らさない。次ラウンド正式開始（beginRound）後から減算再開 */
+  if (ctx.state.battleOver || ctx.state.waveTransition || ctx.state.openingActive || ctx.state.cutinActive ||
+      !ctx.battle.roundCountingActive()) return;
+  if (ctx.phys.stopActive()) return; // 時間凍結発動中は敵のカウントが減らない
+  var attackers = [];
+  ctx.state.enemies.forEach(function (e, idx) {
+    // 攻撃モーション中は投入自体がロックされるため通常ここへ来ないが、
+    // 着弾後の戻り動作中などでもその敵のカウントは減らさない（二重発動ロック）
+    if (!e.alive || e.isAttacking) return;
+    e.turn--;
+    if (e.turn <= 0) { e.turn = 0; attackers.push(idx); }
+    ctx.battle.updateEnemyUi(idx);
+  });
+  /* 複数体が同時に0になったら全員同時に予兆・モーションへ入り、
+     着弾だけ0.25秒ずつずらして間延びさせない */
+  attackers.forEach(function (idx, n) { ctx.battle.startEnemyAttack(idx, n); });
+};
+
+/* コイン投入ロック中か：いずれかの敵が攻撃モーション中で未着弾の間。
+   WAVE／ステージクリア・ゲームオーバー・画面遷移など通常バトル外では
+   常に解除扱いにし、ロックが残ってフリーズしないフェイルセーフにする */
+ctx.battle.enemyAttackLockActive = function enemyAttackLockActive() {
+  if (typeof ctx.state.enemies === "undefined" || !ctx.state.enemies || !ctx.state.enemies.length) return false;
+  if (ctx.state.battleOver || ctx.state.finishPhase > 0 || ctx.state.waveTransition || ctx.state.warnSeqActive ||
+      ctx.state.openingActive || ctx.state.screen !== "battle") return false;
+  return ctx.state.enemies.some(function (e) {
+    return e && e.alive && e.isAttacking && e.attack && !e.attack.impacted;
+  });
+};
+
+ctx.battle.syncAttackLockUI = function syncAttackLockUI() {
+  var on = false;
+  try { on = ctx.battle.enemyAttackLockActive(); } catch (err) { on = false; }
+  if (on === ctx.state.attackLockUiOn) return;
+  ctx.state.attackLockUiOn = on;
+  document.body.classList.toggle("enemy-attack-lock", on);
+  var sign = document.getElementById("attackLockSign");
+  if (sign) sign.setAttribute("aria-hidden", on ? "false" : "true");
+  if (on && typeof ctx.phys.guide !== "undefined" && ctx.phys.guide) ctx.phys.guide.visible = false;
+  /* 敵の攻撃開始時はCOMBO表示を即消し、「● 敵の攻撃中」バナーと
+     重ならないようにする（コンボ数・倍率は保持） */
+  if (on && typeof ctx.battle.hideHitCombo === "function") ctx.battle.hideHitCombo();
+};
+
+/* ロック中に盤面をタップされたら「敵の攻撃中」サインを弾ませる */
+ctx.battle.pulseAttackLockSign = function pulseAttackLockSign() {
+  var el = document.getElementById("attackLockSign");
+  if (!el) return;
+  el.classList.remove("denied"); void el.offsetWidth; el.classList.add("denied");
+  setTimeout(function () { el.classList.remove("denied"); }, 340);
+};
+
+ctx.battle.enemyAttackPattern = function enemyAttackPattern(e) {
+  if (e.pattern) return e.pattern; // エリア2の6体は個別指定（カモメッポ/ヤドバレル/ペンギード/ココガニ=突進、クラーケス/レヴィアード=射撃）
+  // ボス・ドラゴン系（火・水・光）は射撃・ブレス、獣・物理系（木・闇）は突進
+  return (e.boss || e.element === "fire" || e.element === "water" ||
+          e.element === "light") ? "shot" : "rush";
+};
+
+ctx.battle.startEnemyAttack = function startEnemyAttack(idx, stagger) {
+  var e = ctx.state.enemies[idx];
+  if (!e || !e.alive || e.isAttacking || ctx.state.battleOver) return;
+  e.isAttacking = true;
+  e.turn = 0;
+  var el = document.getElementById("enemy" + idx);
+  var hpWrap = document.getElementById("playerHp");
+  var rect = el ? el.getBoundingClientRect()
+                : { left: 0, top: 0, width: 120, height: 120 };
+  var hpRect = hpWrap ? hpWrap.getBoundingClientRect()
+                      : { left: 0, top: window.innerHeight - 40, width: window.innerWidth };
+  var fromX = rect.left + rect.width / 2;
+  var fromY = rect.top + rect.height / 2;
+  var atk = {
+    t: 0, startClock: ctx.state.enemyAtkClock, pattern: ctx.battle.enemyAttackPattern(e),
+    hitAt: ctx.battle.ENEMY_ATK_HIT_SEC + (stagger || 0) * 0.25,
+    launched: false, impacted: false, extraTurn: 0,
+    aura: null, label: null, clone: null, proj: null,
+    ghosts: [], trails: [], ghostAt: 0, trailAt: 0,
+    rect: rect, fromX: fromX, fromY: fromY,
+    // 突進はHPバー手前中央寄りへ、光球はHPバー中央へ着弾する
+    toX: fromX + (hpRect.left + hpRect.width / 2 - fromX) * 0.62,
+    toY: hpRect.top - 56,
+    projToX: hpRect.left + hpRect.width / 2,
+    projToY: hpRect.top + 8
+  };
+  e.attack = atk;
+  if (el) {
+    el.classList.add("atk-charge");
+    var aura = document.createElement("span");
+    aura.className = "atk-aura";
+    el.appendChild(aura);
+    atk.aura = aura;
+    var label = document.createElement("span");
+    label.className = "atk-label";
+    label.textContent = "ATTACK!";
+    el.appendChild(label);
+    atk.label = label;
+  }
+  if (atk.pattern === "shot") {
+    // タメの間、敵の前で属性色の光球が育つ
+    var layer = document.getElementById("fxLayer");
+    if (layer) {
+      var proj = document.createElement("div");
+      proj.className = "enemy-proj";
+      proj.style.setProperty("--pc", ctx.save.ELEMENT_INFO[e.element].color);
+      proj.style.width = "56px";
+      proj.style.height = "56px";
+      proj.style.left = (fromX - 28) + "px";
+      proj.style.top = (fromY - rect.height * 0.04 - 28) + "px";
+      layer.appendChild(proj);
+      atk.proj = proj;
+    }
+  }
+  ctx.battle.updateEnemyUi(idx); // バッジを「!!」に固定
+  ctx.audio.enemyChargeSound();
+  ctx.battle.syncAttackLockUI(); // コイン投入ロック＋「敵の攻撃中」サイン表示
+};
+
+ctx.battle.launchEnemyAttack = function launchEnemyAttack(idx) {
+  var e = ctx.state.enemies[idx], atk = e && e.attack;
+  if (!atk || atk.launched) return;
+  atk.launched = true;
+  var el = document.getElementById("enemy" + idx);
+  if (el) {
+    el.classList.remove("atk-charge");
+    el.classList.add("atk-action");
+    el.style.transform = "";
+  }
+  if (atk.label) atk.label.style.opacity = "0";
+  if (atk.pattern === "rush") {
+    ctx.audio.enemyAttackSound(); // 風切り
+    var layer = document.getElementById("fxLayer");
+    if (el && layer) {
+      /* バトルエリアは overflow:hidden のため、突進は前面レイヤーの
+         クローンで手前まで飛び出させる（元の敵は隠す） */
+      var clone = el.cloneNode(true);
+      clone.removeAttribute("id");
+      clone.classList.remove("targeted", "atk-charge", "atk-action", "hit");
+      clone.querySelectorAll(".target-marker, .enemy-name, .atk-aura, .atk-label")
+        .forEach(function (n) { n.remove(); });
+      clone.classList.add("enemy-attack-clone");
+      clone.style.left = atk.rect.left + "px";
+      clone.style.top = atk.rect.top + "px";
+      clone.style.width = atk.rect.width + "px";
+      clone.style.right = "auto";
+      clone.style.bottom = "auto";
+      layer.appendChild(clone);
+      atk.clone = clone;
+      ["img", ".enemy-name", ".target-marker"].forEach(function (sel) {
+        var n = el.querySelector(sel);
+        if (n) n.style.visibility = "hidden";
+      });
+    }
+  } else {
+    ctx.audio.enemyShotSound(); // 発射・ブレス
+  }
+};
+
+ctx.battle.spawnAttackGhost = function spawnAttackGhost(atk) {
+  if (!atk.clone || ctx.state.prefersReduced) return;
+  var layer = document.getElementById("fxLayer");
+  if (!layer) return;
+  var ghost = atk.clone.cloneNode(true);
+  ghost.classList.add("enemy-attack-ghost");
+  ghost.style.transform = atk.clone.style.transform;
+  layer.appendChild(ghost);
+  atk.ghosts.push(ghost);
+  if (ghost.animate) {
+    ghost.animate([{ opacity: 0.34 }, { opacity: 0 }],
+      { duration: 280, easing: "ease-out" }).onfinish = function () {
+        ghost.remove();
+      };
+  } else setTimeout(function () { ghost.remove(); }, 280);
+  // スピード線（クローンの左右を上へ流れる）
+  for (var s = -1; s <= 1; s += 2) {
+    var line = document.createElement("div");
+    line.className = "atk-speedline";
+    line.style.left = (atk.curX + s * atk.rect.width * atk.curScale * 0.44) + "px";
+    line.style.top = (atk.curY - 30) + "px";
+    layer.appendChild(line);
+    atk.ghosts.push(line);
+    (function (node) {
+      if (node.animate) {
+        node.animate([
+          { transform: "translateY(26px)", opacity: 0.95 },
+          { transform: "translateY(-96px)", opacity: 0 }
+        ], { duration: 300, easing: "ease-out" }).onfinish = function () {
+          node.remove();
+        };
+      } else setTimeout(function () { node.remove(); }, 300);
+    })(line);
+  }
+};
+
+ctx.battle.spawnProjTrail = function spawnProjTrail(atk) {
+  if (!atk.proj || ctx.state.prefersReduced) return;
+  var layer = document.getElementById("fxLayer");
+  if (!layer) return;
+  var trail = document.createElement("div");
+  trail.className = "enemy-proj enemy-proj-trail";
+  trail.style.setProperty("--pc", atk.proj.style.getPropertyValue("--pc"));
+  var size = 56 * atk.curScale * 0.62;
+  trail.style.width = size + "px";
+  trail.style.height = size + "px";
+  trail.style.left = (atk.curX - size / 2) + "px";
+  trail.style.top = (atk.curY - size / 2) + "px";
+  layer.appendChild(trail);
+  atk.trails.push(trail);
+  if (trail.animate) {
+    trail.animate([
+      { transform: "scale(1)", opacity: 0.55 },
+      { transform: "scale(0.35)", opacity: 0 }
+    ], { duration: 320, easing: "ease-out" }).onfinish = function () {
+      trail.remove();
+    };
+  } else setTimeout(function () { trail.remove(); }, 320);
+};
+
+ctx.battle.cleanupAttackFx = function cleanupAttackFx(idx) {
+  var e = ctx.state.enemies[idx], atk = e && e.attack;
+  var el = document.getElementById("enemy" + idx);
+  if (atk) {
+    if (atk.clone) atk.clone.remove();
+    if (atk.proj) atk.proj.remove();
+    atk.ghosts.forEach(function (n) { n.remove(); });
+    atk.trails.forEach(function (n) { n.remove(); });
+    if (atk.aura) atk.aura.remove();
+    if (atk.label) atk.label.remove();
+  }
+  if (el) {
+    el.classList.remove("atk-charge", "atk-action");
+    el.style.transform = "";
+    el.querySelectorAll(".atk-aura, .atk-label").forEach(function (n) {
+      n.remove();
+    });
+    ["img", ".enemy-name", ".target-marker"].forEach(function (sel) {
+      var n = el.querySelector(sel);
+      if (n) n.style.visibility = "";
+    });
+  }
+};
+
+/* 攻撃後のカウントリセット値。通常敵は初期値（14〜20）を基準に、
+   他の生存敵の残りカウントと重ならず、できるだけ離れる値を選ぶ
+   （全員のカウントは投入のたびに同時に減るため、リセット時に
+   重なると後で同時に0になってしまう）。ボスは18固定で、重なる
+   取り巻きがいたらそちらの残りを1〜2ずらして分散を保つ。
+   extra は攻撃モーション中に受けたダークスロウ（+5）の繰り越し */
+ctx.battle.dispersedResetTurn = function dispersedResetTurn(idx, extra) {
+  var e = ctx.state.enemies[idx];
+  if (!e) return 18;
+  extra = extra || 0;
+  var others = [];
+  ctx.state.enemies.forEach(function (o, oi) {
+    if (oi !== idx && o && o.alive && !o.isAttacking) others.push(o.turn);
+  });
+  if (e.boss) {
+    var bossTurn = (e.enraged ? 14 : 18) + extra; // 怒り中は確定範囲の最短14へ短縮
+    ctx.state.enemies.forEach(function (o, oi) {
+      if (oi === idx || !o || !o.alive || o.boss || o.isAttacking) return;
+      if (o.turn !== bossTurn) return;
+      var cands = [17, 19, 16, 20, 15, 14];
+      for (var ci = 0; ci < cands.length; ci++) {
+        if (others.indexOf(cands[ci]) < 0 && cands[ci] !== bossTurn) {
+          o.turn = cands[ci];
+          ctx.battle.updateEnemyUi(oi);
+          break;
+        }
+      }
+    });
+    return bossTurn;
+  }
+  var best = e.turnMax, bestScore = -Infinity;
+  var candLo = 14, candHi = 20; // 確定仕様：全難易度14〜20で分散
+  for (var cand = candLo; cand <= candHi; cand++) {
+    var value = cand + extra, minDist = 99, clash = false;
+    others.forEach(function (t) {
+      if (t === value) clash = true;
+      minDist = Math.min(minDist, Math.abs(value - t));
+    });
+    if (clash) continue;
+    // 他と2以上離れることを優先し、その中で初期値に近い値を選ぶ
+    var score = Math.min(minDist, 3) * 100 - Math.abs(cand - e.turnMax) * 10 + minDist;
+    if (score > bestScore) { bestScore = score; best = cand; }
+  }
+  return best + extra;
+};
+
+ctx.battle.finishEnemyAttack = function finishEnemyAttack(idx) {
+  var e = ctx.state.enemies[idx];
+  if (!e) return;
+  var extra = e.attack ? e.attack.extraTurn : 0;
+  ctx.battle.cleanupAttackFx(idx);
+  e.isAttacking = false;
+  e.attack = null;
+  if (e.alive) e.turn = ctx.battle.dispersedResetTurn(idx, extra); // 分散を保ってリセット
+  ctx.battle.updateEnemyUi(idx);
+  ctx.battle.syncAttackLockUI();
+};
+
+ctx.battle.cancelEnemyAttack = function cancelEnemyAttack(idx) {
+  var e = ctx.state.enemies[idx];
+  if (!e) return;
+  ctx.battle.cleanupAttackFx(idx);
+  e.isAttacking = false;
+  e.attack = null;
+  if (e.alive && e.turn <= 0) e.turn = ctx.battle.dispersedResetTurn(idx, 0);
+  ctx.battle.updateEnemyUi(idx);
+  ctx.battle.syncAttackLockUI(); // 撃破キャンセル等で全攻撃が消えたら即ロック解除
+};
+
+ctx.battle.cancelAllEnemyAttacks = function cancelAllEnemyAttacks() {
+  for (var i = 0; i < 3; i++) {
+    if (ctx.state.enemies[i] && (ctx.state.enemies[i].isAttacking || ctx.state.enemies[i].attack)) {
+      ctx.battle.cancelEnemyAttack(i);
+    }
+  }
+  // 念のため前面レイヤーに残った突進クローン・光球も破棄する
+  var layer = document.getElementById("fxLayer");
+  if (layer) {
+    layer.querySelectorAll(
+      ".enemy-attack-clone, .enemy-proj, .atk-speedline")
+      .forEach(function (n) { n.remove(); });
+  }
+  ctx.battle.syncAttackLockUI(); // クリア・敗北・リセットでもロックを残さない
+};
+
+ctx.battle.enemyAttackImpact = function enemyAttackImpact(idx) {
+  var e = ctx.state.enemies[idx], atk = e && e.attack;
+  if (!e || !atk) return;
+  if (atk.proj) { atk.proj.remove(); atk.proj = null; }
+  /* ダメージは着弾時点の最新状態で確定する（モーション中に発動した
+     リーフバリア・回復が反映される） */
+  /* 満月中は敵ATK1.5倍（永続満月のルナフェンリルは780→1170。
+     e.atkは書き換えないので周期満月と重なっても二重掛けしない） */
+  var dmgTaken = (typeof ctx.battle.fullMoonActive === "function" && ctx.battle.fullMoonActive())
+    ? Math.round(e.atk * 1.5) : e.atk, blocked = false;
+  if (typeof ctx.state.moonVeilRemain !== "undefined" && ctx.state.moonVeilRemain > 0) {
+    blocked = true; // ムーンベール：被ダメージ40%軽減（消費しない）
+    dmgTaken = Math.floor(dmgTaken * 0.6);
+  }
+  if (ctx.state.guardRemain > 0) { // トレジャーガード：8秒間35%軽減（消費しない）
+    blocked = true;
+    dmgTaken = Math.floor(dmgTaken * 0.65);
+  }
+  if (ctx.state.barrierActive) { // リーフバリア：次の一撃を軽減して消費
+    ctx.state.barrierActive = false;
+    blocked = true;
+    dmgTaken = Math.floor(dmgTaken * ctx.state.barrierRate);
+    ctx.state.barrierRate = 0.5;
+    ctx.audio.barrierSound();
+    ctx.battle.refreshSkillDisplay();
+  }
+  ctx.audio.playerDamageSound(); // 被ダメージ音（se_13）：HPが減る瞬間
+  ctx.audio.enemyImpactThump();  // 重い着弾の低音を重ねる
+  /* チュートリアル安全ガード（Ver.-51）：HP1で止めて敗北させない */
+  ctx.state.playerHp = Math.max(ctx.state.tutorial ? 1 : 0,
+    ctx.state.playerHp - dmgTaken);
+  ctx.battle.updatePlayerHp();
+  var flash = document.getElementById("damageFlash");
+  if (flash && flash.animate) {
+    flash.animate([{ opacity: 0 }, { opacity: 1, offset: 0.22 }, { opacity: 0 }],
+      { duration: 560, easing: "ease-out" });
+  }
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.03 : 0.095);
+  ctx.phys.state.shakeUntil = performance.now() + 460;
+  if (!ctx.state.prefersReduced) { // 画面全体の強いシェイク（盤面カメラとDOM両方）
+    var app = document.getElementById("app");
+    if (app && app.animate) {
+      app.animate([
+        { transform: "translate(0,0)" },
+        { transform: "translate(-7px,4px)" },
+        { transform: "translate(6px,-4px)" },
+        { transform: "translate(-4px,-3px)" },
+        { transform: "translate(3px,2px)" },
+        { transform: "translate(0,0)" }
+      ], { duration: 420, easing: "ease-out" });
+    }
+  }
+  var wrap = document.getElementById("playerHp");
+  if (wrap) {
+    wrap.classList.remove("hurt"); void wrap.offsetWidth; wrap.classList.add("hurt");
+    setTimeout(function () { wrap.classList.remove("hurt"); }, 480);
+    // 被ダメージ数値をHPバー付近へ大きくポップ表示
+    var layer = document.getElementById("fxLayer");
+    if (layer) {
+      var hr = wrap.getBoundingClientRect();
+      var pop = document.createElement("div");
+      pop.className = "dmg player-dmg" + (blocked ? " blocked" : "");
+      pop.innerHTML = (blocked
+        ? '<span class="dmg-label">ガード！</span>' : "") + "-" + dmgTaken;
+      pop.style.left = (hr.left + hr.width / 2) + "px";
+      pop.style.top = (hr.top - 16) + "px";
+      layer.appendChild(pop);
+      if (pop.animate) {
+        pop.animate([
+          { transform: "translate(-50%,-50%) scale(.55)", opacity: 0 },
+          { transform: "translate(-50%,-95%) scale(1.3)", opacity: 1, offset: 0.28 },
+          { transform: "translate(-50%,-185%) scale(1)", opacity: 0 }
+        ], { duration: 980, easing: "ease-out" }).onfinish = function () {
+          pop.remove();
+        };
+      } else setTimeout(function () { pop.remove(); }, 980);
+    }
+  }
+  if (ctx.state.playerHp <= 0) {
+    ctx.state.playerHp = 0;
+    ctx.battle.updatePlayerHp();
+    if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) {
+      ctx.ptm.ptmOnPlayerDown(); // PTMは即終了せず立て直し（-30秒・全回復・マップへ）
+      return;
+    }
+    ctx.state.battleOver = true;
+    ctx.battle.endRound(); // ゲームオーバー後は計上・未消化攻撃とも止める
+    ctx.battle.clearSleepSave(); // ゲームオーバーでスリープ保存は消去
+    ctx.battle.cancelAllEnemyAttacks(); // 残りの攻撃・飛翔弾も即破棄（追撃ダメージなし）
+    if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs();
+    ctx.battle.hideHitCombo();
+    ctx.battle.updateTargetMarker(-1);
+    ctx.battle.showBattleBanner("GAME OVER", "WAVE " + ctx.state.wave + " で力尽きた…", true);
+    // ゲームオーバー時：バトル曲（最終ラウンド曲含む）を止めて
+    // メニュー曲へ切り替える。「もう一度遊ぶ」で通常バトル曲、
+    // 「ミッション選択へ」ではメニュー曲をそのまま継続する
+    ctx.audio.enterMenuBgm();
+  }
+};
+
+/* 攻撃モーションの進行（フレームから呼ぶ）。カットイン・編成等の
+   一時停止中はフレーム側で呼ばれず、WARNING／WAVE移行・開幕・
+   クリア一掃・ゲームオーバー中はここで止める（演出中は攻撃タイマーも
+   止まる）。着弾前に敵が倒れていれば即キャンセルする */
+ctx.battle.updateEnemyAttacks = function updateEnemyAttacks(dt) {
+  if (ctx.state.screen !== "battle" || ctx.state.battleOver || ctx.state.finishPhase > 0 ||
+      ctx.state.waveTransition || ctx.state.warnSeqActive || ctx.state.openingActive) {
+    ctx.battle.syncAttackLockUI(); // バトル外・クリア・敗北ではロックを残さない
+    return;
+  }
+  for (var idx = 0; idx < 3; idx++) {
+   try {
+    var e = ctx.state.enemies[idx];
+    if (!e || !e.isAttacking || !e.attack) continue;
+    if (!e.alive) { ctx.battle.cancelEnemyAttack(idx); continue; }
+    var atk = e.attack;
+    var el = document.getElementById("enemy" + idx);
+    /* 実時間クロックとの差で進行（dt＝固定ステップ加算はしない。
+       フレームが間引かれても・低fpsでも約3.0秒で着弾し、ポーズ中の
+       経過時間はクロックが止まるため含まれない）。フレーム停滞で
+       一気に着弾時刻を過ぎた場合も下の着弾処理で即着弾させる */
+    atk.t = Math.max(0, ctx.state.enemyAtkClock - (atk.startClock || 0));
+    if (atk.impacted &&
+        atk.t > atk.hitAt + ctx.battle.ENEMY_ATK_RETURN_SEC + 0.8) {
+      ctx.battle.finishEnemyAttack(idx); continue;
+    }
+    if (atk.t < ctx.battle.ENEMY_ATK_CHARGE_SEC) {
+      /* ①予兆・タメ：後ろへ引いて身を縮め、小刻みに震える。
+         オーラが集まり、ATTACK!が点滅する。HPはまだ減らない */
+      var p = atk.t / ctx.battle.ENEMY_ATK_CHARGE_SEC;
+      if (el) {
+        var jitter = ctx.state.prefersReduced ? 0
+          : Math.sin(atk.t * 64 + idx * 2.1) * (0.8 + 2.6 * p);
+        el.style.transform = "translate(" + jitter.toFixed(1) + "px," +
+          (-9 * p).toFixed(1) + "px) scale(" + (1 - 0.09 * p).toFixed(3) + ")";
+      }
+      if (atk.aura) {
+        atk.aura.style.opacity =
+          (0.30 + 0.62 * p + 0.10 * Math.sin(atk.t * 15)).toFixed(3);
+        atk.aura.style.transform = "translate(-50%,-50%) scale(" +
+          (0.72 + 0.40 * p + 0.04 * Math.sin(atk.t * 15)).toFixed(3) + ")";
+      }
+      if (atk.label) {
+        atk.label.style.opacity =
+          (Math.sin(atk.t * 17) > -0.25 ? 1 : 0.22).toFixed(2);
+        atk.label.style.transform = "translateX(-50%) rotate(-4deg) scale(" +
+          (1 + 0.09 * Math.sin(atk.t * 17)).toFixed(3) + ")";
+      }
+      if (atk.proj) { // 光球が敵の前で育ち、脈打つ
+        var grow = 0.30 + 0.78 * p + 0.07 * Math.sin(atk.t * 16);
+        atk.proj.style.transform = "scale(" + grow.toFixed(3) + ")";
+        atk.curX = atk.fromX;
+        atk.curY = atk.fromY - atk.rect.height * 0.04;
+        atk.curScale = grow;
+      }
+      continue;
+    }
+    if (!atk.launched) ctx.battle.launchEnemyAttack(idx);
+    var span = Math.max(0.1, atk.hitAt - ctx.battle.ENEMY_ATK_CHARGE_SEC);
+    var ap = Math.min(1, (atk.t - ctx.battle.ENEMY_ATK_CHARGE_SEC) / span);
+    if (atk.aura) {
+      atk.aura.style.opacity = Math.max(0, 0.92 - ap * 1.5).toFixed(3);
+    }
+    if (!atk.impacted) {
+      /* ②攻撃アクション：突進は手前へ急接近して拡大、光球は
+         奥から手前HPバーへ拡大しながら飛んでくる */
+      if (atk.pattern === "rush" && atk.clone) {
+        var ease = Math.pow(ap, 1.65); // 加速して叩きつける
+        atk.curX = atk.fromX + (atk.toX - atk.fromX) * ease;
+        atk.curY = atk.fromY + (atk.toY - atk.fromY) * ease -
+          Math.sin(ap * Math.PI) * 16 - 9 * (1 - ease);
+        atk.curScale = 0.91 + ((ctx.state.prefersReduced ? 1.35 : 1.85) - 0.91) * ease;
+        atk.clone.style.transform = "translate(" +
+          (atk.curX - atk.fromX).toFixed(1) + "px," +
+          (atk.curY - atk.fromY).toFixed(1) + "px) scale(" +
+          atk.curScale.toFixed(3) + ") rotate(" +
+          ((idx - 1) * -4 * ease).toFixed(1) + "deg)";
+        if (atk.t - atk.ghostAt >= 0.07 && ap < 0.97) {
+          atk.ghostAt = atk.t;
+          ctx.battle.spawnAttackGhost(atk);
+        }
+      } else if (atk.pattern === "shot") {
+        if (el) { // 発射の反動で前へ突き出してから戻る
+          var thrust = Math.sin(Math.min(1, ap * 3.2) * Math.PI);
+          el.style.transform = "translateY(" + (15 * thrust).toFixed(1) +
+            "px) scale(" + (1 + 0.05 * thrust).toFixed(3) + ")";
+        }
+        if (atk.proj) {
+          var ease2 = Math.pow(ap, 1.35);
+          var startY = atk.fromY - atk.rect.height * 0.04;
+          atk.curX = atk.fromX + (atk.projToX - atk.fromX) * ease2;
+          atk.curY = startY + (atk.projToY - startY) * ease2 -
+            Math.sin(ap * Math.PI) * 26;
+          atk.curScale = 1.12 + 1.68 * ease2;
+          atk.proj.style.left = (atk.curX - 28) + "px";
+          atk.proj.style.top = (atk.curY - 28) + "px";
+          atk.proj.style.transform = "scale(" + atk.curScale.toFixed(3) + ")";
+          if (atk.t - atk.trailAt >= 0.05 && ap < 0.97) {
+            atk.trailAt = atk.t;
+            ctx.battle.spawnProjTrail(atk);
+          }
+        }
+      }
+      if (atk.t >= atk.hitAt) {
+        /* ③着弾：約3.0秒のタイミングで初めてダメージが確定する。
+           全員の着弾が済んだ時点でコイン投入ロックを即解除する
+           （敵が元の位置へ戻る間は投入してよい） */
+        atk.impacted = true;
+        ctx.battle.syncAttackLockUI();
+        ctx.battle.enemyAttackImpact(idx);
+        ctx.battle.syncAttackLockUI();
+        if (ctx.state.battleOver) return; // ゲームオーバーで全攻撃破棄済み
+      }
+    } else {
+      /* 着弾後：突進は元の位置へスッと戻り、射撃は姿勢を戻してから
+         isAttacking を解除しカウントを初期値へリセットする */
+      var rp = Math.min(1, (atk.t - atk.hitAt) / ctx.battle.ENEMY_ATK_RETURN_SEC);
+      var rq = 1 - Math.pow(1 - rp, 2);
+      if (atk.pattern === "rush" && atk.clone) {
+        var bx = atk.toX + (atk.fromX - atk.toX) * rq;
+        var by = atk.toY + (atk.fromY - atk.toY) * rq -
+          Math.sin(rp * Math.PI) * 22;
+        var bs = (ctx.state.prefersReduced ? 1.35 : 1.85) +
+          (1 - (ctx.state.prefersReduced ? 1.35 : 1.85)) * rq;
+        atk.clone.style.transform = "translate(" +
+          (bx - atk.fromX).toFixed(1) + "px," +
+          (by - atk.fromY).toFixed(1) + "px) scale(" +
+          bs.toFixed(3) + ") rotate(" +
+          ((idx - 1) * -4 * (1 - rq)).toFixed(1) + "deg)";
+      } else if (el) {
+        el.style.transform = "";
+      }
+      if (rp >= 1) ctx.battle.finishEnemyAttack(idx);
+    }
+   } catch (err) {
+     /* 例外時も攻撃とロックを確実に破棄してフリーズさせない */
+     try { ctx.battle.cancelEnemyAttack(idx); } catch (err2) {
+       if (ctx.state.enemies[idx]) {
+         ctx.state.enemies[idx].isAttacking = false;
+         ctx.state.enemies[idx].attack = null;
+       }
+     }
+     ctx.battle.syncAttackLockUI();
+   }
+  }
+  ctx.battle.syncAttackLockUI();
+};
+
+ctx.battle.onCoinFallen = function onCoinFallen(lane) {
+  if (ctx.state.finishSeMuted) { ctx.battle.updateHud(); return; } // リザルト表示後は数えない
+  ctx.state.fallenCount++;
+  ctx.state.laneCounts[lane]++;
+  ctx.battle.flashLane(lane, false);
+  ctx.phys.laneFlashUntil[lane] = performance.now() + 480; // レーン床が属性カラーにフラッシュ
+  if (ctx.state.finishPhase > 0) {
+    // 全回収フィニッシュ中：カウンターと獲得SE（通常の60%）だけ。
+    // 表示コンボ・チャージ・攻撃は更新せず、SEピッチだけ回収枚数で音階上昇させる
+    ctx.state.finishSeCombo++;
+    ctx.audio.chime(ctx.state.finishSeCombo);
+    ctx.battle.updateHud();
+    return;
+  }
+  /* 除外区間（敵全滅〜次WAVE登場完了／DANGER中〜ボス正式開始／
+     開幕配置中／クリア確定後）は味方攻撃カウントへ一切加算しない。
+     既存の攻撃ドット／スキルチャージは維持し、銀コイン所持・
+     落下コンボ・チャリンSE（下）は通常通り活かす */
+  /* ダブルカウント中は攻撃チャージ・スキルゲージ・コンボ加算を
+     2倍分として計上する。所持コイン（fallenCount）・リザルト
+     獲得コインは等倍のまま（経済インフレ防止）。全レーン連動中は
+     落ちたレーンに関わらず全5レーンの攻撃チャージが進行するが、
+     スキルゲージは落ちたレーン分だけ（通常1倍／ダブル時のみ
+     2倍）で、5レーン分に5倍化しない。どちらも roundActive ===
+     false の除外区間では計上しない（この if の外では通常通り） */
+  var counting = ctx.battle.roundCountingActive();
+  if (counting) {
+    var countMult = ctx.battle.doubleCountActive() ? 2 : 1;
+    for (var gt = 0; gt < countMult; gt++) {
+      ctx.battle.chargeLane(lane); // ゲージは落ちたレーンのみ（最大2倍）
+    }
+    var atkLanes = ctx.battle.allLaneActive() ? [0, 1, 2, 3, 4] : [lane];
+    atkLanes.forEach(function (al) {
+      ctx.state.laneAtkCount[al] += countMult;
+      var need = ctx.save.partyMonster(al).need;
+      while (ctx.state.laneAtkCount[al] >= need) {
+        ctx.state.laneAtkCount[al] -= need;
+        ctx.battle.shootLight(al, 1.0);
+      }
+    });
+  }
+  // コイン落下コンボ（獲得SEピッチ・フィーバー用）。
+  // 画面表示のコンボはヒット式（registerHitCombo）が担う。
+  // コンボブースト中は落下1枚で+2・維持約2.5秒、ダブルカウントと
+  // 重複した場合は 2×2=+4（除外区間では通常の+1に戻す）
+  var now = performance.now();
+  var comboGain = counting
+    ? (ctx.battle.comboBoostActive() ? 2 : 1) *
+      (ctx.battle.doubleCountActive() ? 2 : 1)
+    : 1;
+  var comboWindow = ctx.battle.comboWindowMs();
+  ctx.state.combo = (now - ctx.state.lastFallAt < comboWindow)
+    ? ctx.state.combo + comboGain : comboGain;
+  ctx.state.lastFallAt = now;
+  // 維持時間内に落下がなければ途切れて0に戻り、獲得SEのピッチも
+  // 1.00倍（元の高さ）へリセットされる
+  clearTimeout(ctx.state.comboResetTimer);
+  ctx.state.comboResetTimer = setTimeout(function () {
+    ctx.state.combo = 0;
+    document.body.classList.remove("fever");
+  }, comboWindow);
+  /* コンボ数ではスキルBOXを補充しない（撃破ドロップのみ） */
+  ctx.audio.chime(ctx.state.combo);
+  document.body.classList.toggle("fever", ctx.state.combo >= 10); // 10コンボ以上で筐体が虹色に点滅
+  ctx.battle.updateHud();
+};
+
+
+/* ================= 両端ウォール（レーン1「両壁」で10秒） ================= */
+/* スキルBOXが手前に落ちた時の適用範囲（Ver.-56で通常ルール統一）：
+   通常・PTMともBOXが落ちたレーンのモンスターだけスキルストックを
+   1（発動可能）にする。すでにストック1のキャラには上乗せしない。
+   スキルは自動では発動しない。ゲージは0へ戻して次回分を貯め直す。
+   PTM部屋クリア後の自動回収中に落ちたBOXも該当レーン分を
+   ストックし、次の部屋・次の階へ引き継ぐ */
+ctx.battle.onBoxFallen = function onBoxFallen(lane, silent) {
+  ctx.state.laneBoxCounts[lane]++;
+  ctx.battle.flashLane(lane, true);
+  ctx.phys.laneFlashUntil[lane] = performance.now() + 650;
+  var ptmCollect = !!(ctx.state.finishMode && ctx.state.finishMode.ptmCollect);
+  if (ctx.state.finishPhase > 0 && !ptmCollect) {
+    // 通常フィナーレ一掃中：ストックは増やさず、獲得SE（60%）だけ鳴らす
+    // （タイムアウトまとめ回収では silent で重ね鳴りを防ぐ）
+    ctx.battle.updateHud();
+    if (!silent) ctx.audio.boxFanfare();
+    return;
+  }
+  var ptmBox = (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle);
+  ctx.battle.addStock(lane); // 通常・PTMとも落ちたレーンのモンスターだけ
+  /* 強制演出は無効化：割り込みポップアップ・光柱・硬直なし。
+     SKILL!!点灯（addStock→updateHud）と軽い既存SEのみで処理する。
+     通常ステージでは説明トーストも出さない（PTMのみ案内表示） */
+  if (ptmBox) {
+    ctx.battle.showBallToast("スキルBOXゲット！L" + (lane + 1) + "の仲間がスキルOK！",
+      "blue", 2200);
+  }
+  ctx.battle.updateHud();
+  ctx.audio.boxFanfare();
+};
+
+/* 覚醒の結晶を手前へ落として回収（ソロPTM専用）。横落ちは完全ロスト */
+ctx.battle.onCrystalFallen = function onCrystalFallen(lane) {
+  /* PTM部屋クリア後の自動回収（ptmCollect）中は手前落下で正常に
+     獲得する（Ver.-56）。通常フィナーレ／時間切れ一掃では獲得しない */
+  if (ctx.state.finishPhase > 0 &&
+      !(ctx.state.finishMode && ctx.state.finishMode.ptmCollect)) return;
+  ctx.battle.flashLane(lane, true);
+  ctx.phys.laneFlashUntil[lane] = performance.now() + 650;
+  if (typeof ctx.state.ptmRun === "undefined" || !ctx.state.ptmRun || !ctx.state.ptmRun.inBattle) return;
+  ctx.state.ptmRun.crystals++;
+  ctx.state.ptmRun.crystalsBoard = (ctx.state.ptmRun.crystalsBoard || 0) + 1;
+  ctx.battle.spawnPillar(lane, true, ctx.state.laneEls[lane].getBoundingClientRect(),
+    ctx.phys.container.getBoundingClientRect());
+  ctx.battle.showBallToast("💎 CRYSTAL GET!! 覚醒の結晶+1", "crystal", 2400);
+  ctx.audio.boxFanfare(); // 既存の獲得SE（se_05）
+  if (typeof ctx.ptm.ptmUpdateHud === "function") ctx.ptm.ptmUpdateHud();
+  ctx.battle.updateHud();
+};
+
+/* 左壁・右壁・幻影壁・スリップと、バトル連動系4種（クリ率UP・
+   コンボブースト・ダブルカウント・全レーン連動）の期限をまとめて
+   解除する（リセット・クリア確定・撤退系の共通経路）。見た目の
+   アニメ進行度も0へ戻し、次回 updateWalls で壁・幻影が消える */
+ctx.battle.clearBoardSkillTimers = function clearBoardSkillTimers() {
+  ctx.phys.releaseMagnetCore(false); // 磁力塊も解除用スロットで安全解除する
+  ctx.phys.cancelSeaQuake(); // 大海震のプッシャー停止も解除する
+  ctx.phys.state.leftWallUntil = 0; ctx.phys.state.rightWallUntil = 0;
+  ctx.phys.state.phantomWallUntil = 0; ctx.phys.state.slipUntil = 0;
+  ctx.phys.state.critBuffUntil = 0; ctx.phys.state.critBuffBonus = 0;
+  ctx.phys.state.comboBoostUntil = 0; ctx.phys.state.doubleCountUntil = 0;
+  ctx.phys.state.allLaneUntil = 0;
+  ctx.phys.state.leftWallAnim = 0; ctx.phys.state.rightWallAnim = 0;
+  ctx.phys.state.phantomAnim = 0;
+  ctx.phys.state.leftWallOffCur = ctx.phys.WALL_DOWN_OFF;
+  ctx.phys.state.rightWallOffCur = ctx.phys.WALL_DOWN_OFF;
+  ctx.phys.state.leftWallWasActive = false;
+  ctx.phys.state.rightWallWasActive = false;
+};
+
+ctx.battle.updateWalls = function updateWalls(dt, now) {
+  /* 壁は左右独立（leftWallUntil／rightWallUntil、simTime基準）。
+     両壁スキルは両方の期限を更新する。クリア時全回収フィニッシュ
+     中は両側を自動展開して横落ちを完全に防ぐ（従来通り）。
+     歯車メニュー・カットイン・スリープ中はフレーム側で呼ばれず
+     simTimeも止まるため、残り時間・アニメとも完全停止する */
+  var sides = [
+    { until: "leftWallUntil", anim: "leftWallAnim", off: "leftWallOffCur",
+      was: "leftWallWasActive", group: ctx.phys.wallGroupL, side: -1 },
+    { until: "rightWallUntil", anim: "rightWallAnim", off: "rightWallOffCur",
+      was: "rightWallWasActive", group: ctx.phys.wallGroupR, side: 1 }
+  ];
+  sides.forEach(function (s) {
+    /* 通常フィナーレは両壁自動展開。PTM部屋回収は横落ちロストの
+       ルールを守るため自動展開しない（Ver.-56） */
+    var active = ctx.phys.state.simTime < ctx.phys.state[s.until] ||
+      (ctx.state.finishPhase > 0 &&
+        !(ctx.state.finishMode && ctx.state.finishMode.ptmCollect));
+    if (ctx.phys.state[s.was] && !active) ctx.audio.wallDownSound();
+    ctx.phys.state[s.was] = active;
+    var target = active ? 1 : 0;
+    var rate = dt / (target ? 0.55 : 0.7); // 上がるのに約0.55秒、下がるのに約0.7秒
+    if (ctx.phys.state[s.anim] < target) {
+      ctx.phys.state[s.anim] = Math.min(target, ctx.phys.state[s.anim] + rate);
+      ctx.phys.bodies.forEach(function (b) {
+        if (b.p[0] * s.side > 2.0) { b.asleep = false; b.sleepT = 0; }
+      });
+    } else if (ctx.phys.state[s.anim] > target) {
+      ctx.phys.state[s.anim] = Math.max(target, ctx.phys.state[s.anim] - rate);
+    }
+    var a = ctx.phys.state[s.anim];
+    var e = a * a * (3 - 2 * a); // smoothstep
+    // 上がり切るとずれ0で、常設バンクと断面・高さが一致して一続きになる
+    ctx.phys.state[s.off] = ctx.phys.WALL_DOWN_OFF * (1 - e);
+    s.group.position.y = ctx.phys.state[s.off];
+    s.group.visible = a > 0.01;
+  });
+  ctx.phys.sideWallEnvs.forEach(function (env) {
+    var left = env.side < 0;
+    var off = left ? ctx.phys.state.leftWallOffCur : ctx.phys.state.rightWallOffCur;
+    var anim = left ? ctx.phys.state.leftWallAnim : ctx.phys.state.rightWallAnim;
+    env.c[1] = env.baseY + off;
+    if (env.mode === "slope") env.slopeBaseY = ctx.phys.SLOPE_BASE_Y + off;
+    env.disabled = anim <= 0.01;
+  });
+  /* 幻影壁：当たり判定なしの紫〜青白い半透明カーテン。simTimeで
+     揺らめくためポーズ中は止まる。物理壁と重なった側は物理壁が
+     弾き、隙間から横落ちした分だけ collectFallen がワープ還元する */
+  var phantomActive = ctx.phys.state.simTime < ctx.phys.state.phantomWallUntil;
+  var pTarget = phantomActive ? 1 : 0;
+  var pRate = dt / 0.35;
+  if (ctx.phys.state.phantomAnim < pTarget) {
+    ctx.phys.state.phantomAnim = Math.min(pTarget, ctx.phys.state.phantomAnim + pRate);
+  } else if (ctx.phys.state.phantomAnim > pTarget) {
+    ctx.phys.state.phantomAnim = Math.max(pTarget, ctx.phys.state.phantomAnim - pRate);
+  }
+  var pa = ctx.phys.state.phantomAnim;
+  [ctx.phys.phantomWallL, ctx.phys.phantomWallR].forEach(function (pw, i) {
+    if (!pw) return;
+    pw.group.visible = pa > 0.01;
+    var pulse = 0.5 + 0.5 * Math.sin(ctx.phys.state.simTime * 6 + i * 2.1);
+    pw.mat.opacity = pa * (0.20 + 0.13 * pulse);
+    pw.matEdge.opacity = pa * (0.45 + 0.35 * pulse);
+  });
+};
+
+
+/* 一番下のレーンをタップしたら、そのレーンのスキルが発動する。
+   発動できるのはストックの分だけで、ストックがなければ何も起きない。
+   発動するとストックが1つ減る。時間制のスキル（両壁10秒／
+   神威衝10秒／時間凍結5秒）は発動中に
+   再発動すると残り時間がリセットされる。終焉衝は単発（1回）扱いで
+   持続表示（左上ピル・カード枠）を持たない。 */
+/* WAVE移行・ボス突入（WARNING!!!!〜FINAL ROUND）演出中は、すべての
+   スキル持続タイマー（両壁・神威衝・時間凍結）を
+   一時停止する。物理（simTime）は止めず、発動中の期限だけを進行分
+   後ろへずらすことで残り秒数を凍結し、バトル再開と同時にカウントを
+   再開する。コンボ・バフ/デバフは updateBattleTimers 側で停止済み */
+ctx.battle.shiftSkillDeadlines = function shiftSkillDeadlines(d) {
+  if (d <= 0) return;
+  // 左壁・右壁・幻影壁・スリップと連動系4種もWAVE遷移・WARNING中は
+  // 残り時間を凍結する
+  ["leftWallUntil", "rightWallUntil", "phantomWallUntil", "slipUntil",
+   "critBuffUntil", "comboBoostUntil", "doubleCountUntil",
+   "allLaneUntil"].forEach(function (k) {
+    if (ctx.phys.state[k] > ctx.phys.state.simTime) ctx.phys.state[k] += d;
+  });
+  ctx.phys.shiftMagnetDeadlines(d); // 磁力塊の吸着・持続も凍結する
+  if (ctx.phys.state.godUntil > ctx.phys.state.simTime) ctx.phys.state.godUntil += d;
+  /* 台パンは1回一撃のため持続タイマーなし */
+  if (ctx.phys.state.stopUntil > ctx.phys.state.simTime) ctx.phys.state.stopUntil += d;
+};
+
+/* 発動中なら残り秒数（時間制）か 0（一回きりで実行中）、
+   発動していなければ -1 を返す。盤面一掃（sweepState）はスキルでは
+   ないため、終焉衝の表示には一切含まれない（終焉衝自体も単発扱いで
+   持続表示なし） */
+ctx.battle.skillRemain = function skillRemain(lane) {
+  var fx = ctx.save.partyMonster(lane).effect;
+  if (fx === "wall") {
+    // 両壁：両側とも生きている間だけ、短い側の残りを表示する
+    var lRem = ctx.phys.state.leftWallUntil - ctx.phys.state.simTime;
+    var rRem = ctx.phys.state.rightWallUntil - ctx.phys.state.simTime;
+    return (lRem > 0 && rRem > 0) ? Math.min(lRem, rRem) : -1;
+  }
+  if (fx === "leftWall") return ctx.phys.state.simTime < ctx.phys.state.leftWallUntil ? ctx.phys.state.leftWallUntil - ctx.phys.state.simTime : -1;
+  if (fx === "rightWall") return ctx.phys.state.simTime < ctx.phys.state.rightWallUntil ? ctx.phys.state.rightWallUntil - ctx.phys.state.simTime : -1;
+  if (fx === "phantomWall") return ctx.phys.state.simTime < ctx.phys.state.phantomWallUntil ? ctx.phys.state.phantomWallUntil - ctx.phys.state.simTime : -1;
+  if (fx === "slip" || fx === "frostBreak") return ctx.phys.state.simTime < ctx.phys.state.slipUntil ? ctx.phys.state.slipUntil - ctx.phys.state.simTime : -1;
+  if (fx === "critBuff") return ctx.phys.state.simTime < ctx.phys.state.critBuffUntil ? ctx.phys.state.critBuffUntil - ctx.phys.state.simTime : -1;
+  if (fx === "comboBoost") return ctx.phys.state.simTime < ctx.phys.state.comboBoostUntil ? ctx.phys.state.comboBoostUntil - ctx.phys.state.simTime : -1;
+  if (fx === "abyssDouble") return ctx.phys.state.simTime < ctx.phys.state.doubleCountUntil ? ctx.phys.state.doubleCountUntil - ctx.phys.state.simTime : -1;
+  if (fx === "infernoAll") return ctx.phys.state.simTime < ctx.phys.state.allLaneUntil ? ctx.phys.state.allLaneUntil - ctx.phys.state.simTime : -1;
+  if (fx === "moonlightHowl") return ctx.phys.state.simTime < ctx.phys.state.slipUntil ? ctx.phys.state.slipUntil - ctx.phys.state.simTime : -1;
+  /* 終焉衝は単発（1回）スキル扱い（Ver.2026-12-26-35）：押し出し後の
+     引き込み（約9秒、神威衝併用でも同様）の間、左上ピル・カード枠の
+     「発動中！」を出さない。押し出し〜引き込み物理と二重発火防止
+     ガード（endState／endQueued）は内部状態としてそのまま維持する */
+  if (fx === "endPusher") return -1;
+  if (fx === "godPusher") return ctx.phys.state.simTime < ctx.phys.state.godUntil ? ctx.phys.state.godUntil - ctx.phys.state.simTime : -1;
+  if (fx === "taipan") return -1; // 1回一撃（持続・再使用カウントダウンなし）
+  if (fx === "stop") return ctx.phys.state.simTime < ctx.phys.state.stopUntil ? ctx.phys.state.stopUntil - ctx.phys.state.simTime : -1;
+  if (fx === "moonVeil") return ctx.state.moonVeilRemain > 0 ? ctx.state.moonVeilRemain : -1;
+  if (fx === "magnet") return ctx.phys.magnetRemain();
+  if (fx === "seaQuake") return -1; // 単発扱い：ピル・カード「発動中！」なし
+  return -1; // 即時効果・バフ系はステータスピル側で表示する
+};
+
+ctx.battle.refreshSkillDisplay = function refreshSkillDisplay() {
+  /* スキルロック中はカードをタップ不可にする（見た目は変えず
+     pointer-events のみ。発動可否の最終判定は activateSkill 側） */
+  var locked = typeof ctx.battle.skillActivationLocked === "function" &&
+    ctx.battle.skillActivationLocked();
+  /* 左上バフピルの一元化（Ver.2026-12-26-34）：盤面系・ステータス系
+     ピルで表示する効果はレーン別ピルを出さず、同一効果は必ず1ピルのみ。
+     カード枠内の「残り◯.◯秒」は従来通り全レーンで表示する */
+  var boardPillEffects = { wall: 1, leftWall: 1, rightWall: 1,
+    phantomWall: 1, slip: 1, frostBreak: 1, moonlightHowl: 1,
+    critBuff: 1, comboBoost: 1, abyssDouble: 1, infernoAll: 1,
+    moonVeil: 1, magnet: 1 };
+  var lanePillSeen = {};
+  for (var i = 0; i < ctx.phys.LANE_COUNT; i++) {
+    /* 残り秒数は1回だけ計算し、カード表示と左上バッジで
+       同一のタイマー変数・同一の文字列を毎フレーム共有する
+       （神威衝重ね掛けでも表示がズレない） */
+    var rem = ctx.battle.skillRemain(i), active = rem >= 0;
+    var secText = rem > 0 ? rem.toFixed(1) + "秒" : "発動中";
+    ctx.state.laneEls[i].classList.toggle("active", active);
+    ctx.state.laneEls[i].classList.toggle("skill-locked", locked);
+    var ariaDis = locked ? "true" : "false";
+    if (ctx.state.laneEls[i].getAttribute("aria-disabled") !== ariaDis) {
+      ctx.state.laneEls[i].setAttribute("aria-disabled", ariaDis);
+    }
+    var text;
+    if (active && rem > 0) text = "残り" + secText;
+    else if (active) text = "発動中！";
+    else {
+      var laneMon2 = ctx.save.partyMonster(i);
+      text = laneMon2 && laneMon2.noSkill ? "スキルなし"
+        : ctx.state.laneStock[i] > 0 ? "タップで発動" : "ストックなし";
+    }
+    if (ctx.state.laneActionEls[i].textContent !== text) ctx.state.laneActionEls[i].textContent = text;
+    var laneFx = ctx.save.partyMonster(i).effect;
+    var showLanePill = active && !boardPillEffects[laneFx] &&
+      !lanePillSeen[laneFx];
+    if (showLanePill) lanePillSeen[laneFx] = 1;
+    ctx.state.skillPillEls[i].classList.toggle("show", showLanePill);
+    if (showLanePill && ctx.state.skillPillSecEls[i].textContent !== secText) {
+      ctx.state.skillPillSecEls[i].textContent = secText;
+    }
+  }
+  if (ctx.state.atkBuffPillEl) {
+    ctx.state.atkBuffPillEl.classList.toggle("show", ctx.state.atkBuffRemain > 0);
+    if (ctx.state.atkBuffRemain > 0) {
+      var bsec = ctx.state.atkBuffRemain.toFixed(1) + "秒";
+      if (ctx.state.atkBuffPillSecEl.textContent !== bsec) ctx.state.atkBuffPillSecEl.textContent = bsec;
+    }
+  }
+  if (ctx.state.takenPillEl) {
+    ctx.state.takenPillEl.classList.toggle("show", ctx.state.takenDebuffRemain > 0);
+    if (ctx.state.takenDebuffRemain > 0) {
+      var tsec = ctx.state.takenDebuffRemain.toFixed(1) + "秒";
+      if (ctx.state.takenPillSecEl.textContent !== tsec) ctx.state.takenPillSecEl.textContent = tsec;
+    }
+  }
+  if (ctx.state.barrierPillEl) {
+    ctx.state.barrierPillEl.classList.toggle("show", ctx.state.barrierActive);
+    if (ctx.state.barrierActive && ctx.state.barrierPillSecEl) {
+      /* ＋覚醒コノハは65%軽減（barrierRate=0.35）を正しく表示 */
+      var barrierText = Math.round((1 - ctx.state.barrierRate) * 100) + "%軽減";
+      if (ctx.state.barrierPillSecEl.textContent !== barrierText) {
+        ctx.state.barrierPillSecEl.textContent = barrierText;
+      }
+    }
+  }
+  if (ctx.state.guardPillEl) {
+    ctx.state.guardPillEl.classList.toggle("show", ctx.state.guardRemain > 0);
+    if (ctx.state.guardRemain > 0) {
+      var gsec = ctx.state.guardRemain.toFixed(1) + "秒";
+      if (ctx.state.guardPillSecEl.textContent !== gsec) ctx.state.guardPillSecEl.textContent = gsec;
+    }
+  }
+  if (ctx.state.moonVeilPillEl) {
+    ctx.state.moonVeilPillEl.classList.toggle("show", ctx.state.moonVeilRemain > 0);
+    if (ctx.state.moonVeilRemain > 0) {
+      var msec = ctx.state.moonVeilRemain.toFixed(1) + "秒";
+      if (ctx.state.moonVeilPillSecEl.textContent !== msec) {
+        ctx.state.moonVeilPillSecEl.textContent = msec;
+      }
+    }
+  }
+  /* 盤面系持続ピル（左壁・右壁・両壁・幻影壁・スリップ）。
+     期限は phys.state の simTime 基準なので、メニュー・カットイン・
+     スリープ中は表示秒数も止まる。両側とも生きている間は「両壁」
+     ピルにまとめ、片側だけの間は左壁／右壁ピルで示す */
+  (function () {
+    var nowT = ctx.phys.state.simTime;
+    var lRem = ctx.phys.state.leftWallUntil - nowT;
+    var rRem = ctx.phys.state.rightWallUntil - nowT;
+    var both = lRem > 0 && rRem > 0;
+    function boardPill(el, secEl, remain, show) {
+      if (!el) return;
+      el.classList.toggle("show", !!show);
+      if (show && secEl) {
+        var t = remain.toFixed(1) + "秒";
+        if (secEl.textContent !== t) secEl.textContent = t;
+      }
+    }
+    boardPill(ctx.state.leftWallPillEl, ctx.state.leftWallPillSecEl, lRem, lRem > 0 && !both);
+    boardPill(ctx.state.rightWallPillEl, ctx.state.rightWallPillSecEl, rRem, rRem > 0 && !both);
+    boardPill(ctx.state.bothWallPillEl, ctx.state.bothWallPillSecEl,
+      Math.min(lRem, rRem), both);
+    var phRem = ctx.phys.state.phantomWallUntil - nowT;
+    boardPill(ctx.state.phantomPillEl, ctx.state.phantomPillSecEl, phRem, phRem > 0);
+    var slRem = ctx.phys.state.slipUntil - nowT;
+    boardPill(ctx.state.slipPillEl, ctx.state.slipPillSecEl, slRem, slRem > 0);
+    /* バトル連動系持続ピル（クリ率UP／コンボ×2／2倍カウント／
+       全レーン連動）。期限は同じ simTime 基準で、メニュー・
+       カットイン・スリープ中は表示秒数も止まる */
+    var crRem = ctx.phys.state.critBuffUntil - nowT;
+    boardPill(ctx.state.critBuffPillEl, ctx.state.critBuffPillSecEl,
+      crRem, crRem > 0);
+    if (crRem > 0 && ctx.state.critBuffPillLabelEl) {
+      var crLabel = "クリ率UP+" +
+        Math.round(ctx.phys.state.critBuffBonus * 100) + "%";
+      if (ctx.state.critBuffPillLabelEl.textContent !== crLabel) {
+        ctx.state.critBuffPillLabelEl.textContent = crLabel;
+      }
+    }
+    var cbRem = ctx.phys.state.comboBoostUntil - nowT;
+    boardPill(ctx.state.comboBoostPillEl, ctx.state.comboBoostPillSecEl,
+      cbRem, cbRem > 0);
+    var dcRem = ctx.phys.state.doubleCountUntil - nowT;
+    boardPill(ctx.state.doubleCountPillEl, ctx.state.doubleCountPillSecEl,
+      dcRem, dcRem > 0);
+    var alRem = ctx.phys.state.allLaneUntil - nowT;
+    boardPill(ctx.state.allLanePillEl, ctx.state.allLanePillSecEl,
+      alRem, alRem > 0);
+    var mgRem = ctx.phys.magnetRemain();
+    boardPill(ctx.state.magnetPillEl, ctx.state.magnetPillSecEl,
+      mgRem, mgRem > 0);
+  })();
+  ctx.battle.updateSeaQuakeFx(); // 大海震の水演出をsimTime進行へ同期
+  var stopFxEl = document.getElementById("stopFx");
+  if (stopFxEl) stopFxEl.classList.toggle("show", ctx.phys.state.simTime < ctx.phys.state.stopUntil);
+  // 時間凍結発動中は全敵のカウントバッジをシアン発光＋時間凍結ラベルでロック表示
+  document.body.classList.toggle("stop-active", ctx.phys.state.simTime < ctx.phys.state.stopUntil);
+};
+
+/* 台パンの一撃衝撃（1回きり）。手前で落ちかけの銀コイン・引っかかった
+   スキルBOX・時限ボム・マグマ玉を一気に前へ跳ねさせる詰めの一撃 */
+ctx.battle.taipanShock = function taipanShock(scale) {
+  var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  ctx.phys.state.shakeAmp = (reduced ? 0.04 : 0.16) * (0.55 + 0.45 * scale);
+  ctx.phys.state.shakeUntil = performance.now() + 480;
+  var ring = document.getElementById("shockRing");
+  if (ring && !reduced) {
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  var frontZ = ctx.phys.pusherFrontZ();
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.dropping || b.shelfDrop || b.counted || b.sideFallen) return;
+    if (b.p[1] < -0.15 || b.p[2] > 1.35) return; // 受け皿・レーンの中は対象外
+    b.asleep = false; b.sleepT = 0;
+    /* 台を叩いた衝撃で跳ね上がり、放物線を描いて手前へ飛ぶ。
+       奥のコインほど高く・遠くへ、手前のコインは低く短く跳ねる。
+       着地先を台の範囲内（手前の縁の少し手前まで）に収めるよう、
+       上向きの初速から滞空時間を求め、それで手前向きの初速を決める。
+       横は中央寄りに戻す向きだけ付けて、横から落ちにくくする。 */
+    var z = b.p[2];
+    var backness = Math.max(0, Math.min(1, (0.9 - z) / 4.6)); // 一番奥で1、手前で0
+    var vy, targetZ;
+    if (b.kind === "ball") {
+      vy = (3.0 + 0.9 * backness) * (0.62 + 0.38 * scale); // 球は弾んで転がり、手前へ寄る
+      targetZ = Math.min(z + (0.45 + 1.15 * backness) * scale, 1.05);
+    } else if (b.kind === "box") {
+      /* スキルBOX・時限ボム・マグマ玉・黒曜石：引っかかりを外して
+         手前へ大きく跳ねさせる（手前寄りなら落下口を越える位置まで） */
+      vy = (3.0 + 0.7 * backness) * (0.65 + 0.35 * scale);
+      targetZ = Math.min(z + (0.55 + 0.75 * backness) * scale, 1.28);
+      if (z > 0.35) targetZ = Math.max(targetZ, 1.22);
+    } else {
+      vy = (4.6 + 2.0 * backness + Math.random() * 0.35) * (0.62 + 0.38 * scale); // 頂点は約0.45〜0.95（コインの直径弱）
+      var travel = (0.75 + 2.55 * Math.pow(backness, 1.15)) * (0.55 + 0.45 * scale);
+      targetZ = Math.min(z + travel, 0.95); // 落下口の少し手前に着地して雪崩につなげる
+      if (z > 0.35) targetZ = Math.max(targetZ, Math.min(z + 0.85, 1.28)); // 落ちかけは一気に落とす
+    }
+    targetZ = Math.max(targetZ, z + 0.30);
+    // 着地する高さの見積もり：プッシャーの上から下の台へ移る分は段差を引く
+    var crossing = z < frontZ && targetZ > frontZ;
+    var yLand = Math.max(0.10, Math.min(1.15, b.p[1] - (crossing ? ctx.phys.shelfTop() : 0)));
+    var dropH = Math.max(0, b.p[1] - yLand);
+    var flyT = (vy + Math.sqrt(vy * vy + 2 * (-ctx.phys.GRAV) * dropH)) / (-ctx.phys.GRAV);
+    var vz = Math.min(5.0, (targetZ - z) / flyT);
+    var targetX = Math.max(-1.95, Math.min(1.95, b.p[0]));
+    var vx = (targetX - b.p[0]) / flyT * 0.85 + (Math.random() - 0.5) * 0.15;
+    b.v = [vx, vy, vz];
+    b.w = [(Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8];
+    b.taipanFlyUntil = ctx.phys.state.simTime + flyT * 0.92;
+    b.taipanQ = b.kind === "coin" ? ctx.phys.flatQuat(b) : null;
+  });
+};
+ // 現在再生中のカットイン長（スリープ残り計算用）
+/* 透過立ち絵＋属性別CSSアニメ合成カットイン（Ver.2026-12-26-26）。
+   1体計約1.0秒（スライドイン0.15→タメ0.7→スライドアウト0.15）、
+   通常クエスト・ソロPTM共通。画面タップで即スキップできるため
+   PTMでもテンポを損なわない。カットイン中のPTMタイマー停止は維持 */
+ctx.battle.cutinDurationMs = function cutinDurationMs() {
+  return 1000;
+};
+
+ctx.battle.cancelCutin = function cancelCutin() {
+  ctx.state.cutinToken++;
+  if (ctx.state.cutinTimer) { clearTimeout(ctx.state.cutinTimer); ctx.state.cutinTimer = null; }
+  ctx.state.cutinAnims.forEach(function (a) { a.cancel(); });
+  ctx.state.cutinAnims = [];
+  var wrap = document.getElementById("cutin");
+  if (wrap) wrap.classList.remove("play", "short", "el-fire", "el-water",
+    "el-wood", "el-light", "el-dark");
+  ctx.state.cutinActive = false;
+  if (typeof ctx.state.isSkillCutinActive !== "undefined") ctx.state.isSkillCutinActive = false;
+  ctx.state.cutinLane = -1;
+  ctx.state.cutinComboRemain = 0;
+  if (typeof ctx.state.pendingSkillTimers !== "undefined") {
+    ctx.state.pendingSkillTimers.forEach(function (t) { clearTimeout(t); });
+    ctx.state.pendingSkillTimers.length = 0;
+  }
+};
+
+ctx.battle.playCutin = function playCutin(lane, token, durMs) {
+  var wrap = document.getElementById("cutin");
+  var img = document.getElementById("cutinImg");
+  var mon = ctx.save.partyMonster(lane);
+  ctx.state.cutinAnims.forEach(function (a) { try { a.cancel(); } catch (e) {} });
+  ctx.state.cutinAnims = [];
+  // 立ち絵＋テキストはデータ定義から自動描画（全エリア共通）
+  img.src = mon.battleSprite;
+  img.alt = mon.name + " " + mon.skillName;
+  img.style.filter = "";
+  var fb = document.getElementById("cutinFallback");
+  if (fb) {
+    fb.querySelector(".cf-name").textContent = mon.name;
+    fb.querySelector(".cf-skill").textContent = mon.skillName;
+    fb.style.display = "none";
+  }
+  img.style.visibility = "visible";
+  img.onerror = function () { // 立ち絵が読めない時だけ名前＋スキル名枠へ
+    img.style.visibility = "hidden";
+    if (fb) fb.style.display = "grid";
+  };
+  document.getElementById("cutinName").textContent = mon.name;
+  document.getElementById("cutinRarity").textContent = ctx.save.rarityLabel(mon);
+  document.getElementById("cutinSkillName").textContent = mon.skillName;
+  document.getElementById("cutinSkillDesc").textContent = ctx.save.skillDescEff(mon);
+  wrap.style.setProperty("--ci-dur", (durMs || 1000) + "ms");
+  wrap.classList.remove("play", "short", "el-fire", "el-water",
+    "el-wood", "el-light", "el-dark");
+  void wrap.offsetWidth; // CSSアニメーションを最初から再生する
+  /* 大海震は水・蒼、獄炎引力は赤・橙の演出色（属性自体は現行維持） */
+  var cutinEl = mon.effect === "seaQuake" ? "water"
+    : mon.effect === "magnet" ? "fire" : mon.element;
+  wrap.classList.add("el-" + cutinEl, "play");
+  void wrap.offsetWidth; // アニメーション生成を確定してから収集する
+  ctx.audio.cutinSound(); // カットイン出現の瞬間にスキル発動SE（se_01）
+  /* メニュー完全一時停止・スリープ凍結で止められるよう、CSSアニメも
+     WAAPI Animation として一括収集する（pause/play/cancel 共通経路） */
+  if (wrap.getAnimations) {
+    ctx.state.cutinAnims = wrap.getAnimations({ subtree: true });
+  }
+};
+
+/* カットイン終了と同時にスキル効果を発動し、バトルを再開する。
+   実時間で進む表示系タイマー（コンボ途切れ・レーン発光・ポケットへ
+   沈む動き・長押し判定）は停止していた分だけ後ろへずらす */
+ctx.battle.endCutin = function endCutin(token, lane) {
+  if (token !== ctx.state.cutinToken) return;
+  if (ctx.state.cutinTimer) { clearTimeout(ctx.state.cutinTimer); }
+  ctx.state.cutinTimer = null;
+  ctx.state.cutinAnims = [];
+  /* 戻すのはカットイン側のフラグだけ。WAVE遷移・クリア進行の
+     フラグやタイマーには触れず、進行中の遷移を上書きしない */
+  ctx.state.cutinActive = false;
+  ctx.state.isSkillCutinActive = false;
+  ctx.state.cutinLane = -1;
+  var wrap = document.getElementById("cutin");
+  if (wrap) wrap.classList.remove("play", "short", "el-fire", "el-water",
+    "el-wood", "el-light", "el-dark");
+  var dur = performance.now() - ctx.state.cutinStartedAt;
+  if (ctx.state.combo > 0 && ctx.state.cutinComboRemain > 0) {
+    ctx.state.lastFallAt = performance.now() -
+      (ctx.battle.comboWindowMs() - ctx.state.cutinComboRemain);
+    clearTimeout(ctx.state.comboResetTimer);
+    ctx.state.comboResetTimer = setTimeout(function () {
+      ctx.state.combo = 0;
+      document.body.classList.remove("fever");
+    }, ctx.state.cutinComboRemain);
+  }
+  // ヒットコンボ・バフの残り時間はフレーム側で止まっていた分、そのまま再開する
+  ctx.state.cutinComboRemain = 0;
+  ctx.phys.laneFlashUntil.forEach(function (v, i) { ctx.phys.laneFlashUntil[i] = v ? v + dur : v; });
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.countedAt) b.countedAt += dur;
+    if (b.removeAt) b.removeAt += dur;
+  });
+  for (var pid in ctx.state.activePointers) {
+    ctx.state.activePointers[pid].startAt += dur;
+    ctx.state.activePointers[pid].lastDropAt += dur;
+  }
+  if (ctx.phys.state.shakeUntil > ctx.state.cutinStartedAt) ctx.phys.state.shakeUntil += dur;
+  if (ctx.phys.state.pusherGlowUntil > ctx.state.cutinStartedAt) ctx.phys.state.pusherGlowUntil += dur;
+  ctx.audio.skillSe(lane); // スキル別SEは効果発動と同時
+  ctx.battle.applySkillEffect(lane);
+  ctx.battle.refreshSkillDisplay();
+};
+
+/* 画面座標に浮かぶ文字（回復量・バフ・バリア等のフィードバック） */
+ctx.battle.floatFx = function floatFx(text, x, y, color) {
+  var layer = document.getElementById("fxLayer");
+  if (!layer) return;
+  /* 端レーン（1・5レーン）でも文字が見切れないよう、文字幅の半分＋
+     余白を確保して画面幅内へクランプする（拡大アニメ分も見込む） */
+  var vw = document.documentElement.clientWidth || window.innerWidth || 375;
+  var half = Math.min(vw / 2 - 6, (String(text).length * 12.5 + 10) * 1.15);
+  x = Math.max(half + 6, Math.min(vw - half - 6, x));
+  var el = document.createElement("div");
+  el.className = "dmg heal";
+  el.textContent = text;
+  el.style.left = x + "px";
+  el.style.top = y + "px";
+  if (color) el.style.color = color;
+  layer.appendChild(el);
+  if (el.animate) {
+    el.animate([
+      { transform: "translate(-50%,-50%) scale(.7)", opacity: 0 },
+      { transform: "translate(-50%,-110%) scale(1.15)", opacity: 1, offset: 0.3 },
+      { transform: "translate(-50%,-200%) scale(1)", opacity: 0 }
+    ], { duration: 950, easing: "ease-out" }).onfinish = function () { el.remove(); };
+  } else setTimeout(function () { el.remove(); }, 950);
+};
+
+ctx.battle.floatOverCard = function floatOverCard(lane, text, color) {
+  var r = ctx.state.laneEls[lane].getBoundingClientRect();
+  ctx.battle.floatFx(text, r.left + r.width / 2, r.top - 4, color);
+};
+
+ctx.battle.floatOverEnemy = function floatOverEnemy(idx, text, color) {
+  var el = document.getElementById("enemy" + idx);
+  if (!el) return;
+  var r = el.getBoundingClientRect();
+  ctx.battle.floatFx(text, r.left + r.width / 2, r.top + r.height * 0.3, color);
+};
+
+/* パーティ回復（最大HPに対する割合）。回復量をHPバー上に表示 */
+ctx.battle.healParty = function healParty(rate) {
+  var amount = Math.floor(ctx.save.PARTY_MAX_HP * rate);
+  var actual = Math.min(amount, ctx.save.PLAYER_MAX_HP - ctx.state.playerHp);
+  ctx.state.playerHp += actual;
+  ctx.battle.updatePlayerHp();
+  var wrap = document.getElementById("playerHp");
+  if (wrap) {
+    var r = wrap.getBoundingClientRect();
+    ctx.battle.floatFx(actual > 0 ? "+" + ctx.battle.fmtNum(actual) : "HP MAX",
+      r.left + r.width / 2, r.top - 6, "#69f0ae");
+  }
+};
+
+/* スキルで盤面のランダム位置へコインを降らせる（敵カウントは減らない） */
+ctx.battle.rainSkillCoins = function rainSkillCoins(lane, n) {
+  var r = ctx.state.laneEls[lane].getBoundingClientRect();
+  var origin = { x: r.left + r.width / 2, y: r.top };
+  for (var i = 0; i < n; i++) {
+    ctx.state.pendingBonusCoins++; // 落下待ちとして記録（スリープ復元で降らせ直す）
+    (function (k) {
+      ctx.battle.battleLater(function () {
+        ctx.state.pendingBonusCoins = Math.max(0, ctx.state.pendingBonusCoins - 1);
+        if (!ctx.state.battleOver) ctx.battle.dropCoin(-2.2 + Math.random() * 4.4, true, origin);
+      }, k * 110);
+    })(i);
+  }
+};
+
+/* ミニシェイクの弱めの台揺らし：軽いシェイク＋コインが少し跳ねる
+   （覚醒は scale で揺れ強化） */
+ctx.battle.weakTableShake = function weakTableShake(scale) {
+  scale = scale || 1;
+  var reduced = window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+    (reduced ? 0.02 : 0.06) * scale);
+  ctx.phys.state.shakeUntil = performance.now() + 420;
+  var ring = document.getElementById("shockRing");
+  if (ring && !reduced) {
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.dropping || b.shelfDrop || b.counted || b.sideFallen) return;
+    if (b.p[1] < -0.15 || b.p[2] > 1.35) return;
+    b.asleep = false; b.sleepT = 0;
+    b.v[1] += (1.3 + Math.random() * 0.5) * scale;
+    b.v[2] += (0.3 + Math.random() * 0.2) * scale;
+  });
+};
+
+/* カットイン終了と同時に炸裂する盤面効果。時間制スキルの残り時間は
+   すべて simTime 基準で、カットイン終了時点から数える。
+   バフ・デバフ（10秒）は残り秒数カウンタで、カットイン・WAVE移行中は
+   フレーム側で止まる。重ねがけは10秒にリセット */
+/* アビス・ダブルの大波動：盤面のコインを手前へ押し出す
+   （覚醒は scale で波動強化。バレルプッシュの代替波動は既定1） */
+ctx.battle.anchorWave = function anchorWave(scale) {
+  scale = scale || 1;
+  var reduced = window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+    (reduced ? 0.03 : 0.09) * scale);
+  ctx.phys.state.shakeUntil = performance.now() + 500;
+  var ring = document.getElementById("shockRing");
+  if (ring && !reduced) {
+    ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
+  }
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.dropping || b.shelfDrop || b.counted || b.sideFallen) return;
+    if (b.p[1] < -0.15 || b.p[2] > 1.35) return;
+    b.asleep = false; b.sleepT = 0;
+    b.v[1] += (b.kind === "box" ? 0.9 : 1.7) * scale;
+    b.v[2] += (b.kind === "box" ? 0.7 : 1.5) * scale;
+    b.v[0] += -b.p[0] * 0.18; // 中央へ寄せて横落ちを防ぐ
+  });
+};
+
+/* 大海震の水・蒼・白波演出（Ver.2026-12-26-39）：黄色い波紋は使わず、
+   simTime 進行に連動して蒼い大波が手前→奥へ駆け上がり、引き潮で
+   蒼白い水流が奥→手前へ戻る。メニュー・カットイン・スリープ・
+   敵攻撃ロック中は simTime／開始時刻が止まるため演出位置も凍結する */
+ctx.battle.updateSeaQuakeFx = function updateSeaQuakeFx() {
+  var el = document.getElementById("seaQuakeFx");
+  if (!el) return;
+  var sq = ctx.phys.state.seaQuake;
+  if (!sq || ctx.phys.state.simTime >= sq.until) {
+    if (el.style.opacity !== "0") el.style.opacity = "0";
+    return;
+  }
+  var reduced = window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var t = ctx.phys.state.simTime - sq.startAt;
+  var band = el.firstElementChild, foam = el.lastElementChild;
+  if (t < sq.waveDur) {
+    var u = t / sq.waveDur;
+    el.style.opacity = String((reduced ? 0.35 : 0.85) *
+      Math.sin(Math.PI * Math.min(1, u * 1.05)));
+    if (band) band.style.bottom = (u * 78 - 8) + "%";
+    if (foam) foam.style.bottom = (u * 78 - 2) + "%";
+  } else {
+    var eu = Math.min(1, (t - sq.waveDur) / (sq.until - sq.waveUntil));
+    el.style.opacity = String((reduced ? 0.35 : 0.9) *
+      Math.min(1, eu / 0.12) * (1 - eu * 0.55));
+    if (band) band.style.bottom = (70 - eu * 82) + "%";
+    if (foam) foam.style.bottom = (76 - eu * 82) + "%";
+  }
+};
+
+
+/* ===== 盤面・連動系スキル基盤（Ver.2026-12-26-31 / A-1） =====
+   新規持続（左壁・右壁・幻影壁・スリップ）の期限はすべて
+   phys.state の simTime 基準で一元管理する。歯車メニュー・
+   カットイン・スリープ中は simTime が止まり、WAVE遷移・WARNING中は
+   shiftSkillDeadlines が期限をずらすため、残り時間は巻き戻らない。
+   重ね掛けは Math.max で延長保護（短い時間で上書きしない） */
+ctx.battle.extendBoardTimer = function extendBoardTimer(key, dur) {
+  ctx.phys.state[key] = Math.max(ctx.phys.state[key],
+    ctx.phys.state.simTime + dur);
+};
+ctx.battle.wakeEdgeBodies = function wakeEdgeBodies(side) {
+  ctx.phys.bodies.forEach(function (b) {
+    if (side === 0 ? Math.abs(b.p[0]) > 1.9 : b.p[0] * side > 1.9) {
+      b.asleep = false; b.sleepT = 0;
+    }
+  });
+};
+/* お宝ポン！：珠・スキルBOX・結晶を摩擦1.10と周囲コインの重みに
+   負けない上＋手前インパルスで跳ねさせ、1〜2枚分手前へ前進させる
+   （覚醒は跳ね上げ強化。Ver.2026-12-26-34で力不足を解消）。
+   着地目標から滞空時間を逆算して手前速度を決め、速度クランプと
+   境界ガードで盤面外・横穴へ吹き飛ばないようにする。
+   埋もれたお宝の逃げ道を作るため、近くの銀コインも軽く跳ねさせる */
+ctx.battle.treasurePon = function treasurePon(awk) {
+  var scale = awk ? 1.30 : 1;
+  var reduced = window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, reduced ? 0.015 : 0.04);
+  ctx.phys.state.shakeUntil = performance.now() + 360;
+  var targets = ctx.phys.bodies.filter(function (b) {
+    var target = b.kind === "ball" || ctx.battle.isSkillBoxBody(b) || b.isCrystal;
+    return target && !b.magnetMember && !b.ponHop && !b.dropping && !b.shelfDrop &&
+      !b.counted && !b.sideFallen && b.p[1] >= -0.15 && b.p[2] <= 1.35;
+  });
+  // 周囲のコインを軽く浮かせて、お宝が山に押し戻されないようにする
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.kind !== "coin" || b.magnetMember || b.dropping || b.shelfDrop ||
+        b.counted || b.sideFallen) return;
+    var near = targets.some(function (t) {
+      var dx = b.p[0] - t.p[0], dz = b.p[2] - t.p[2];
+      return dx * dx + dz * dz < 1.15;
+    });
+    if (!near) return;
+    b.asleep = false; b.sleepT = 0;
+    b.v[1] = Math.max(b.v[1], 2.25 * scale);
+    b.v[2] = Math.max(b.v[2], 1.25 * scale);
+  });
+  targets.forEach(function (b) {
+    var dz = (1.30 + Math.random() * 0.25) * (awk ? 1.32 : 1);
+    ctx.phys.startPonHop(b, dz, awk);
+  });
+  return targets.length;
+};
+/* ギミックその場コイン化：時限ボム／マグマ玉を各3枚（覚醒5枚）の
+   銀コインへその位置で変換し、生成コインを返す（大海震は直後の
+   揺らし、獄炎引力は直後の吸着へそのまま含めるため）。盤面160枚
+   上限を守る */
+ctx.battle.convertGimmickInPlace = function convertGimmickInPlace(lane, magma, per) {
+  var targets = ctx.battle.activeBombs().filter(function (x) {
+    return (magma ? !!x.isMagma : !x.isMagma) && !x.magnetMember;
+  });
+  var born = [];
+  var coinCount = ctx.phys.bodies.filter(function (x) {
+    return x.kind === "coin";
+  }).length;
+  targets.forEach(function (t) {
+    var bx = t.p[0], by = Math.max(t.p[1], 0.35), bz = t.p[2];
+    var idx = ctx.phys.bodies.indexOf(t);
+    if (idx >= 0) ctx.phys.bodies.splice(idx, 1);
+    ctx.phys.scene.remove(t.mesh);
+    for (var i = 0; i < per && coinCount < ctx.phys.MAX_COINS; i++) {
+      var ang = i / per * Math.PI * 2;
+      var c = ctx.phys.spawnCoin(
+        Math.max(-2.55, Math.min(2.55, bx + Math.cos(ang) * 0.34)),
+        by + 0.12 + i * 0.05,
+        Math.max(-2.60, Math.min(1.30, bz + Math.sin(ang) * 0.34)), 0.4);
+      born.push(c); coinCount++;
+    }
+  });
+  if (targets.length) {
+    if (!ctx.battle.activeBombs().length) ctx.battle.hideGimmickSign();
+    ctx.battle.floatOverCard(lane,
+      (magma ? "マグマ一掃×" : "ボム解除×") + targets.length,
+      magma ? "#ff8a65" : "#7df9ff"); // 大海震は水・蒼、獄炎引力は赤・橙
+    if (typeof ctx.audio.playInsertSound === "function") {
+      ctx.audio.playInsertSound();
+    }
+  }
+  return born;
+};
+/* 獄炎引力（立体球体マグネット）：まずマグマ玉を一掃してコイン化し、
+   その直後に生成コイン・銀コイン・3色珠・スキルBOX・結晶を炎の
+   コアへ吸着させる（マグマ玉は塊へ混入しない） */
+ctx.battle.magnetPull = function magnetPull(awk, lane) {
+  var born = ctx.battle.convertGimmickInPlace(lane, true, awk ? 5 : 3);
+  return ctx.phys.startMagnetCore(awk, born);
+};
+/* エリアギミック特効：盤面の時限ボム／マグマ玉をすべて消去し、
+   1個につき指定枚数の銀コインを盤面へ降らせる。対象が無い
+   ステージでもエラーにせず0を返し、通常効果だけが発動する */
+ctx.battle.convertGimmickToCoins = function convertGimmickToCoins(lane, magma, per) {
+  var targets = ctx.battle.activeBombs().filter(function (b) {
+    return magma ? !!b.isMagma : !b.isMagma;
+  });
+  if (!targets.length) return 0;
+  targets.forEach(function (b) {
+    var idx = ctx.phys.bodies.indexOf(b);
+    if (idx >= 0) ctx.phys.bodies.splice(idx, 1);
+    ctx.phys.scene.remove(b.mesh);
+  });
+  if (!ctx.battle.activeBombs().length) ctx.battle.hideGimmickSign();
+  ctx.battle.rainSkillCoins(lane, targets.length * per);
+  ctx.battle.floatOverCard(lane,
+    (magma ? "マグマ消去×" : "ボム解除×") + targets.length, "#ffe95e");
+  return targets.length;
+};
+/* スリップ発動：期限を延長保護で更新し、眠った山も滑り出せるよう起こす */
+ctx.battle.startSlip = function startSlip(dur) {
+  ctx.battle.extendBoardTimer("slipUntil", dur);
+  ctx.battle.wakeBoardBodies();
+};
+/* クリ率UP発動：期限とボーナスとも Math.max 保護で、長い残時間・
+   大きいボーナスを短い／弱い再発動で上書きしない */
+ctx.battle.startCritBuff = function startCritBuff(dur, bonus) {
+  if (ctx.battle.critBuffActive()) {
+    ctx.phys.state.critBuffBonus =
+      Math.max(ctx.phys.state.critBuffBonus, bonus);
+  } else {
+    ctx.phys.state.critBuffBonus = bonus;
+  }
+  ctx.battle.extendBoardTimer("critBuffUntil", dur);
+};
+/* ボム導火線延長：盤面の全時限ボム（マグマ玉は対象外）の残り
+   導火線を指定秒数延ばす。ボムが無いステージでは0を返す */
+ctx.battle.extendBombFuses = function extendBombFuses(lane, sec) {
+  var targets = ctx.battle.activeBombs().filter(function (b) {
+    return !b.isMagma;
+  });
+  targets.forEach(function (b) { b.bombRemain += sec; });
+  if (targets.length) {
+    ctx.battle.floatOverCard(lane, "導火線+" + sec + "秒", "#7df9ff");
+  }
+  return targets.length;
+};
+/* 凍結クラッシュ進捗加算：凍結中のみ進捗を指定枚数加算し、必要
+   枚数（6枚）に到達したら即座に氷結クラッシュを発動する */
+ctx.battle.addFreezeProgress = function addFreezeProgress(lane, n) {
+  if (!ctx.battle.freezeActive()) return false;
+  ctx.state.snowState.freezeInserts += n;
+  if (ctx.state.snowState.freezeInserts >= 6) {
+    ctx.battle.iceCrash(lane);
+  } else {
+    ctx.battle.floatOverCard(lane,
+      "凍結進捗 " + ctx.state.snowState.freezeInserts + "/6", "#bffcff");
+  }
+  return true;
+};
+/* 敵全体の攻撃カウント延長（攻撃モーション中は着弾後のリセット値
+   へ繰り越して無効化しない） */
+ctx.battle.delayAllEnemies = function delayAllEnemies(n) {
+  for (var di = 0; di < 3; di++) {
+    var e = ctx.state.enemies[di];
+    if (!e || !e.alive) continue;
+    if (e.isAttacking && e.attack) e.attack.extraTurn += n;
+    else e.turn += n;
+    ctx.battle.updateEnemyUi(di);
+    ctx.battle.floatOverEnemy(di, "カウント+" + n, "#ce93d8");
+  }
+};
+
+ctx.battle.applySkillEffect = function applySkillEffect(lane) {
+  var mon = ctx.save.partyMonster(lane), fx = mon.effect;
+  /* ＋覚醒のスキル性能UP（汎用ルール）：持続+1.5秒／
+     コイン生成+2枚／台パン衝撃+25%／カウント遅延+1／回復+20%。
+     確定値を持つ効果は duration／awakenDuration 等の個別値が優先。
+     全37体ともスキルから直接ダメージは与えない（Ver.2026-12-26-32） */
+  var awk = ctx.save.isAwakened(mon.id);
+  var durB = ctx.save.awakenDurBonus(mon), delayB = ctx.save.awakenDelayBonus(mon);
+  var sCoins = ctx.save.effSkillCoins(mon);
+  var sHeal = ctx.save.effHealRate(mon);
+  if (fx === "wall") {            // 両壁：左右両方の期限を更新（10秒、覚醒11.5秒）
+    ctx.battle.extendBoardTimer("leftWallUntil", 10 + durB);
+    ctx.battle.extendBoardTimer("rightWallUntil", 10 + durB);
+    ctx.battle.wakeEdgeBodies(0);
+  } else if (fx === "endPusher") { // 終焉衝：一番奥まで引き込んでから一気に貫く（一回きり）
+    // プッシャー先端の黄金発光は、引き込みから押し出し終わりまで続ける
+    if (ctx.phys.state.endState) { ctx.phys.state.endQueued++; ctx.phys.state.endQueuedPower = awk ? 1.2 : 1;
+      ctx.phys.state.pusherGlowUntil = performance.now() + 9000; }
+    else ctx.phys.state.pusherGlowUntil = performance.now() + ctx.phys.startEndPusher(awk ? 1.2 : 1);
+    ctx.phys.state.shakeAmp = 0.05; ctx.phys.state.shakeUntil = performance.now() + 320;
+    ctx.battle.floatOverCard(lane, "終焉衝！", "#b388ff");
+  } else if (fx === "godPusher") { // 神威衝：10秒、速さ2倍＋手前へ大きく出る
+    ctx.phys.state.godUntil = ctx.phys.state.simTime + 10 + durB;
+    ctx.phys.state.pusherGlowUntil = performance.now() + (10 + durB) * 1000;
+    ctx.phys.state.shakeAmp = 0.04; ctx.phys.state.shakeUntil = performance.now() + 320;
+    ctx.battle.floatOverCard(lane, "神威衝！", "#ffe082");
+  } else if (fx === "taipan") {    // 台パン：1回きりの一撃衝撃（持続なし）
+    ctx.phys.state.taipanUntil = -1;
+    ctx.phys.state.taipanNextShock = -1;
+    ctx.battle.taipanShock(1.15 * (awk ? 1.25 : 1)); // 台パン衝撃+25%
+    ctx.battle.floatOverCard(lane, "台パン!!", "#ff8a80");
+    if (typeof ctx.battle.iceCrash === "function") ctx.battle.iceCrash(lane); // 凍結中は氷結クラッシュ
+  } else if (fx === "stop") {      // 時間凍結：5秒間、敵の攻撃カウント停止＋長押し自動連打解禁（プッシャーは通常通り）
+    ctx.phys.state.stopUntil = ctx.phys.state.simTime + 5 + durB;
+    ctx.battle.floatOverCard(lane, "時間凍結！", "#7df9ff");
+  } else if (fx === "critBuff") {  // ひのこヒート：8.0秒（覚醒9.5秒）クリ率+30%（覚醒+35%）＋コイン2枚（覚醒4枚）
+    ctx.battle.startCritBuff(awk ? mon.awakenDuration : mon.duration,
+      awk ? mon.awakenCritBonus : mon.critBonus);
+    ctx.battle.floatOverCard(lane,
+      "クリ率UP+" + Math.round((awk ? mon.awakenCritBonus : mon.critBonus) * 100) + "%",
+      "#ff8a65");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "comboBoost") { // コンボブースト：10.0秒（覚醒12.0秒＋コイン2枚）維持約2.5秒・落下+2
+    ctx.battle.extendBoardTimer("comboBoostUntil",
+      awk ? mon.awakenDuration : mon.duration);
+    ctx.battle.floatOverCard(lane, "コンボ×2！", "#ffb74d");
+    if (ctx.state.combo > 0) { // 進行中のコンボも約2.5秒維持へ延ばす
+      ctx.state.lastFallAt = performance.now();
+      clearTimeout(ctx.state.comboResetTimer);
+      ctx.state.comboResetTimer = setTimeout(function () {
+        ctx.state.combo = 0;
+        document.body.classList.remove("fever");
+      }, ctx.battle.comboWindowMs());
+    }
+    if (sCoins > 0) ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "heal") {      // しずくヒール
+    ctx.battle.healParty(sHeal);
+  } else if (fx === "healCoins") { // タイダルヒール：回復＋コイン3枚
+    ctx.battle.healParty(sHeal);
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "coinRain") {  // コインドロップ／ゴールドシャワー
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "barrier") {   // リーフバリア（覚醒は65%軽減）
+    ctx.state.barrierActive = true;
+    ctx.state.barrierRate = awk ? 0.35 : 0.5;
+    ctx.battle.floatOverCard(lane, "バリア！", "#69f0ae");
+  } else if (fx === "atkBuff") {   // クラッシュエール（ココガニ）
+    ctx.state.atkBuffRemain = 10 + durB;
+    ctx.battle.floatOverCard(lane, "クラッシュエール！", "#a5d6a7");
+  } else if (fx === "takenDebuff") { // シャドウカース
+    ctx.state.takenDebuffRemain = 10 + durB;
+    ctx.battle.floatOverCard(lane, "被ダメージUP!", "#ce93d8");
+  } else if (fx === "treasurePon") { // お宝ポン！：珠・BOX・結晶を跳ね上げ＋コイン3枚（覚醒は跳ね強化＋5枚）
+    ctx.battle.treasurePon(awk);
+    ctx.battle.floatOverCard(lane, "お宝ポン！", "#7df9ff");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "leftWall") { // 左壁：12秒（覚醒14秒）＋コイン3枚（覚醒5枚）
+    ctx.battle.extendBoardTimer("leftWallUntil", awk ? mon.awakenDuration : mon.duration);
+    ctx.battle.wakeEdgeBodies(-1);
+    ctx.battle.floatOverCard(lane, "左壁！", "#69f0ae");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "magnet") { // 獄炎引力：マグマ一掃→炎コアへ集めて一体塊で押し出す（1個3枚、覚醒は範囲・上限拡大＋5枚）
+    ctx.battle.magnetPull(awk, lane);
+    ctx.battle.floatOverCard(lane, "獄炎引力！", "#ff8a65");
+  } else if (fx === "abyssDouble") { // アビス・ダブル：5.0秒（覚醒6.5秒）2倍カウント＋大波動（覚醒は波動強化）
+    ctx.battle.extendBoardTimer("doubleCountUntil",
+      awk ? mon.awakenDuration : mon.duration);
+    ctx.battle.floatOverCard(lane, "2倍カウント！", "#4dd0e1");
+    ctx.battle.anchorWave(awk ? 1.3 : 1);
+  } else if (fx === "bombPeck") {  // ボムつつき：コイン3枚（覚醒5枚）＋導火線+4秒（覚醒+6秒）
+    ctx.battle.rainSkillCoins(lane, sCoins);
+    ctx.battle.extendBombFuses(lane, awk ? 6 : 4);
+  } else if (fx === "barrelPush") { // バレルプッシュ：プッシャー1回前進（覚醒は強化）＋コイン2枚（覚醒4枚）
+    if (ctx.phys.state.endState || ctx.phys.state.sweepState) {
+      ctx.battle.anchorWave(); // エンド／一掃制御中は波動で代替し、制御を壊さない
+    } else {
+      ctx.phys.state.barrelPushAmp = awk ? 0.48 : 0.38;
+      ctx.phys.state.barrelPushStart = ctx.phys.state.simTime;
+      ctx.phys.state.pusherGlowUntil = performance.now() + 900;
+      ctx.battle.floatOverCard(lane, "プッシャー前進！", "#ffb74d");
+    }
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "miniShake") { // ミニシェイク：軽い揺らし（覚醒は強化）＋コイン2枚（覚醒4枚）
+    ctx.battle.weakTableShake(awk ? 1.3 : 1);
+    ctx.battle.floatOverCard(lane, "ミニシェイク！", "#ffab91");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "sumiHide") {  // スミかくし：敵全体カウント+2（覚醒+3）
+    ctx.battle.delayAllEnemies(2 + delayB);
+    ctx.battle.floatOverCard(lane, "スミかくし！", "#ce93d8");
+  } else if (fx === "magmaCool") { // マグマクール：最大HP25%回復（覚醒32%）＋マグマ消去コイン化（1個3枚、覚醒5枚）
+    ctx.battle.healParty(sHeal);
+    ctx.battle.convertGimmickToCoins(lane, true,
+      awk ? mon.awakenConvertCoins : mon.convertCoins);
+  } else if (fx === "rightWall") { // 右壁：12秒（覚醒14秒）＋コイン3枚（覚醒5枚）
+    ctx.battle.extendBoardTimer("rightWallUntil", awk ? mon.awakenDuration : mon.duration);
+    ctx.battle.wakeEdgeBodies(1);
+    ctx.battle.floatOverCard(lane, "右壁！", "#7df9ff");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "seaQuake") { // 大海震：ボム即解除（1個3枚／覚醒5枚）→専用状態でプッシャー停止→大波タメ→引き潮（追加コインなし・単発扱い）
+    ctx.battle.convertGimmickInPlace(lane, false,
+      awk ? mon.awakenConvertCoins : mon.convertCoins);
+    ctx.phys.startSeaQuake(awk);
+    var sqReduced = window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+      sqReduced ? 0.02 : 0.055);
+    ctx.phys.state.shakeUntil = performance.now() + 650;
+    ctx.battle.floatOverCard(lane, "大海震！", "#4dd0e1");
+    ctx.battle.updateSeaQuakeFx();
+  } else if (fx === "infernoAll") { // インフェルノ・オール：コイン12枚（覚醒15枚）＋6.0秒（覚醒7.5秒）全レーン連動
+    ctx.battle.extendBoardTimer("allLaneUntil",
+      awk ? mon.awakenDuration : mon.duration);
+    ctx.battle.floatOverCard(lane, "全レーン連動！", "#ff8a80");
+    ctx.battle.rainSkillCoins(lane, sCoins);
+  } else if (fx === "snowRoll") {  // スノーロール：コイン4枚（覚醒6枚）＋凍結進捗+3枚（覚醒+4枚、到達で即クラッシュ）
+    ctx.battle.rainSkillCoins(lane, sCoins);
+    ctx.battle.addFreezeProgress(lane, awk ? 4 : 3);
+  } else if (fx === "slip") { // アイシクルスリップ：6秒（覚醒7.5秒）摩擦低下。凍結中はさらに滑る
+    ctx.battle.startSlip(awk ? mon.awakenDuration : mon.duration);
+    ctx.battle.floatOverCard(lane, "スリップ！", "#bffcff");
+  } else if (fx === "frostBreak") { // フロストブレイク：軽台パン＋凍結中クラッシュ＋4秒スリップ（覚醒は衝撃強化＋5.5秒）
+    ctx.battle.taipanShock(awk ? 0.95 : 0.75);
+    ctx.battle.floatOverCard(lane, "フロストブレイク!!", "#bffcff");
+    if (typeof ctx.battle.iceCrash === "function") ctx.battle.iceCrash(lane); // 凍結中は即クラッシュ
+    ctx.battle.startSlip(awk ? mon.awakenDuration : mon.duration);
+  } else if (fx === "moonVeil") {  // ムーンベール：8.0秒（覚醒9.5秒）被ダメ40%軽減＋最大HP12%（覚醒15%）回復
+    ctx.state.moonVeilRemain = 8 + durB;
+    ctx.battle.floatOverCard(lane, "ムーンベール!", "#ffe95e");
+    ctx.battle.healParty(sHeal);
+  } else if (fx === "phantomWall") { // 幻影壁：10秒（覚醒12秒＋コイン3枚）横落ちワープ還元＋凍結解除
+    ctx.battle.extendBoardTimer("phantomWallUntil", awk ? mon.awakenDuration : mon.duration);
+    ctx.battle.wakeEdgeBodies(0);
+    ctx.battle.floatOverCard(lane, "幻影壁！", "#d1c4e9");
+    if (typeof ctx.battle.freezeActive === "function" && ctx.battle.freezeActive()) {
+      ctx.battle.endFreeze(false); // 凍結解除（周期は通常通り次回へ）
+    }
+    if (awk && mon.awakenCoins) ctx.battle.rainSkillCoins(lane, mon.awakenCoins);
+  } else if (fx === "moonlightHowl") { // ムーンライト・ハウル：雪崩級大押し出し（覚醒は強化）＋敵全体+3（覚醒+4）＋凍結即クラッシュ＆6.0秒（覚醒7.5秒）スリップ
+    if (typeof ctx.battle.avalanchePush === "function") {
+      ctx.battle.avalanchePush(awk ? 1.32 : 1.15, true);
+    }
+    ctx.battle.delayAllEnemies(3 + delayB);
+    if (typeof ctx.battle.iceCrash === "function") ctx.battle.iceCrash(lane); // 凍結中は即クラッシュ
+    ctx.battle.startSlip(awk ? mon.awakenDuration : mon.duration);
+    ctx.battle.floatOverCard(lane, "ムーンライト・ハウル！", "#ffe95e");
+  } else if (fx === "slowTurn") {  // ダークスロウ：ターゲットの攻撃ターン+5
+    var t = ctx.battle.currentTarget();
+    if (t >= 0) {
+      if (ctx.state.enemies[t].isAttacking && ctx.state.enemies[t].attack) {
+        // 攻撃モーション中は着弾後のリセット値へ+5を繰り越す（無効化しない）
+        ctx.state.enemies[t].attack.extraTurn += 5 + delayB;
+      } else {
+        ctx.state.enemies[t].turn += 5 + delayB;
+      }
+      ctx.battle.updateEnemyUi(t);
+      ctx.battle.floatOverEnemy(t, "ターン+" + (5 + delayB), "#ce93d8");
+    }
+  }
+  ctx.battle.updateHud();
+  var el = ctx.state.laneEls[lane];
+  el.classList.remove("skill-fire");
+  void el.offsetWidth;
+  el.classList.add("skill-fire");
+  setTimeout(function () { el.classList.remove("skill-fire"); }, 750);
+};
+
+ctx.battle.activateSkill = function activateSkill(lane) {
+  ctx.audio.ensureAudio();
+  /* WAVE遷移中（敵全滅〜WAVE CLEAR!〜次WAVE開始完了）・別スキル
+     カットイン中・MISSION COMPLETE!!〜一掃〜リザルト遷移中・
+     敵攻撃モーション中は全スキルをタップ不可にして割り込みを
+     根本防止する（獄炎引力含む全スキル共通） */
+  if (ctx.battle.skillActivationLocked()) return;
+  if (ctx.state.tutorial && ctx.state.tutorial.inputLock) return; // ガイド説明中は発動停止（Ver.-48）
+  var actMon = ctx.save.partyMonster(lane);
+  if (actMon && actMon.noSkill) return; // スキルなしは発動しない
+  if (ctx.state.laneStock[lane] <= 0) return;
+  ctx.state.laneStock[lane]--;
+  ctx.battle.updateHud();
+  if (ctx.state.tutorial && typeof ctx.ui.tutorialOnSkill === "function") {
+    ctx.ui.tutorialOnSkill(lane); // チュートリアル進行通知（Ver.-48）
+  }
+  ctx.state.cutinActive = true; // 物理・プッシャー・敵カウントを一時停止（frame側）
+  ctx.state.isSkillCutinActive = true;
+  ctx.state.cutinLane = lane;
+  ctx.state.cutinStartedAt = performance.now();
+  // コンボ途切れタイマーも止め、終了時に残り時間から再開する
+  ctx.state.cutinComboRemain = ctx.state.combo > 0
+    ? Math.max(0, ctx.battle.comboWindowMs() -
+        (ctx.state.cutinStartedAt - ctx.state.lastFallAt)) : 0;
+  clearTimeout(ctx.state.comboResetTimer);
+  clearTimeout(ctx.state.comboTimer);
+  ctx.phys.guide.visible = false;
+  ctx.phys.impactQueue.length = 0;
+  var token = ++ctx.state.cutinToken;
+  ctx.state.cutinDurMs = ctx.battle.cutinDurationMs();
+  ctx.battle.playCutin(lane, token, ctx.state.cutinDurMs); // 出現の瞬間にスキル発動SE（se_01）
+  ctx.state.cutinTimer = setTimeout(function () { ctx.battle.endCutin(token, lane); }, ctx.state.cutinDurMs);
+};
+
+ctx.battle.pointerToX = function pointerToX(e) {
+  var rect = ctx.phys.renderer.domElement.getBoundingClientRect();
+  var nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  var ny = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  ctx.state.raycaster.setFromCamera(new THREE.Vector2(nx, ny), ctx.phys.camera);
+  if (ctx.state.raycaster.ray.intersectPlane(ctx.state.dropPlane, ctx.state.hitPoint)) {
+    return Math.max(-2.75, Math.min(2.75, ctx.state.hitPoint.x));
+  }
+  return nx * 2.75;
+};
+
+ctx.battle.endHold = function endHold(e) { delete ctx.state.activePointers[e.pointerId]; };
+
+ctx.battle.updateHoldMeter = function updateHoldMeter(now) {
+  var pids = Object.keys(ctx.state.activePointers);
+  if (!ctx.phys.stopActive() || pids.length !== 1 || ctx.battle.enemyAttackLockActive()) {
+    // 敵の攻撃中は投入ロックのため「連打中」メーターも出さない
+    ctx.state.holdMeterEl.style.visibility = "hidden";
+    ctx.phys.guide.material.color.setHex(0x7df9ff); ctx.phys.guide.scale.set(1, 1, 1);
+    return;
+  }
+  var ap = ctx.state.activePointers[pids[0]];
+  var p = Math.min(1, (now - ap.startAt) / ctx.battle.RAPID_AFTER);
+  ctx.state.holdMeterEl.style.visibility = "visible";
+  ctx.state.holdBarEl.style.width = (p * 100) + "%";
+  ctx.state.holdLabelEl.textContent = p >= 1 ? "連打中" : "";
+  ctx.phys.guide.visible = true; ctx.phys.guide.position.x = ap.x;
+  ctx.phys.guide.material.color.setHex(p >= 1 ? 0xff9d2e : 0x7df9ff);
+  var gs = 1 + p * 0.18; ctx.phys.guide.scale.set(gs, gs, 1);
+};
+
+
+/* ================= メインループ ================= */
+
+/* 幻影壁のワープ還元対象：銀コイン・3色珠・スキルBOX・結晶のみ。
+   時限ボム・マグマ玉・黒曜石は対象外で通常通り横落ち消去される */
+ctx.battle.isPhantomRescueBody = function isPhantomRescueBody(b) {
+  return b.kind === "coin" || b.kind === "ball" ||
+    ctx.battle.isSkillBoxBody(b) || !!b.isCrystal;
+};
+/* 横落ちしたか（幻影壁判定用）。物理壁がある側は壁が弾くため通常
+   ここへ来ず、隙間から横落ちした分だけが救出される（物理壁優先） */
+ctx.battle.isSideFallenBody = function isSideFallenBody(b) {
+  if (b.counted || b.dropping) return false;
+  var edgeX = ctx.phys.halfWAt(Math.max(ctx.phys.BACK_WALL_Z,
+    Math.min(ctx.phys.FLOOR_FRONT, b.p[2])));
+  if (b.sideFallen && (b.dropKind === "sideL" || b.dropKind === "sideR")) {
+    // 平らなコインの専用横落下：縁を十分抜けてからワープする
+    return Math.abs(b.p[0]) > edgeX + 0.55 || b.p[1] < -0.10;
+  }
+  if (b.sideFallen) return false;
+  return b.p[1] < 0.30 &&
+    ((Math.abs(b.p[0]) > edgeX + 0.30 && b.p[2] > ctx.phys.SLOPE_Z1 &&
+      b.p[2] < ctx.phys.FLOOR_FRONT + 0.45) ||
+     (Math.abs(b.p[0]) > 2.95 && b.p[2] >= ctx.phys.FLOOR_FRONT + 0.45 &&
+      b.p[2] < 3.4) ||
+     Math.abs(b.p[0]) > 3.55) ||
+    (b.p[1] < -0.6 && Math.abs(b.p[0]) > 2.80 &&
+     b.p[2] < ctx.phys.FLOOR_FRONT + 0.4);
+};
+/* 既存オブジェクトのまま上段中央寄りランダム位置へワープ再投入する。
+   新規生成はしないため総数は増殖せず、コイン160枚上限も不変。
+   同一オブジェクトの連続ワープは0.5秒クールダウンで防ぐ */
+ctx.battle.phantomWarp = function phantomWarp(b) {
+  var x = -1.15 + Math.random() * 2.3; // 上段中央寄り
+  b.p = [x, 3.0, ctx.phys.DROP_Z];
+  b.v = [0, -1.2, 0];
+  b.w = [0, 0, 0];
+  b.pv = [0, 0, 0]; b.pw = [0, 0, 0];
+  if (b.kind === "coin") b.q = ctx.phys.flatQuat(b);
+  else if (b.kind === "box") b.q = [0, 0, 0, 1];
+  b.dropping = true; b.dropX = x; b.dropZ = ctx.phys.DROP_Z;
+  b.dropQ = b.q.slice();
+  b.shelfDrop = 0; b.dropKind = null;
+  b.sideFallen = false; b.counted = false;
+  b.countedAt = 0; b.removeAt = 0;
+  b.asleep = false; b.sleepT = 0;
+  b.taipanFlyUntil = 0; b.taipanQ = null;
+  if (b.initialUpper) delete b.initialUpper; // 上段ガードへ戻さない
+  b.phantomWarpUntil = ctx.phys.state.simTime + 0.5;
+  b.mesh.visible = true;
+  if (b.kind !== "coin") {
+    ctx.battle.showBallToast("幻影壁ワープ！上段へ還元", "blue", 1800);
+  }
+  ctx.battle.updateHud();
+};
+
+ctx.battle.collectFallen = function collectFallen() {
+  /* 雪崩・一掃で1フレームに大量回収されても重くならないよう、
+     HUD反映はフレーム末に1回へまとめ、近くの眠ったコイン起こしも
+     落下位置を集めてから最後に1回だけ走査する（結果は従来と同一） */
+  ctx.battle.beginHudBatch();
+  var wakeCenters = [];
+  for (var i = ctx.phys.bodies.length - 1; i >= 0; i--) {
+    var b = ctx.phys.bodies[i];
+    if (b.magnetMember || b.ponHop) continue; // 磁力吸着・お宝ポン跳躍中は回収・横落ち判定をしない
+    /* 幻影壁発動中：横落ちした銀コイン・珠・BOX・結晶は消去せず
+       既存オブジェクトのまま上段へワープ還元する。ボム・マグマは
+       対象外で下の通常横落ち消去へ進む。クールダウン中は還元しない */
+    if (ctx.phys.state.simTime < ctx.phys.state.phantomWallUntil &&
+        ctx.battle.isPhantomRescueBody(b) &&
+        ctx.phys.state.simTime >= (b.phantomWarpUntil || 0) &&
+        ctx.battle.isSideFallenBody(b)) {
+      ctx.battle.phantomWarp(b);
+      continue;
+    }
+    /* モンスターボールの判定：手前のレーンへ落ち切ったらゲット
+       （保持数を増やすだけで中身は開けない）、左右へ落ちたら失敗で消える。
+       ボール直径1.24はレーン幅1.1より大きいため、仕切りに橋渡しして
+       止まることがある。中心が落下口を越えて下がった時点でゲットとする。
+       全回収フィニッシュ中に手前へ回収された場合も同じくゲット */
+    if (b.kind === "ball" && !b.counted && !b.sideFallen && !b.dropping) {
+      var ballGot = b.p[2] > ctx.phys.FLOOR_FRONT + 0.38 && Math.abs(b.p[0]) <= 2.80 && b.p[1] < 0.55;
+      var edgeX = ctx.phys.halfWAt(Math.max(ctx.phys.BACK_WALL_Z, Math.min(ctx.phys.FLOOR_FRONT, b.p[2])));
+      var ballLost = b.p[1] < 0.30 &&
+        ((Math.abs(b.p[0]) > edgeX + 0.30 && b.p[2] > ctx.phys.SLOPE_Z1 && b.p[2] < ctx.phys.FLOOR_FRONT + 0.45) ||
+         (Math.abs(b.p[0]) > 2.95 && b.p[2] >= ctx.phys.FLOOR_FRONT + 0.45 && b.p[2] < 3.4) ||
+         Math.abs(b.p[0]) > 3.55);
+      if (ballGot) {
+        b.counted = true; b.countedAt = performance.now();
+        b.removeAt = b.countedAt + 1250;
+        ctx.state.heldBallColors.push(b.ballColor);
+        ctx.battle.updateBallHud(true);
+        var laneB = ctx.phys.laneIndexAt(b.p[0]);
+        ctx.battle.flashLane(laneB, true);
+        ctx.phys.laneFlashUntil[laneB] = performance.now() + 650;
+        ctx.battle.spawnPillar(laneB, true, ctx.state.laneEls[laneB].getBoundingClientRect(),
+          ctx.phys.container.getBoundingClientRect());
+        /* 青・赤を問わず、通常バトル中でも盤面一掃中でも、回収の
+           たびに中央へ大型「？」ボール＋GET!!を必ず再生する
+           （上部の小さい「ボールゲット！」バナーは重複のため出さない。
+           獲得SEはポップ開始時に鳴る） */
+        ctx.battle.showBallGetPop(b.ballColor);
+        wakeCenters.push(b.p[0], b.p[2]);
+        ctx.battle.updateHud();
+      } else if (ballLost) {
+        b.sideFallen = true; // 横落ちは失敗。そのまま落ちて消える
+        b.removeAt = performance.now() + 1000;
+        ctx.battle.showBallToast("珠が横に落ちてしまった…", "lost", 2600);
+        ctx.audio.ballLostSound();
+        ctx.battle.updateHud();
+      }
+    }
+    // 手前の落下口（5レーン）に落ちたものだけ数える。
+    // 横から落ちたコイン・Boxはカウントしない（合計もレーン分だけ）。
+    var inLaneMouth = b.p[2] > ctx.phys.FLOOR_FRONT - 0.15 && Math.abs(b.p[0]) <= 2.75;
+    var fellIn = b.kind === "box"
+      ? (b.p[1] < 0.42 && b.p[2] > ctx.phys.FLOOR_FRONT + 0.05) // 幅1.0のBoxがレーンへ入った時点
+      : (b.p[1] < -0.2);
+    if (b.kind !== "ball" && !b.counted && !b.sideFallen && inLaneMouth && fellIn) {
+      // ポケットへ落ち切る前に消えないよう、回収は落下完了後まで待つ。
+      // 着地後はカード上端へ吸い込まれるように沈んでから消える（syncMeshes）
+      b.counted = true; b.countedAt = performance.now();
+      b.removeAt = b.countedAt + 1280;
+      var lane = ctx.phys.laneIndexAt(b.p[0]); // 落ちた横位置でレーンを判定
+      if (b.isCrystal) ctx.battle.onCrystalFallen(lane); // 結晶を手前へ＝獲得+1（PTM専用）
+      else if (b.isMagma) ctx.battle.magmaBurst(b, lane); // 熱いうちに手前へ＝MAGMA BURST!!
+      else if (b.isBomb) ctx.battle.defuseBomb(b, lane); // 手前に落として解除（ストック+1）
+      else if (b.isObsidian) ctx.battle.obsidianShatter(b); // 砕けて消滅（報酬なし）
+      else if (b.kind === "coin") ctx.battle.onCoinFallen(lane);
+      else ctx.battle.onBoxFallen(lane); // Boxが落ちたらそのレーンにストック（スキルはタップ発動時だけ）
+      // 手前が空いた分、後ろの山が雪崩れて循環するよう近くの眠った
+      // コインを起こす（位置だけ集め、走査はフレーム末に1回）。
+      // 無操作時は落ちないので起こすこともなく、初期配置の安定は保たれる
+      wakeCenters.push(b.p[0], b.p[2]);
+    }
+    if (b.isBomb && !b.counted && !b.sideFallen &&
+        (Math.abs(b.p[0]) > 3.1 || b.p[1] < -0.6) && b.p[2] < ctx.phys.FLOOR_FRONT + 0.4) {
+      b.sideFallen = true; // 横へ落としても無効化できる
+      b.removeAt = performance.now() + 800;
+      if (b.isMagma) ctx.battle.showGimmickSign("マグマ玉が横へ落ちて不発…", "magma", 2200);
+      else ctx.battle.showGimmickSign("ボムを横へ落として無効化！", "", 2200);
+    }
+    if (b.isObsidian && !b.counted && !b.sideFallen &&
+        (Math.abs(b.p[0]) > 3.1 || b.p[1] < -0.6) && b.p[2] < ctx.phys.FLOOR_FRONT + 0.4) {
+      b.sideFallen = true; // 横へ落としても砕けて消滅（報酬なし）
+      b.removeAt = performance.now() + 800;
+      ctx.battle.obsidianShatter(b);
+    }
+    if (b.isCrystal && !b.counted && !b.sideFallen &&
+        (Math.abs(b.p[0]) > 3.1 || b.p[1] < -0.6) && b.p[2] < ctx.phys.FLOOR_FRONT + 0.4) {
+      b.sideFallen = true; // 横落ちは完全ロスト（救済なし）
+      b.removeAt = performance.now() + 800;
+      ctx.battle.showBallToast("💎 結晶が横へ落ちてしまった…", "lost", 1800);
+      if (typeof ctx.ptm.ptmLog === "function") ctx.ptm.ptmLog("💎 覚醒の結晶が横へ落ちてロスト…");
+    }
+    if ((b.removeAt && performance.now() > b.removeAt) || (b.p[1] < -2.3 && !b.sideFallen) || b.p[2] > 6.2 || Math.abs(b.p[0]) > 6) {
+      ctx.phys.scene.remove(b.mesh);
+      ctx.phys.bodies.splice(i, 1);
+      ctx.battle.updateHud();
+    }
+  }
+  if (wakeCenters.length) {
+    for (var wi = 0; wi < ctx.phys.bodies.length; wi++) {
+      var wo = ctx.phys.bodies[wi];
+      if (!wo.asleep || wo.counted || wo.sideFallen || wo.p[1] >= 1.2) continue;
+      for (var ci = 0; ci < wakeCenters.length; ci += 2) {
+        var wdx = wo.p[0] - wakeCenters[ci];
+        var wdz = wo.p[2] - wakeCenters[ci + 1];
+        if (wdx * wdx + wdz * wdz < 2.6) {
+          wo.asleep = false; wo.sleepT = 0; break;
+        }
+      }
+    }
+  }
+  ctx.battle.endHudBatch();
+};
+
+
+ctx.battle.sleepSaveEligible = function sleepSaveEligible() {
+  if (ctx.state.tutorial) return false; // チュートリアルはスリープ保存を汚染しない（Ver.-48）
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun) return false; // PTMはタイマー停止＋再開画面で対応
+  return ctx.state.screen === "battle" && !ctx.state.battleOver && ctx.state.finishPhase === 0 && !ctx.state.sleepPaused;
+};
+
+ctx.battle.clearSleepSave = function clearSleepSave() {
+  if (ctx.state.tutorial) return; // チュートリアル中は既存スリープ保存に触れない（Ver.-48）
+  /* DEV仮解放中はSLEEP_SAVE_KEYを削除もしない（元の途中保存を
+     1バイトも変えない。メモリ側スナップショットだけ破棄する） */
+  if (!(typeof ctx.save.devTestActive === "function" &&
+        ctx.save.devTestActive())) {
+    try { localStorage.removeItem(ctx.save.SLEEP_SAVE_KEY); } catch (e) {}
+  }
+  ctx.state.lastSleepSnapshot = null;
+  ctx.state.bootSleepSnapshot = null;
+};
+
+ctx.battle.sleepRound = function sleepRound(x) { return Math.round(x * 10000) / 10000; };
+
+ctx.battle.sleepVec = function sleepVec(a) {
+  return a ? a.map(function (v) { return ctx.battle.sleepRound(v); }) : null;
+};
+
+ctx.battle.sleepNum = function sleepNum(x, def) {
+  return (typeof x === "number" && isFinite(x)) ? x : def;
+};
+
+ctx.battle.sleepVecOk = function sleepVecOk(x, n) {
+  if (!Array.isArray(x) || x.length !== n) return null;
+  for (var i = 0; i < n; i++) {
+    if (typeof x[i] !== "number" || !isFinite(x[i])) return null;
+  }
+  return x.slice();
+};
+
+ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
+  var now = performance.now();
+  var present = 0, alive = 0;
+  ctx.state.enemies.forEach(function (e) {
+    if (e && !e.absent) { present++; if (e.alive) alive++; }
+  });
+  /* WAVE遷移・WARNING演出の途中で止まった場合は、次WAVE開始時点へ
+     正規化して保存する（遷移演出の途中状態は再構築しない）。
+     次WAVEの敵が既に出現済みなら、そのWAVEの通常状態として保存する */
+  var pendingNextWave = 0, hp = ctx.state.playerHp;
+  if ((ctx.state.waveTransition || ctx.state.warnSeqActive) && present > 0 && alive === 0 &&
+      ctx.state.wave < ctx.save.totalWaves()) {
+    pendingNextWave = ctx.state.wave + 1;
+    if (!ctx.state.waveClearHealApplied) { // 回復がまだなら次WAVE開始時点のHPにする
+      var healRate = ctx.save.currentDifficulty().waveClearHealRate || 0.2;
+      hp = Math.min(ctx.save.PLAYER_MAX_HP, hp + Math.floor(ctx.save.PLAYER_MAX_HP * healRate));
+    }
+  }
+  var opening = !!(ctx.state.openingActive && ctx.state.wave === 1 && !pendingNextWave);
+  return {
+    v: 1, savedAt: Date.now(),
+    missionIndex: ctx.state.currentMissionIndex, wave: ctx.state.wave,
+    pendingNextWave: pendingNextWave,
+    wasTransition: !!(ctx.state.waveTransition || ctx.state.warnSeqActive),
+    opening: opening,
+    party: ctx.save.PARTY_IDS.slice(),
+    playerHp: hp, targetEnemy: ctx.state.targetEnemy,
+    enemies: ctx.state.enemies.map(function (e) {
+      if (!e || e.absent) return { absent: true };
+      return {
+        id: e.id, hp: e.hp, maxHp: e.maxHp, turn: e.turn, turnMax: e.turnMax,
+        atk: e.atk, alive: !!e.alive, boss: !!e.boss,
+        bombLeft: e.bombLeft || 0, bombTimer: ctx.battle.sleepRound(e.bombTimer || 0),
+        enrageCapable: !!e.enrageCapable, enraged: !!e.enraged,
+        attack: (e.isAttacking && e.attack) ? {
+          t: ctx.battle.sleepRound(e.attack.t), hitAt: ctx.battle.sleepRound(e.attack.hitAt),
+          pattern: e.attack.pattern, extraTurn: e.attack.extraTurn || 0,
+          launched: !!e.attack.launched, impacted: !!e.attack.impacted
+        } : null
+      };
+    }),
+    fallenCount: ctx.state.fallenCount, maxCombo: ctx.state.maxCombo,
+    heldBallColors: ctx.state.heldBallColors.slice(),
+    laneCounts: ctx.state.laneCounts.slice(), laneBoxCounts: ctx.state.laneBoxCounts.slice(),
+    laneStock: ctx.state.laneStock.slice(), laneCharge: ctx.state.laneCharge.slice(),
+    laneAtkCount: ctx.state.laneAtkCount.slice(),
+    combo: ctx.state.combo,
+    comboAgoMs: ctx.state.combo > 0
+      ? Math.max(0, ctx.state.cutinActive
+          ? ctx.battle.comboWindowMs() - ctx.state.cutinComboRemain
+          : now - ctx.state.lastFallAt) : 0,
+    hitCombo: ctx.state.hitCombo, hitComboRemain: Math.round(ctx.state.hitComboRemain),
+    atkBuffRemain: ctx.battle.sleepRound(ctx.state.atkBuffRemain),
+    takenDebuffRemain: ctx.battle.sleepRound(ctx.state.takenDebuffRemain),
+    barrierActive: !!ctx.state.barrierActive, barrierRate: ctx.battle.sleepRound(ctx.state.barrierRate),
+    guardRemain: ctx.battle.sleepRound(ctx.state.guardRemain),
+    moonVeilRemain: ctx.battle.sleepRound(ctx.state.moonVeilRemain),
+    snow: ctx.state.snowState ? {
+      freezeNext: ctx.battle.sleepRound(ctx.state.snowState.freezeNext),
+      freezeRemain: ctx.battle.sleepRound(ctx.state.snowState.freezeRemain),
+      freezeInserts: ctx.state.snowState.freezeInserts,
+      moonT: ctx.battle.sleepRound(ctx.state.snowState.moonT),
+      permMoon: !!ctx.state.snowState.permMoon,
+      avalancheNext: ctx.battle.sleepRound(ctx.state.snowState.avalancheNext),
+      avalancheWarn: ctx.battle.sleepRound(ctx.state.snowState.avalancheWarn),
+      avalancheCount: ctx.state.snowState.avalancheCount
+    } : null,
+    cutinLane: ctx.state.cutinActive ? ctx.state.cutinLane : -1,
+    pendingBallColors: ctx.state.pendingBallColors.slice(),
+    pendingBonusCoins: ctx.state.pendingBonusCoins, pendingRainCoins: ctx.state.pendingRainCoins,
+    simTime: ctx.battle.sleepRound(ctx.phys.state.simTime), pusherPhase: ctx.battle.sleepRound(ctx.phys.state.pusherPhase),
+    pusherOff: ctx.battle.sleepRound(ctx.phys.state.pusherOff), pusherVel: ctx.battle.sleepRound(ctx.phys.state.pusherVelCur),
+    godRemain: ctx.phys.state.godUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.godUntil - ctx.phys.state.simTime) : -1,
+    godBlend: ctx.battle.sleepRound(ctx.phys.state.godBlend),
+    stopRemain: ctx.phys.state.stopUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.stopUntil - ctx.phys.state.simTime) : -1,
+    /* 左壁・右壁・幻影壁・スリップ：残り秒数と見た目のアニメ進行度を
+       保存し、復元時に巻き戻らず続きから再開する。旧wallRemainは
+       旧版スリープ保存の読み取り互換のため書かない（読む側で両側へ） */
+    leftWallRemain: ctx.phys.state.leftWallUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.leftWallUntil - ctx.phys.state.simTime) : -1,
+    rightWallRemain: ctx.phys.state.rightWallUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.rightWallUntil - ctx.phys.state.simTime) : -1,
+    phantomWallRemain: ctx.phys.state.phantomWallUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.phantomWallUntil - ctx.phys.state.simTime) : -1,
+    slipRemain: ctx.phys.state.slipUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.slipUntil - ctx.phys.state.simTime) : -1,
+    /* バトル連動系4種：残り秒数（クリ率UPはボーナス値も）を保存し、
+       復元時に巻き戻らず続きから再開する。旧版保存に無い場合は
+       復元側で無効（-1）として扱う */
+    critBuffRemain: ctx.phys.state.critBuffUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.critBuffUntil - ctx.phys.state.simTime) : -1,
+    critBuffBonus: ctx.battle.sleepRound(ctx.phys.state.critBuffBonus || 0),
+    comboBoostRemain: ctx.phys.state.comboBoostUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.comboBoostUntil - ctx.phys.state.simTime) : -1,
+    doubleCountRemain: ctx.phys.state.doubleCountUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.doubleCountUntil - ctx.phys.state.simTime) : -1,
+    allLaneRemain: ctx.phys.state.allLaneUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.allLaneUntil - ctx.phys.state.simTime) : -1,
+    leftWallAnim: ctx.battle.sleepRound(ctx.phys.state.leftWallAnim),
+    rightWallAnim: ctx.battle.sleepRound(ctx.phys.state.rightWallAnim),
+    phantomAnim: ctx.battle.sleepRound(ctx.phys.state.phantomAnim),
+    taipanRemain: ctx.phys.state.taipanUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.taipanUntil - ctx.phys.state.simTime) : -1,
+    taipanNextIn: ctx.phys.state.taipanNextShock > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.taipanNextShock - ctx.phys.state.simTime) : -1,
+    endState: ctx.phys.state.endState ? JSON.parse(JSON.stringify(ctx.phys.state.endState)) : null,
+    endQueued: ctx.phys.state.endQueued,
+    barrelElapsed: ctx.phys.state.barrelPushStart >= 0 ? ctx.battle.sleepRound(ctx.phys.state.simTime - ctx.phys.state.barrelPushStart) : -1,
+    swellT: ctx.battle.sleepRound(ctx.state.swellT), swellDir: ctx.state.swellDir,
+    swellAnnouncedCycle: ctx.state.swellAnnouncedCycle,
+    battleInserted: !!ctx.state.battleInserted,
+    upperGuardReleased: !!ctx.phys.state.upperGuardReleased,
+    bombSeen: !!ctx.state.bombSeen,
+    magmaSeen: !!ctx.state.magmaSeen, tremorT: ctx.battle.sleepRound(ctx.state.tremorT),
+    battleElapsedMs: (ctx.state.battleStartAt > 0 && !ctx.state.clearTimeFrozen)
+      ? Math.round(now - ctx.state.battleStartAt) : -1,
+    P: { thick: ctx.phys.P.thick, coinWeight: ctx.phys.P.coinWeight, friction: ctx.phys.P.friction,
+         landSlide: ctx.phys.P.landSlide, pusherSpeed: ctx.phys.P.pusherSpeed,
+         stroke: ctx.phys.P.stroke, slope: ctx.phys.P.slope },
+    /* 珠確率は本番固定（旧保存互換のためキーだけ本番値で残す。
+       珠ドロップ強制はメモリ保持のみで保存しない） */
+    ballChance: ctx.save.BALL_DEFAULTS.chance,
+    ballRedRate: ctx.save.BALL_DEFAULTS.redRate,
+    bodies: opening ? [] : ctx.phys.bodies.map(function (b) {
+      /* 獄炎引力球体塊のメンバーは回転した球面姿勢ではなく解除用
+         スロット姿勢で保存する（磁力は復元せず、めり込み・吹き飛び
+         なしに個別アイテムとして再開。生きている塊は解除しない） */
+      var mp = (typeof ctx.phys.magnetSleepPose === "function")
+        ? ctx.phys.magnetSleepPose(b) : null;
+      return {
+        k: b.kind, c: b.kind === "ball" ? b.ballColor : b.color,
+        bomb: b.isBomb ? 1 : 0,
+        magma: b.isMagma ? 1 : 0, obsidian: b.isObsidian ? 1 : 0,
+        bombRemain: b.isBomb ? ctx.battle.sleepRound(b.bombRemain || 0) : 0,
+        p: ctx.battle.sleepVec(mp ? mp.p : b.p), v: ctx.battle.sleepVec(mp ? mp.v : b.v),
+        q: ctx.battle.sleepVec(mp ? mp.q : b.q), w: ctx.battle.sleepVec(mp ? [0, 0, 0] : b.w),
+        asleep: mp ? 0 : (b.asleep ? 1 : 0), sleepT: mp ? 0 : ctx.battle.sleepRound(b.sleepT || 0),
+        dropping: b.dropping ? 1 : 0, dropX: ctx.battle.sleepRound(b.dropX || 0),
+        dropZ: ctx.battle.sleepRound(b.dropZ || 0), dropQ: ctx.battle.sleepVec(b.dropQ),
+        shelfDrop: b.shelfDrop || 0, dropKind: b.dropKind || null,
+        shelfVx: ctx.battle.sleepRound(b.shelfVx || 0), shelfVz: ctx.battle.sleepRound(b.shelfVz || 0),
+        laneX: ctx.battle.sleepRound(b.laneX || 0), wasOnPusher: b.wasOnPusher ? 1 : 0,
+        lastOnPusher: ctx.battle.sleepRound(b.lastOnPusher || -10),
+        counted: b.counted ? 1 : 0, sideFallen: b.sideFallen ? 1 : 0,
+        phantomWarpRemain: (b.phantomWarpUntil || 0) > ctx.phys.state.simTime
+          ? ctx.battle.sleepRound(b.phantomWarpUntil - ctx.phys.state.simTime) : 0,
+        countedAgo: b.countedAt ? Math.round(now - b.countedAt) : 0,
+        removeIn: b.removeAt ? Math.round(b.removeAt - now) : null,
+        taipanFlyUntil: ctx.battle.sleepRound(b.taipanFlyUntil || 0),
+        taipanQ: ctx.battle.sleepVec(b.taipanQ),
+        landSlideUntil: ctx.battle.sleepRound(b.landSlideUntil || 0),
+        landSlideK: ctx.battle.sleepRound(b.landSlideK || 0),
+        edgeTilt: ctx.battle.sleepRound(b.edgeTilt || 0),
+        tiltExit: ctx.battle.sleepRound(b.tiltExit || 0),
+        dropFallH: ctx.battle.sleepRound(b.dropFallH || 0),
+        half: b.kind === "box" ? ctx.battle.sleepVec(b.half) : null,
+        iu: b.initialUpper ? 1 : 0,
+        iuHome: b.initialUpper ? [ctx.battle.sleepRound(b.upperHomeX),
+          ctx.battle.sleepRound(b.upperHomeY),
+          ctx.battle.sleepRound(b.upperHomeRelZ)] : null,
+        iuHomeQ: b.initialUpper ? ctx.battle.sleepVec(b.upperHomeQ) : null
+      };
+    })
+  };
+};
+
+ctx.battle.saveSleepSnapshot = function saveSleepSnapshot() {
+  /* DEV仮解放中はスリープ保存を書かない（凍結・再開画面自体は
+     メモリ上のスナップショットで従来通り働く） */
+  if (typeof ctx.save.devTestActive === "function" &&
+      ctx.save.devTestActive()) return null;
+  if (!ctx.battle.sleepSaveEligible()) return null;
+  try {
+    var snap = ctx.battle.buildSleepSnapshot();
+    localStorage.setItem(ctx.save.SLEEP_SAVE_KEY, JSON.stringify(snap));
+    ctx.state.lastSleepSnapshot = snap;
+    ctx.state.lastSleepSaveAt = performance.now();
+    return snap;
+  } catch (e) { return null; }
+};
+
+ctx.battle.sanitizeSleepSnapshot = function sanitizeSleepSnapshot(raw) {
+  if (!raw || typeof raw !== "object" || raw.v !== 1) return null;
+  var mi = Math.floor(ctx.battle.sleepNum(raw.missionIndex, -1));
+  if (mi < 0 || mi >= ctx.save.MISSIONS.length) return null;
+  var total = ctx.save.STAGE_DIFFICULTY[ctx.save.MISSIONS[mi].difficulty].waves.length;
+  var w = Math.floor(ctx.battle.sleepNum(raw.wave, 0));
+  if (w < 1 || w > total) return null;
+  var pending = Math.floor(ctx.battle.sleepNum(raw.pendingNextWave, 0));
+  if (pending !== 0 && (pending !== w + 1 || pending > total)) pending = 0;
+  if (!Array.isArray(raw.party) || raw.party.length !== 5) return null;
+  for (var i = 0; i < 5; i++) if (!ctx.save.MONSTERS[raw.party[i]]) return null;
+  if (!(ctx.battle.sleepNum(raw.playerHp, 0) > 0)) return null;
+  if (!Array.isArray(raw.enemies) || raw.enemies.length !== 3) return null;
+  if (!Array.isArray(raw.bodies) || raw.bodies.length > 280) return null;
+  for (var bi = 0; bi < raw.bodies.length; bi++) {
+    var b = raw.bodies[bi];
+    if (!b || (b.k !== "coin" && b.k !== "box" && b.k !== "ball")) return null;
+    if (!ctx.battle.sleepVecOk(b.p, 3) || !ctx.battle.sleepVecOk(b.v, 3) ||
+        !ctx.battle.sleepVecOk(b.q, 4) || !ctx.battle.sleepVecOk(b.w, 3)) return null;
+    if (b.k === "ball" && b.c !== "blue" && b.c !== "red" && b.c !== "gold") return null;
+  }
+  raw.missionIndex = mi; raw.wave = w; raw.pendingNextWave = pending;
+  return raw;
+};
+
+ctx.battle.loadSleepSnapshot = function loadSleepSnapshot() {
+  var raw = null;
+  try { raw = JSON.parse(localStorage.getItem(ctx.save.SLEEP_SAVE_KEY) || "null"); }
+  catch (e) { raw = null; }
+  var snap = ctx.battle.sanitizeSleepSnapshot(raw);
+  if (!snap && raw) { // 壊れた保存は破棄して通常起動
+    try { localStorage.removeItem(ctx.save.SLEEP_SAVE_KEY); } catch (e) {}
+  }
+  return snap;
+};
+
+ctx.battle.showSleepOverlay = function showSleepOverlay(snap) {
+  if (!snap) return;
+  var mission = ctx.save.MISSIONS[snap.missionIndex];
+  var total = ctx.save.STAGE_DIFFICULTY[mission.difficulty].waves.length;
+  var waveShown = snap.pendingNextWave || snap.wave;
+  var balls = Array.isArray(snap.heldBallColors) ? snap.heldBallColors.length : 0;
+  var d = new Date(ctx.battle.sleepNum(snap.savedAt, Date.now()));
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  var info = document.getElementById("sleepResumeInfo");
+  if (info) {
+    info.innerHTML = "";
+    var line1 = document.createElement("span");
+    line1.textContent = mission.name + "・" + mission.level +
+      "　WAVE " + waveShown + "/" + total;
+    var line2 = document.createElement("span");
+    line2.className = "sleep-when";
+    line2.textContent = "獲得コイン " + ctx.battle.fmtNum(ctx.battle.sleepNum(snap.fallenCount, 0)) + "枚" +
+      (balls ? "　ボール×" + balls : "") +
+      "　保存 " + (d.getMonth() + 1) + "/" + d.getDate() + " " +
+      pad(d.getHours()) + ":" + pad(d.getMinutes());
+    info.appendChild(line1); info.appendChild(line2);
+  }
+  document.getElementById("sleepResumeOverlay").classList.add("show");
+  ctx.state.sleepOverlayOpen = true;
+  ctx.audio.pauseBgmForHide();
+};
+
+ctx.battle.hideSleepOverlay = function hideSleepOverlay() {
+  document.getElementById("sleepResumeOverlay").classList.remove("show");
+  ctx.state.sleepOverlayOpen = false;
+};
+
+ctx.battle.resetSleepFreezeState = function resetSleepFreezeState() {
+  ctx.state.sleepPaused = false;
+  ctx.state.sleepOpeningRestart = false;
+  ctx.state.sleepGetPopColor = null;
+  ctx.state.sleepCutinRemain = 0;
+  ctx.state.sleepComboRemain = 0;
+};
+
+/* スリープ／非表示／離脱時：保存して進行を完全停止し、再開待ちにする */
+ctx.battle.freezeForSleep = function freezeForSleep() {
+  if (ctx.state.sleepPaused) return true;
+  if (!ctx.battle.sleepSaveEligible()) return false;
+  var snap = ctx.battle.saveSleepSnapshot(); // まず保存（再読み込みされても続きから）
+  ctx.state.sleepPaused = true;
+  ctx.state.sleepFreezeAt = performance.now();
+  ctx.state.activePointers = {};
+  ctx.phys.guide.visible = false;
+  ctx.state.holdMeterEl.style.visibility = "hidden";
+  ctx.battle.pauseBattleTimers(); // WAVE遷移・ボール落下・ボーナス等の遅延処理を止める
+  if (ctx.state.cutinActive) {
+    clearTimeout(ctx.state.cutinTimer); ctx.state.cutinTimer = null;
+    /* 歯車メニューで既に止まっている場合はメニュー側の残り時間が正 */
+    ctx.state.sleepCutinRemain = ctx.state.menuCutinRemain != null
+      ? ctx.state.menuCutinRemain
+      : Math.max(0, ctx.state.cutinDurMs - (ctx.state.sleepFreezeAt - ctx.state.cutinStartedAt));
+    ctx.state.cutinAnims.forEach(function (a) { try { a.pause(); } catch (e) {} });
+  } else if (ctx.state.combo > 0) {
+    clearTimeout(ctx.state.comboResetTimer);
+    ctx.state.sleepComboRemain = ctx.state.menuComboRemain != null
+      ? ctx.state.menuComboRemain
+      : Math.max(0, ctx.battle.comboWindowMs() -
+          (ctx.state.sleepFreezeAt - ctx.state.lastFallAt));
+  }
+  ctx.battle.clearTreasurePop(); // スリープ中にお宝発見ポップを残さない
+  if (typeof ctx.audio.cancelCoinClicks === "function") {
+    ctx.audio.cancelCoinClicks(); // 一時停止・スリープ時は予約／余韻SEを止める
+  }
+  if (ctx.state.openingActive) { // 開幕演出は再開時に最初から再生する
+    ctx.battle.clearOpeningTimers();
+    ctx.state.sleepOpeningRestart = true;
+  }
+  ctx.battle.pauseBallToastTimer(); // 復帰時に残り時間から再開する
+  clearTimeout(ctx.state.ballGetPopTimer);
+  if (ctx.state.ballGetPopPlaying) {
+    var popEl = document.getElementById("ballGetPop");
+    ctx.state.sleepGetPopColor = popEl && popEl.classList.contains("gold") ? "gold"
+      : popEl && popEl.classList.contains("red") ? "red" : "blue";
+    ctx.state.ballGetPopPlaying = false;
+    if (popEl) popEl.classList.remove("show", "blue", "red", "gold");
+  } else ctx.state.sleepGetPopColor = null;
+  ctx.battle.showSleepOverlay(snap || ctx.state.lastSleepSnapshot || ctx.battle.buildSleepSnapshot());
+  ctx.battle.syncBattleLoop(); // スリープ再開待ち中は描画ループ完全停止
+  return true;
+};
+
+/* 同じページが生きていた場合の凍結解除：実時間基準の期限を停止分だけ
+   後ろへずらし、タイマー類を残り時間から再開する */
+ctx.battle.unfreezeFromSleep = function unfreezeFromSleep() {
+  if (!ctx.state.sleepPaused) return;
+  var now = performance.now();
+  var dur = Math.max(0, now - ctx.state.sleepFreezeAt);
+  ctx.state.sleepPaused = false;
+  if (ctx.state.battleStartAt > 0 && !ctx.state.clearTimeFrozen) ctx.state.battleStartAt += dur;
+  if (ctx.state.bannerShownAt) ctx.state.bannerShownAt += dur;
+  if (ctx.state.waveTransitionSince) ctx.state.waveTransitionSince += dur;
+  if (ctx.state.allDownSince) ctx.state.allDownSince += dur;
+  if (ctx.phys.state.shakeUntil > ctx.state.sleepFreezeAt) ctx.phys.state.shakeUntil += dur;
+  if (ctx.phys.state.pusherGlowUntil > ctx.state.sleepFreezeAt) ctx.phys.state.pusherGlowUntil += dur;
+  if (ctx.state.gimmickSignUntil > ctx.state.sleepFreezeAt) ctx.state.gimmickSignUntil += dur;
+  ctx.phys.laneFlashUntil.forEach(function (v, i) {
+    ctx.phys.laneFlashUntil[i] = v > ctx.state.sleepFreezeAt ? v + dur : v;
+  });
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.countedAt) b.countedAt += dur;
+    if (b.removeAt) b.removeAt += dur;
+  });
+  var menuStillOpen = typeof ctx.ui.isMenuModalOpen === "function" &&
+    ctx.ui.isMenuModalOpen();
+  if (ctx.state.cutinActive) {
+    ctx.state.cutinStartedAt += dur;
+    if (menuStillOpen) {
+      /* メニューが開いたままなら残り時間をメニュー側へ戻し、
+         閉じた瞬間に resumeFromMenu が再開する */
+      ctx.state.menuCutinRemain = ctx.state.sleepCutinRemain;
+    } else {
+      ctx.state.cutinAnims.forEach(function (a) { try { a.play(); } catch (e) {} });
+      var token = ctx.state.cutinToken, lane = ctx.state.cutinLane;
+      ctx.state.cutinTimer = setTimeout(function () { ctx.battle.endCutin(token, lane); },
+        ctx.state.sleepCutinRemain);
+    }
+  } else if (ctx.state.combo > 0 && ctx.state.sleepComboRemain > 0) {
+    ctx.state.lastFallAt += dur;
+    if (menuStillOpen) {
+      ctx.state.menuComboRemain = ctx.state.sleepComboRemain;
+    } else {
+      clearTimeout(ctx.state.comboResetTimer);
+      ctx.state.comboResetTimer = setTimeout(function () {
+        ctx.state.combo = 0;
+        document.body.classList.remove("fever");
+      }, ctx.state.sleepComboRemain);
+    }
+  }
+  ctx.state.sleepCutinRemain = 0; ctx.state.sleepComboRemain = 0;
+  if (ctx.state.sleepOpeningRestart) {
+    ctx.state.sleepOpeningRestart = false;
+    ctx.battle.startOpeningSetup(); // 盤面は初期配置で即再開
+  }
+  ctx.battle.resumeBattleTimers();
+  if (ctx.state.sleepGetPopColor) {
+    ctx.state.ballGetPopQueue.unshift({ color: ctx.state.sleepGetPopColor, dur: 1000, replays: 0 });
+    ctx.state.sleepGetPopColor = null;
+  }
+  ctx.battle.playNextBallGetPop();
+  var toast = document.getElementById("ballToast");
+  if (menuStillOpen) {
+    /* メニューが開いたままなら残り時間を保持し、閉じた瞬間に
+       resumeFromMenu が再開する */
+  } else if (ctx.state.ballToastRemain != null && ctx.state.ballToastPhase) {
+    ctx.battle.resumeBallToastTimer();
+  } else if (toast && toast.classList.contains("show")) {
+    ctx.battle.armBallToastTimer(1400, "show");
+  } else {
+    ctx.battle.flushBallToastQueue();
+  }
+  ctx.state.lastT = performance.now(); // 復帰直後の大きなdtで物理が跳ばないように
+  ctx.state.lastSleepSaveAt = performance.now();
+  ctx.battle.syncBattleLoop(); // 凍結解除：描画ループ再開
+};
+
+ctx.battle.spawnRestoredBody = function spawnRestoredBody(sb) {
+  var b;
+  if (sb.magma) {
+    b = ctx.battle.spawnMagma(sb.p[0]);
+    b.bombRemain = Math.max(0.1, ctx.battle.sleepNum(sb.bombRemain, 1));
+  } else if (sb.obsidian) {
+    b = ctx.battle.spawnMagma(sb.p[0]);
+    ctx.battle.petrifyMagma(b); // 黒曜石ブロックとして復元
+    ctx.battle.hideGimmickSign();
+  } else if (sb.bomb) {
+    b = ctx.battle.spawnBomb(sb.p[0]);
+    b.bombRemain = Math.max(0.1, ctx.battle.sleepNum(sb.bombRemain, 1));
+  } else if (sb.k === "ball") {
+    b = ctx.phys.spawnBall(sb.c, sb.p[0], sb.p[1], sb.p[2]);
+  } else if (sb.k === "box") {
+    /* 旧版の保存（1.0角）から復元しても現行の0.92角・軽量仕様へ
+       揃える。保存されたhalfは使わない */
+    b = ctx.phys.markSkillBox(ctx.phys.spawnBox(sb.p[0], sb.p[1], sb.p[2]));
+  } else {
+    b = ctx.phys.spawnCoin(sb.p[0], sb.p[1], sb.p[2], 0);
+  }
+  b.p = sb.p.slice(); b.v = sb.v.slice(); b.q = sb.q.slice(); b.w = sb.w.slice();
+  b.asleep = !!sb.asleep; b.sleepT = ctx.battle.sleepNum(sb.sleepT, 0);
+  b.dropping = !!sb.dropping;
+  b.dropX = ctx.battle.sleepNum(sb.dropX, sb.p[0]); b.dropZ = ctx.battle.sleepNum(sb.dropZ, sb.p[2]);
+  b.dropQ = ctx.battle.sleepVecOk(sb.dropQ, 4);
+  b.shelfDrop = ctx.battle.sleepNum(sb.shelfDrop, 0); b.dropKind = sb.dropKind || null;
+  b.shelfVx = ctx.battle.sleepNum(sb.shelfVx, 0); b.shelfVz = ctx.battle.sleepNum(sb.shelfVz, 0);
+  b.laneX = ctx.battle.sleepNum(sb.laneX, 0); b.wasOnPusher = !!sb.wasOnPusher;
+  b.lastOnPusher = ctx.battle.sleepNum(sb.lastOnPusher, -10);
+  b.counted = !!sb.counted; b.sideFallen = !!sb.sideFallen;
+  b.phantomWarpUntil = ctx.phys.state.simTime +
+    Math.max(0, ctx.battle.sleepNum(sb.phantomWarpRemain, 0));
+  var now = performance.now();
+  b.countedAt = b.counted ? now - ctx.battle.sleepNum(sb.countedAgo, 0) : 0;
+  b.removeAt = (typeof sb.removeIn === "number") ? now + sb.removeIn : 0;
+  b.taipanFlyUntil = ctx.battle.sleepNum(sb.taipanFlyUntil, 0);
+  b.taipanQ = ctx.battle.sleepVecOk(sb.taipanQ, 4);
+  b.landSlideUntil = ctx.battle.sleepNum(sb.landSlideUntil, 0);
+  b.landSlideK = ctx.battle.sleepNum(sb.landSlideK, 0);
+  b.edgeTilt = ctx.battle.sleepNum(sb.edgeTilt, 0);
+  b.tiltExit = ctx.battle.sleepNum(sb.tiltExit, 0);
+  b.dropFallH = ctx.battle.sleepNum(sb.dropFallH, 0);
+  if (b.shelfDrop) {
+    /* 縁落下中（shelfDrop）の復元：flatQ / shelfT / shelfY は保存対象外
+       のため、復元した姿勢・位置から再構築する（欠けたままだと
+       advanceShelfDrop が undefined を読んで物理ループが落ちる。
+       Step 3検証で発見した分離前からの潜在バグの最小修正） */
+    b.flatQ = ctx.phys.flatQuat(b);
+    b.shelfT = Math.min(0.24, Math.max(0, (b.edgeTilt / 0.23) * 0.24));
+    b.shelfY = b.p[1];
+  }
+  if (sb.iu && Array.isArray(sb.iuHome) && sb.iuHome.length === 3) {
+    /* 上段初期コインの無操作ガード対象とホーム位置を復元する */
+    b.initialUpper = true;
+    b.upperHomeX = ctx.battle.sleepNum(sb.iuHome[0], sb.p[0]);
+    b.upperHomeY = ctx.battle.sleepNum(sb.iuHome[1], sb.p[1]);
+    b.upperHomeRelZ = ctx.battle.sleepNum(sb.iuHome[2], sb.p[2] + 0.30);
+    b.upperHomeQ = ctx.battle.sleepVecOk(sb.iuHomeQ, 4) || sb.q.slice();
+  }
+  if (b.openingFall) delete b.openingFall;
+  b.mesh.visible = true;
+  return b;
+};
+
+/* 再読み込み後の復元：保存データからバトル状態を再構築する */
+ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
+  /* 調整パラメータも保存時点へ戻す（盤面の手触りを一致させる） */
+  if (snap.P) {
+    ["thick", "coinWeight", "friction", "landSlide", "pusherSpeed",
+     "stroke", "slope"].forEach(function (key) {
+      if (typeof snap.P[key] === "number" && isFinite(snap.P[key])) ctx.phys.P[key] = snap.P[key];
+    });
+    ctx.phys.rebuildSlabs();
+  }
+  /* 珠確率は本番値（100%出現・蒼88%／紅10%／金2%）へ固定する。
+     旧スリープ保存のテスト割合を引き継がない。保持／盤面／
+     落下待ち珠の色（蒼／紅／金）は従来どおり復元する */
+  ctx.ui.applyParamsToUI();
+  ctx.ui.updateAreaBallRate();
+  ctx.state.currentMissionIndex = snap.missionIndex;
+  ctx.state.selectedArea = ctx.save.MISSIONS[snap.missionIndex].area || 1;
+  ctx.save.applyParty(snap.party.slice());
+  if (snap.opening) { // 開幕演出中だった場合は開幕から
+    ctx.ui.startMission(snap.missionIndex, true); // スリープ再開はロードなし
+    return;
+  }
+  ctx.state.screen = "battle";
+  ctx.state.resultCounted = false;
+  document.getElementById("homeScreen").classList.remove("show");
+  ctx.ui.setBottomNav(false);
+  document.getElementById("missionScreen").classList.remove("show");
+  document.getElementById("resultScreen").classList.remove("show");
+  ctx.ui.closeMenuModal();
+  ctx.ui.closePartyGachaScreens();
+  ctx.state.battleGeneration++;
+  ctx.battle.endRound(); // 復元前の未消化攻撃を持ち込まない（下で正式開始へ戻す）
+  ctx.battle.clearBattleTimers();
+  ctx.battle.cancelCutin();
+  ctx.battle.cancelOpeningSetup();
+  ctx.battle.cancelCoinRain();
+  ctx.battle.hideBattleBanner();
+  ctx.battle.hideWarningFx();
+  ctx.battle.clearBallGetPop();
+  ctx.battle.clearBallToastQueue();
+  ctx.battle.stopClearSparkles(true);
+  ctx.state.finishPhase = 0; ctx.state.isStageClearing = false; ctx.state.finishMode = null;
+  ctx.state.finishCollectionFinalized = false;
+  ctx.state.battleOver = false;
+  ctx.state.waveTransition = false; ctx.state.isWaveTransitioning = false;
+  ctx.state.warnSeqActive = false;
+  ctx.state.waveTransitionSince = 0; ctx.state.allDownSince = 0;
+  ctx.state.finishSeMuted = false; ctx.phys.state.sweepState = null;
+  ctx.state.comboEl.classList.remove("warn-hidden");
+  document.body.classList.remove("swell-active");
+  var fd = document.getElementById("finishDark");
+  if (fd) fd.classList.remove("show");
+  document.body.classList.toggle("area2", ctx.save.isArea2());
+  document.body.classList.toggle("area3", ctx.save.isArea3());
+  document.body.classList.toggle("area4", ctx.save.isArea4());
+  if (ctx.save.isArea2()) ctx.battle.preloadPirateBg();
+  if (ctx.save.isArea3()) ctx.battle.preloadVolcanoBg();
+  if (ctx.save.isArea4()) ctx.battle.preloadSnowBg();
+  ctx.phys.applyAreaBoardTheme(ctx.save.currentMission().area);
+  ctx.battle.preloadBossWarning();
+  ctx.ui.prefetchPartyCutinImages();
+  ctx.battle.resetGimmicks();
+  ctx.state.swellT = ctx.battle.sleepNum(snap.swellT, 0);
+  ctx.state.swellDir = ctx.battle.sleepNum(snap.swellDir, 1);
+  ctx.state.swellAnnouncedCycle = ctx.battle.sleepNum(snap.swellAnnouncedCycle, -1);
+  ctx.state.battleInserted = !!snap.battleInserted;
+  /* 旧保存（upperGuardReleasedなし）は投入済みなら解除済みとみなす */
+  ctx.phys.state.upperGuardReleased =
+    typeof snap.upperGuardReleased === "boolean"
+      ? snap.upperGuardReleased : !!snap.battleInserted;
+  ctx.state.bombSeen = !!snap.bombSeen;
+  ctx.state.magmaSeen = !!snap.magmaSeen;
+  ctx.state.tremorT = ctx.battle.sleepNum(snap.tremorT, 0); ctx.state.tremorWarned = false;
+  ctx.phys.state.simTime = ctx.battle.sleepNum(snap.simTime, 0);
+  ctx.state.fallenCount = ctx.battle.sleepNum(snap.fallenCount, 0);
+  ctx.state.maxCombo = ctx.battle.sleepNum(snap.maxCombo, 0);
+  ctx.state.heldBallColors = (Array.isArray(snap.heldBallColors)
+    ? snap.heldBallColors.filter(function (c) { return c === "blue" || c === "red" || c === "gold"; })
+    : []);
+  ctx.battle.updateBallHud(false);
+  function laneArr(x) {
+    var a = [0, 0, 0, 0, 0];
+    if (Array.isArray(x)) for (var i = 0; i < 5; i++) a[i] = ctx.battle.sleepNum(x[i], 0);
+    return a;
+  }
+  ctx.state.laneCounts = laneArr(snap.laneCounts);
+  ctx.state.laneBoxCounts = laneArr(snap.laneBoxCounts);
+  ctx.state.laneStock = laneArr(snap.laneStock).map(function (v, i) {
+    var m = ctx.save.partyMonster(i);
+    if (m && m.noSkill) return 0; // スキルなしはストックを持たない
+    return Math.max(0, Math.min(ctx.battle.STOCK_MAX, Math.floor(v))); // 旧保存の×2は1へ
+  });
+  ctx.state.laneCharge = laneArr(snap.laneCharge).map(function (v, i) {
+    return ctx.state.laneStock[i] >= ctx.battle.STOCK_MAX ? 0
+      : Math.max(0, Math.min(ctx.battle.chargeNeedForLane(i) - 1, Math.floor(v)));
+  });
+  ctx.state.laneAtkCount = laneArr(snap.laneAtkCount);
+  ctx.state.hitCombo = ctx.battle.sleepNum(snap.hitCombo, 0);
+  ctx.state.hitComboRemain = ctx.battle.sleepNum(snap.hitComboRemain, 0);
+  ctx.state.atkBuffRemain = ctx.battle.sleepNum(snap.atkBuffRemain, 0);
+  ctx.state.takenDebuffRemain = ctx.battle.sleepNum(snap.takenDebuffRemain, 0);
+  ctx.state.barrierActive = !!snap.barrierActive;
+  ctx.state.barrierRate = ctx.battle.sleepNum(snap.barrierRate, 0.5);
+  ctx.state.guardRemain = ctx.battle.sleepNum(snap.guardRemain, 0);
+  ctx.state.moonVeilRemain = ctx.battle.sleepNum(snap.moonVeilRemain, 0);
+  ctx.state.combo = ctx.battle.sleepNum(snap.combo, 0);
+  document.body.classList.toggle("fever", ctx.state.combo >= 10);
+  ctx.state.playerHp = Math.min(ctx.battle.sleepNum(snap.playerHp, ctx.save.PLAYER_MAX_HP), ctx.save.PLAYER_MAX_HP);
+  ctx.battle.updatePlayerHp();
+  ctx.state.clearTimeMs = 0; ctx.state.clearTimeFrozen = false;
+  ctx.state.battleStartAt = ctx.battle.sleepNum(snap.battleElapsedMs, -1) >= 0
+    ? performance.now() - snap.battleElapsedMs : performance.now();
+  ctx.phys.state.pusherPhase = ctx.battle.sleepNum(snap.pusherPhase, -Math.PI / 2);
+  ctx.phys.state.godBlend = ctx.battle.sleepNum(snap.godBlend, 0);
+  ctx.phys.state.godUntil = ctx.battle.sleepNum(snap.godRemain, -1) >= 0 ? ctx.phys.state.simTime + snap.godRemain : -1;
+  ctx.phys.state.stopUntil = ctx.battle.sleepNum(snap.stopRemain, -1) >= 0 ? ctx.phys.state.simTime + snap.stopRemain : -1;
+  /* 左壁・右壁・幻影壁・スリップの復元。旧版保存（wallRemain／
+     wallAnimのみ）は両壁として左右両方へ引き継ぐ */
+  var legacyWallRemain = ctx.battle.sleepNum(snap.wallRemain, -1);
+  var leftRemain = ctx.battle.sleepNum(snap.leftWallRemain, legacyWallRemain);
+  var rightRemain = ctx.battle.sleepNum(snap.rightWallRemain, legacyWallRemain);
+  ctx.phys.state.leftWallUntil = leftRemain >= 0 ? ctx.phys.state.simTime + leftRemain : -1;
+  ctx.phys.state.rightWallUntil = rightRemain >= 0 ? ctx.phys.state.simTime + rightRemain : -1;
+  var phantomRemain = ctx.battle.sleepNum(snap.phantomWallRemain, -1);
+  ctx.phys.state.phantomWallUntil = phantomRemain >= 0 ? ctx.phys.state.simTime + phantomRemain : -1;
+  var slipRemain = ctx.battle.sleepNum(snap.slipRemain, -1);
+  ctx.phys.state.slipUntil = slipRemain >= 0 ? ctx.phys.state.simTime + slipRemain : -1;
+  /* バトル連動系4種の復元。旧版保存（キーなし）は無効として扱い、
+     クリ率ボーナスも残時間が無い場合は0へ戻す */
+  var critBuffRemain = ctx.battle.sleepNum(snap.critBuffRemain, -1);
+  ctx.phys.state.critBuffUntil = critBuffRemain >= 0 ? ctx.phys.state.simTime + critBuffRemain : -1;
+  ctx.phys.state.critBuffBonus = critBuffRemain >= 0
+    ? Math.max(0, Math.min(1, ctx.battle.sleepNum(snap.critBuffBonus, 0))) : 0;
+  var comboBoostRemain = ctx.battle.sleepNum(snap.comboBoostRemain, -1);
+  ctx.phys.state.comboBoostUntil = comboBoostRemain >= 0 ? ctx.phys.state.simTime + comboBoostRemain : -1;
+  var doubleCountRemain = ctx.battle.sleepNum(snap.doubleCountRemain, -1);
+  ctx.phys.state.doubleCountUntil = doubleCountRemain >= 0 ? ctx.phys.state.simTime + doubleCountRemain : -1;
+  var allLaneRemain = ctx.battle.sleepNum(snap.allLaneRemain, -1);
+  ctx.phys.state.allLaneUntil = allLaneRemain >= 0 ? ctx.phys.state.simTime + allLaneRemain : -1;
+  var legacyWallAnim = ctx.battle.sleepNum(snap.wallAnim, 0);
+  ctx.phys.state.leftWallAnim = ctx.battle.sleepNum(snap.leftWallAnim, legacyWallAnim);
+  ctx.phys.state.rightWallAnim = ctx.battle.sleepNum(snap.rightWallAnim, legacyWallAnim);
+  ctx.phys.state.phantomAnim = ctx.battle.sleepNum(snap.phantomAnim,
+    phantomRemain > 0 ? 1 : 0);
+  ctx.phys.state.leftWallWasActive = leftRemain > 0;
+  ctx.phys.state.rightWallWasActive = rightRemain > 0;
+  ctx.phys.state.taipanUntil = -1; ctx.phys.state.taipanNextShock = -1; // 台パンは1回一撃（旧保存の持続は復元しない）
+  ctx.phys.state.seaQuake = null; // 大海震は保存せず安全解除（プッシャーは通常往復へ）
+  ctx.phys.state.endState = (snap.endState && typeof snap.endState === "object") ? snap.endState : null;
+  ctx.phys.state.endQueued = ctx.battle.sleepNum(snap.endQueued, 0);
+  ctx.phys.state.barrelPushStart = ctx.battle.sleepNum(snap.barrelElapsed, -1) >= 0
+    ? ctx.phys.state.simTime - snap.barrelElapsed : -1;
+  ctx.phys.platformTopEnv.muScaleZ = 1.90;
+  ctx.phys.syncPusherEnv(ctx.battle.sleepNum(snap.pusherOff, -0.30), ctx.battle.sleepNum(snap.pusherVel, 0));
+  var targetWave = snap.pendingNextWave || snap.wave;
+  ctx.battle.initWave(targetWave, !!snap.pendingNextWave, true, false);
+  /* エリア4ギミック状態の復元（凍結中なら摩擦倍率も戻し、解除後は
+     必ず通常へ。永続満月は敵のenraged復元と合わせて整合させる） */
+  if (snap.snow && typeof snap.snow === "object") {
+    if (!ctx.state.snowState) ctx.state.snowState = ctx.battle.freshSnowState();
+    ctx.state.snowState.freezeNext = ctx.battle.sleepNum(snap.snow.freezeNext, 15);
+    ctx.state.snowState.freezeRemain = Math.max(0, ctx.battle.sleepNum(snap.snow.freezeRemain, 0));
+    ctx.state.snowState.freezeInserts = Math.max(0,
+      Math.floor(ctx.battle.sleepNum(snap.snow.freezeInserts, 0)));
+    ctx.state.snowState.moonT = ctx.battle.sleepNum(snap.snow.moonT, 0);
+    ctx.state.snowState.permMoon = !!snap.snow.permMoon;
+    ctx.state.snowState.avalancheNext = ctx.battle.sleepNum(snap.snow.avalancheNext, 30);
+    ctx.state.snowState.avalancheWarn = Math.max(0, ctx.battle.sleepNum(snap.snow.avalancheWarn, 0));
+    ctx.state.snowState.avalancheCount = Math.max(0,
+      Math.floor(ctx.battle.sleepNum(snap.snow.avalancheCount, 0)));
+    ctx.state.snowState.lastClock = ctx.state.enemyAtkClock;
+    ctx.phys.state.freezeMuScale = ctx.state.snowState.freezeRemain > 0 ? 0.5 : 1;
+    document.body.classList.toggle("freeze-active",
+      ctx.state.snowState.freezeRemain > 0);
+    document.body.classList.toggle("fullmoon", ctx.battle.fullMoonActive());
+    document.body.classList.toggle("avalanche-warn",
+      ctx.state.snowState.avalancheWarn > 0);
+  }
+  if (!snap.pendingNextWave) {
+    for (var i = 0; i < 3; i++) {
+      var se = snap.enemies[i], e = ctx.state.enemies[i];
+      if (!se || se.absent || !e || e.absent) continue;
+      e.hp = ctx.battle.sleepNum(se.hp, e.hp); e.maxHp = ctx.battle.sleepNum(se.maxHp, e.maxHp);
+      e.turn = ctx.battle.sleepNum(se.turn, e.turn); e.turnMax = ctx.battle.sleepNum(se.turnMax, e.turnMax);
+      e.atk = ctx.battle.sleepNum(se.atk, e.atk); e.alive = !!se.alive;
+      e.bombLeft = ctx.battle.sleepNum(se.bombLeft, 0);
+      e.bombTimer = ctx.battle.sleepNum(se.bombTimer, 7);
+      e.enraged = !!se.enraged;
+      var el = document.getElementById("enemy" + i);
+      if (el) {
+        el.classList.toggle("dead", !e.alive);
+        el.classList.toggle("enraged", e.enraged);
+        el.classList.toggle("moonraged", !!(e.enraged && e.moonrageCapable));
+      }
+      if (e.enraged && e.moonrageCapable && ctx.state.snowState) {
+        ctx.state.snowState.permMoon = true; // 永続満月を復元（ATK二重掛けなし）
+        document.body.classList.add("fullmoon");
+      }
+      ctx.battle.updateEnemyUi(i);
+      if (e.alive && se.attack) {
+        var stagger = Math.max(0, Math.round(
+          (ctx.battle.sleepNum(se.attack.hitAt, ctx.battle.ENEMY_ATK_HIT_SEC) - ctx.battle.ENEMY_ATK_HIT_SEC) / 0.25));
+        ctx.battle.startEnemyAttack(i, stagger);
+        if (e.attack) {
+          e.attack.t = ctx.battle.sleepNum(se.attack.t, 0);
+          e.attack.startClock = ctx.state.enemyAtkClock - e.attack.t; // 実時間基準を逆算し巻き戻し防止
+          e.attack.hitAt = ctx.battle.sleepNum(se.attack.hitAt, ctx.battle.ENEMY_ATK_HIT_SEC);
+          e.attack.extraTurn = ctx.battle.sleepNum(se.attack.extraTurn, 0);
+          if (se.attack.impacted) {
+            e.attack.launched = true;
+            e.attack.impacted = true;
+            if (e.attack.proj) { e.attack.proj.remove(); e.attack.proj = null; }
+            if (e.attack.label) e.attack.label.style.opacity = "0";
+          } else if (e.attack.t >= ctx.battle.ENEMY_ATK_CHARGE_SEC) {
+            ctx.battle.launchEnemyAttack(i); // 突進クローン／光球を再構築
+          }
+        }
+        ctx.battle.updateEnemyUi(i);
+      }
+    }
+    ctx.state.targetEnemy = ctx.battle.sleepNum(snap.targetEnemy, -1);
+    if (ctx.state.targetEnemy < 0 || !ctx.state.enemies[ctx.state.targetEnemy] || !ctx.state.enemies[ctx.state.targetEnemy].alive) {
+      ctx.state.targetEnemy = ctx.battle.leftmostAlive();
+    }
+    ctx.battle.updateTargetMarker(-1);
+  }
+  ctx.phys.clearBodies();
+  snap.bodies.forEach(ctx.battle.spawnRestoredBody);
+  ctx.battle.updateWalls(0, performance.now());
+  /* コイン落下コンボの途切れタイマーを残り時間から再開 */
+  clearTimeout(ctx.state.comboResetTimer);
+  if (ctx.state.combo > 0) {
+    var comboWindow2 = ctx.battle.comboWindowMs();
+    var ago = Math.min(comboWindow2 - 1,
+      Math.max(0, ctx.battle.sleepNum(snap.comboAgoMs, 0)));
+    ctx.state.lastFallAt = performance.now() - ago;
+    ctx.state.comboResetTimer = setTimeout(function () {
+      ctx.state.combo = 0;
+      document.body.classList.remove("fever");
+    }, comboWindow2 - ago);
+  }
+  ctx.battle.updateHitComboDisplay(false);
+  /* スリープ復元は「通常バトル中」または「次WAVE開始時点」へ正規化
+     済みのため、生存敵がいればそのままラウンド正式開始として計上
+     再開する（移行・DANGER途中状態は保存側で正規化され残らない）。
+     全滅状態で復元された異常系は beginRound せず、ウォッチドッグの
+     全滅判定が beginWaveClear へ進める */
+  if (ctx.state.enemies.some(function (e) { return e && !e.absent && e.alive; })) {
+    ctx.battle.beginRound();
+  }
+  ctx.battle.updateHud();
+  ctx.battle.refreshSkillDisplay();
+  ctx.phys.syncMeshes();
+  ctx.phys.guide.visible = false;
+  if (ctx.state.fallenCount > 0) ctx.ui.hideGuide();
+  /* 落下待ちだった「？」ボールとボーナス／演出中コインを降らせ直す */
+  ctx.state.pendingBallColors = (Array.isArray(snap.pendingBallColors)
+    ? snap.pendingBallColors.filter(function (c) { return c === "blue" || c === "red" || c === "gold"; })
+    : []);
+  ctx.state.pendingBallColors.slice().forEach(function (color, idx) {
+    ctx.battle.battleLater(function () { ctx.battle.dropMonsterBall(color); }, 700 + idx * 450);
+  });
+  ctx.state.pendingBonusCoins = 0;
+  var bonusN = Math.min(30, ctx.battle.sleepNum(snap.pendingBonusCoins, 0) +
+    ctx.battle.sleepNum(snap.pendingRainCoins, 0));
+  for (var bn = 0; bn < bonusN; bn++) {
+    (function (n) {
+      ctx.battle.battleLater(function () {
+        if (!ctx.state.battleOver) ctx.battle.dropCoin(-1.9 + Math.random() * 3.8, true);
+      }, 350 + n * 60);
+    })(bn);
+  }
+  /* カットイン中に止まっていたスキルは効果だけ即発動する
+     （ストックは発動時に消費済み） */
+  if (ctx.battle.sleepNum(snap.cutinLane, -1) >= 0 && snap.cutinLane < 5) {
+    ctx.audio.skillSe(snap.cutinLane);
+    ctx.battle.applySkillEffect(snap.cutinLane);
+  }
+  if (snap.pendingNextWave || snap.wasTransition) {
+    var boss = null;
+    ctx.state.enemies.forEach(function (e) { if (e && e.boss) boss = e; });
+    if (targetWave >= ctx.save.totalWaves()) {
+      ctx.battle.showBattleBanner("FINAL ROUND",
+        boss ? boss.name + "が立ちはだかる！" : "", false, "bb-final");
+    } else {
+      ctx.battle.showBattleBanner("ROUND " + targetWave, "FIGHT!!", false, "bb-round");
+    }
+    ctx.battle.battleLater(function () { ctx.battle.hideBattleBanner(); }, 1100, true);
+  }
+  ctx.audio.setBgm(targetWave >= ctx.save.totalWaves() ? "final" : ctx.battle.battleBgmId());
+  ctx.state.lastSleepSaveAt = performance.now();
+  ctx.state.lastT = performance.now();
+  ctx.battle.syncBattleLoop();
+};
+
+
+ctx.battle.battleWatchdog = function battleWatchdog(now) {
+  if (ctx.state.sleepPaused || ctx.ui.isMenuModalOpen()) return; // スリープ／歯車メニュー中はフェイルセーフも進めない
+  ctx.battle.syncStateFlags();
+  if (ctx.state.cutinActive && ctx.state.cutinLane >= 0 && now - ctx.state.cutinStartedAt > 2600) {
+    ctx.battle.endCutin(ctx.state.cutinToken, ctx.state.cutinLane); // 効果も発動して通常再開
+  }
+  if (ctx.state.bannerIsRound && ctx.state.bannerShownAt &&
+      now - ctx.state.bannerShownAt >= 1200 && ctx.state.finishPhase === 0 && !ctx.state.battleOver) {
+    ctx.battle.hideBattleBanner();
+    if (ctx.state.waveTransition || ctx.state.warnSeqActive) {
+      ctx.state.warnSeqActive = false;
+      ctx.state.waveTransition = false; ctx.state.isWaveTransitioning = false;
+      ctx.state.waveTransitionSince = 0;
+      ctx.state.comboEl.classList.remove("warn-hidden");
+      ctx.battle.updateHitComboDisplay(false);
+      ctx.battle.flushBallToastQueue();
+    }
+  }
+  if (ctx.state.waveTransition && ctx.state.finishPhase === 0) {
+    if (!ctx.state.waveTransitionSince) ctx.state.waveTransitionSince = now;
+    else if (now - ctx.state.waveTransitionSince > 8000 && !ctx.state.battleOver) {
+      ctx.battle.hideBattleBanner();
+      ctx.battle.hideWarningFx();
+      ctx.state.warnSeqActive = false;
+      ctx.state.waveTransition = false; ctx.state.isWaveTransitioning = false;
+      ctx.state.waveTransitionSince = 0;
+      ctx.state.comboEl.classList.remove("warn-hidden");
+      ctx.battle.updateHitComboDisplay(false);
+      ctx.battle.flushBallToastQueue();
+    }
+  } else if (!ctx.state.waveTransition) {
+    ctx.state.waveTransitionSince = 0;
+  }
+  var inNormalBattle = ctx.state.screen === "battle" && !ctx.state.battleOver &&
+    ctx.state.finishPhase === 0 && !ctx.state.waveTransition && !ctx.state.warnSeqActive &&
+    !ctx.state.openingActive && !ctx.state.cutinActive && ctx.state.enemies && ctx.state.enemies.length;
+  if (inNormalBattle) {
+    var present = 0, alive = 0, lastDown = -1;
+    for (var i = 0; i < ctx.state.enemies.length; i++) {
+      if (!ctx.state.enemies[i] || ctx.state.enemies[i].absent) continue;
+      present++;
+      if (ctx.state.enemies[i].alive) alive++;
+      else lastDown = i;
+    }
+    if (present > 0 && alive === 0) {
+      if (!ctx.state.allDownSince) ctx.state.allDownSince = now;
+      else if (now - ctx.state.allDownSince >= 500) {
+        ctx.state.allDownSince = 0;
+        ctx.battle.beginWaveClear(lastDown);
+      }
+    } else {
+      ctx.state.allDownSince = 0;
+    }
+  } else {
+    ctx.state.allDownSince = 0;
+  }
+  /* roundActive 固まり防止（歯車・敵攻撃ロック・スリープ復元・遷移
+     タイマー消失の保険）。通常バトル中と判定できる時だけ正式開始へ */
+  ctx.battle.syncRoundActiveFailsafe(now);
+};
+
+ctx.battle.battleLoopShouldRun = function battleLoopShouldRun() {
+  return !document.hidden && ctx.state.screen === "battle" &&
+    !ctx.state.overlayScreenOpen && !ctx.state.sleepPaused &&
+    !ctx.state.ptmTutorialPause &&
+    !(typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.sleepHold);
+};
+
+ctx.battle.syncBattleLoop = function syncBattleLoop() {
+  ctx.save.updateEcoTestBadge(); // 画面遷移ごとにTESTバッジのPTM限定表示を同期
+  if (ctx.battle.battleLoopShouldRun()) {
+    if (ctx.state.battleRafId === null) {
+      ctx.state.lastT = performance.now(); // 停止中の経過時間を物理へ持ち込まない
+      ctx.state.logicAcc = 0;
+      ctx.state.lastRenderAt = 0;
+      ctx.state.battleRafId = requestAnimationFrame(ctx.battle.frame);
+    }
+  } else if (ctx.state.battleRafId !== null) {
+    cancelAnimationFrame(ctx.state.battleRafId);
+    ctx.state.battleRafId = null;
+  }
+};
+
+ctx.battle.frame = function frame(now) {
+  ctx.state.battleRafId = null; // このコールバックは消費済み
+  if (!ctx.battle.battleLoopShouldRun()) return; // 非バトル／非表示では完全停止
+  ctx.state.battleRafId = requestAnimationFrame(ctx.battle.frame);
+  try {
+    var rawDt = Math.max(0, (now - ctx.state.lastT) / 1000);
+    ctx.state.lastT = now;
+    /* 敵攻撃の実時間クロック：固定ステップの実行回数（1フレーム
+       最大2回）に引っ張られず、実経過時間をそのまま積算する。
+       省エネ描画間引き・低fpsでも攻撃は約3.0秒で着弾する。
+       カットイン・編成／歯車メニュー・スリープ・WAVE移行等の
+       ポーズ／演出中は進めず、その経過時間を除外する（ループ
+       停止中は syncBattleLoop が lastT をリセットするため、
+       停止していた時間も持ち込まれない） */
+    var atkClockPaused = ctx.state.cutinActive || ctx.state.overlayScreenOpen || ctx.state.sleepPaused ||
+      ctx.state.ptmTutorialPause ||
+      ctx.state.battleOver || ctx.state.finishPhase > 0 || ctx.state.waveTransition || ctx.state.warnSeqActive ||
+      ctx.state.openingActive || ctx.ui.isMenuModalOpen();
+    if (!atkClockPaused) ctx.state.enemyAtkClock += Math.min(rawDt, 5);
+    ctx.state.logicAcc += Math.min(rawDt, 0.05); // deltaクランプ最大0.05秒
+    var steps = 0;
+    while (ctx.state.logicAcc >= ctx.battle.LOGIC_STEP && steps < 2) {
+      ctx.battle.battleLogicStep(now, ctx.battle.LOGIC_STEP);
+      ctx.state.logicAcc -= ctx.battle.LOGIC_STEP;
+      steps++;
+    }
+    if (steps === 2 && ctx.state.logicAcc >= ctx.battle.LOGIC_STEP) ctx.state.logicAcc = 0; // 溜まり過ぎは捨てる
+    if (ctx.state.ecoMode && now - ctx.state.lastRenderAt < 1000 / 30 - 0.5) return; // 描画30fps間引き
+    ctx.state.lastRenderAt = now;
+    ctx.battle.renderBattleFrame(now);
+  } catch (e) { ctx.save.showErr(e && e.stack || e); }
+};
+
+ctx.battle.battleLogicStep = function battleLogicStep(now, dt) {
+    var attackDt = dt; // ギミック用（敵攻撃は実時間クロック enemyAtkClock で進行）
+    /* スリープ保存の自動保存：バトル中は約4秒ごとに直近状態を保存し、
+       突然ページが終了しても続きから再開できるようにする */
+    if (ctx.battle.sleepSaveEligible() && now - ctx.state.lastSleepSaveAt > 4000) ctx.battle.saveSleepSnapshot();
+    ctx.battle.battleWatchdog(now); // 遷移・バナー・全滅判定のフェイルセーフ
+    ctx.battle.syncAttackLockUI(); // 毎フレーム同期し、ロック残りを防ぐ
+    /* スキルカットイン（約1.0秒）中は、3D物理演算・プッシャー・敵の
+       行動カウントを一時停止する。simTimeが進まないため、発動中スキル
+       （両壁・神威衝・時間凍結）の残り時間も止まり、新しい
+       スキルの効果時間はカットイン終了時点から数える。描画と
+       カットイン自体のアニメーションだけが進む。
+       開幕整列演出（約1.0〜1.15秒）中も同様に物理・プッシャーを凍結する：
+       演出で落としたコインが着地後に滑ったり転がったりせず、確定した
+       配置位置でピタッと静止する（あくまで演出。完了後の最終盤面は
+       空洞ゼロ・無操作タダ落ち0〜1枚の確定状態のまま通常物理へ移る） */
+    var paused = ctx.state.cutinActive || ctx.state.overlayScreenOpen || ctx.state.sleepPaused ||
+      ctx.state.ptmTutorialPause ||
+      ctx.state.openingActive || ctx.ui.isMenuModalOpen();
+    if (paused) {
+      ctx.state.acc = 0;
+      ctx.state.holdMeterEl.style.visibility = "hidden";
+      ctx.phys.guide.visible = false;
+    } else {
+      // 時間凍結発動中だけ指一本の0.5秒長押しで90ms間隔の高速自動連打。
+      // 通常時は長押し連投を封止し、タップ／マルチタップ連打だけで降る
+      // （クールダウンなし）。敵の攻撃中は自動連打もロックされる
+      var stopNow = ctx.phys.stopActive();
+      if (stopNow && !ctx.state.wasStopActive) {
+        // 発動前から押し続けていた指も、発動時点から0.5秒を数え直す
+        for (var pid0 in ctx.state.activePointers) {
+          ctx.state.activePointers[pid0].startAt = now;
+          ctx.state.activePointers[pid0].lastDropAt = now;
+        }
+      }
+      ctx.state.wasStopActive = stopNow;
+      if (ctx.state.finishPhase === 0 && !ctx.state.openingActive &&
+          !ctx.state.waveTransition && !ctx.state.warnSeqActive && ctx.state.screen === "battle" &&
+          !ctx.battle.enemyAttackLockActive()) { // 一掃・開幕・WAVE移行・WARNING・敵攻撃中は連続投入もロック
+        if (stopNow) {
+          var pids = Object.keys(ctx.state.activePointers);
+          if (pids.length === 1) {
+            var ap = ctx.state.activePointers[pids[0]];
+            if (now - ap.startAt >= ctx.battle.RAPID_AFTER &&
+                now - ap.lastDropAt >= ctx.battle.RAPID_INTERVAL) {
+              if (ctx.battle.dropCoin(ap.x)) ap.lastDropAt = now;
+            }
+          }
+        }
+        // 通常時は押し続けている指から再投入しない（長押し連投封止）
+      }
+      ctx.battle.updateHoldMeter(now);
+      ctx.battle.updateWalls(dt, now);
+      ctx.state.acc += dt;
+      // 物理は1/180秒の細かいステップで回す。1ステップで沈む量が小さくなり、
+      // めり込みと震えが減る（反復数を抑えて総計算量はほぼ同じに保つ）
+      var step = 1/180, n = 0;
+      var simBefore = ctx.phys.state.simTime;
+      while (ctx.state.acc >= step && n < 9) { ctx.phys.stepPhysics(step); ctx.state.acc -= step; n++; }
+      if (n === 9) ctx.state.acc = 0;
+      /* WAVE移行・ボス突入演出中はスキル持続タイマーを一時停止する：
+         simTime が進んだ分だけ期限を後ろへずらし、残り秒数を凍結する
+         （クリア後の盤面一掃中はスキル自体が終了済みなので対象外） */
+      if (ctx.state.finishPhase === 0 && (ctx.state.waveTransition || ctx.state.warnSeqActive)) {
+        ctx.battle.shiftSkillDeadlines(ctx.phys.state.simTime - simBefore);
+      }
+      if (ctx.phys.impactQueue.length) {
+        ctx.audio.clink(Math.max.apply(null, ctx.phys.impactQueue), ctx.phys.impactQueue.length);
+        ctx.phys.impactQueue.length = 0;
+      }
+      ctx.battle.collectFallen();
+      ctx.battle.updateBattleTimers(dt); // ヒットコンボ・バフ・デバフの残り時間
+      ctx.battle.updateEnemyAttacks(attackDt); // 敵攻撃モーションは実時間で約3.0秒（カットイン中はここへ来ず止まる）
+      /* ギミック（噴火周期・マグマ投下／冷却・ボム導火線・うねり）は
+         updateGimmicks 内で enemyAtkClock 差分の実時間で進める
+         （固定ステップdtだと低fps端末で周期が間延びするため） */
+      ctx.battle.updateGimmicks(attackDt);
+      ctx.battle.updateStageClearFinish(now); // クリア時全回収フィニッシュの進行
+      /* 台パンは1回一撃のため、フレーム側の繰り返し衝撃は行わない */
+    }
+};
+
+ctx.battle.renderBattleFrame = function renderBattleFrame(now) {
+    var menuOpen = ctx.ui.isMenuModalOpen();
+    var paused = ctx.state.cutinActive || ctx.state.overlayScreenOpen ||
+      ctx.state.sleepPaused || menuOpen;
+    var fxNow = ctx.state.sleepPaused ? ctx.state.sleepFreezeAt
+      : menuOpen && ctx.state.menuOpenedAt ? ctx.state.menuOpenedAt
+      : paused ? ctx.state.cutinStartedAt : now; // 発光・開幕落下も停止中は凍結する
+    for (var lf = 0; lf < ctx.phys.LANE_COUNT; lf++) {
+      var remain = (ctx.phys.laneFlashUntil[lf] - fxNow) / 480;
+      ctx.phys.laneFloorMats[lf].emissiveIntensity = remain > 0 ? 0.34 + Math.min(1, remain) * 0.95 : 0.34;
+    }
+    ctx.phys.matPusherTrim.emissiveIntensity = fxNow < ctx.phys.state.pusherGlowUntil
+      ? 1.5 + Math.sin(fxNow / 90) * 0.5 : 0.25;
+    if (document.body.classList.contains("fever")) {
+      var hue = (fxNow / 1400) % 1;
+      ctx.phys.matNeon.emissive.setHSL(hue, 1, 0.62);
+      ctx.phys.matNeonPink.emissive.setHSL((hue + 0.5) % 1, 1, 0.62);
+    } else if (document.body.classList.contains("area4")) {
+      ctx.phys.matNeon.emissive.setHex(0x54d8ff);     // 氷晶シアン
+      ctx.phys.matNeonPink.emissive.setHex(0x2affc4); // オーロラグリーン
+    } else if (document.body.classList.contains("area3") ||
+               document.body.classList.contains("ptm-battle")) {
+      ctx.phys.matNeon.emissive.setHex(0xff6a00);     // 溶岩オレンジ
+      ctx.phys.matNeonPink.emissive.setHex(0xff3d00); // 赤熱
+    } else {
+      ctx.phys.matNeon.emissive.setHex(0x37e6ff);
+      ctx.phys.matNeonPink.emissive.setHex(0xff4fd8);
+    }
+    ctx.battle.refreshSkillDisplay(); // 描画フレームでカード／バッジを同期
+    ctx.phys.syncMeshes(fxNow);
+    if (!paused) ctx.phys.updateCameraShake(now);
+    ctx.phys.renderer.render(ctx.phys.scene, ctx.phys.camera);
+};
+
+ctx.battle.init = function () {
+ctx.state.openingActive = true;
+ctx.state.openingToken = 0;
+ctx.state.openingTimers = [];
+ctx.state.openingStartedAt = 0;
+ctx.state.treasureDoneAt = 0;
+ctx.state.menuCutinRemain = null; // 歯車メニュー完全一時停止の残り時間
+ctx.state.menuComboRemain = null;
+ctx.state.menuOpeningStartedAt = 0;
+
+ctx.state.openingBannerUntil = 0;
+ // 開幕バナー表示中（PTMタイマー一時停止用）
+ctx.state.ptmRun = null;
+ctx.state.ptmMissionDef = null;
+ctx.state.ptmDiffDef = null;
+ // ソロPTMの進行状態（未出撃時はnull）
+ctx.state.cutinActive = false;
+ctx.state.cutinStartedAt = 0;
+ctx.state.cutinComboRemain = 0;
+
+ctx.state.sleepPaused = false;
+ctx.state.sleepOverlayOpen = false;
+
+ctx.state.ballToastTimer = null;
+ctx.state.ballToastPhase = null; // "show"（表示中）／"flush"（次表示待ち）
+ctx.state.ballToastRemain = null; // メニュー／スリープ停止中の残り時間
+ctx.state.ballToastEndsAt = 0;
+ctx.state.finishCollectionFinalized = false; // スイープ確定済み（リザルト1回描画）
+
+ctx.state.ballToastQueue = [];
+
+
+/* ===== 上空からの銀コイン落下演出（2Dレイヤー＋3D物理スポーン連携） =====
+   通常投入（タップ／マルチタップ／時間凍結中自動連打）も敵撃破ボーナスも、
+   バトルエリアとコイン台の両方を覆う前面オーバーレイ
+   （#coinRainLayer、pointer-events:none）で上空から降らせ、着地点へ
+   到達したタイミングで実際の3D物理コインへ切り替える。コインはすべて銀。
+   通常投入はタップした横位置の真上（バトルエリア中段〜下部）から
+   0.15〜0.20秒で真下へ落とし、連打テンポを損なわない。
+   着地位置・平らな姿勢・枚数・敵カウント（投入確定＝タップ時に減る）の
+   扱いは従来通りで、バランスは変えない。 */
+ctx.state.pendingRainCoins = 0;
+   // 演出中でまだ物理化していないコイン（上限判定に含める）
+ctx.state.pendingBonusCoins = 0;
+  // 遅延予約中でまだ降っていないボーナス／スキルコイン（スリープ保存用）
+ctx.state.rainGeneration = 0;
+
+
+/* スキルBOXの撃破ドロップ（バランス調整パッケージ）。
+   枚数経過・時間経過・WAVE切替・コンボによる自動補充は行わない。
+   モンスター撃破時に通常25%／門番・ボス50%で、盤面奥〜中段へ1個落とす。
+   盤面上の同時存在上限は2個（時限ボム・マグマ玉・黒曜石は数えない）。
+   手前へ落とすと、通常・PTMとも落ちたレーンの味方だけ
+   スキルストックが1（発動可能）になる（Ver.-56） */
+ctx.battle.SKILL_BOX_MAX = 2;
+
+ctx.state.skillBoxDryKills = 0;
+
+
+/* ================= エリア2ギミック =================
+   ①時限ボム：クラーケス（上級最終WAVEはレヴィアード）が盤面奥へ
+     ボムを投げ込む。制限時間は初級11.0秒（バトル中1回だけ）／
+     中級9.0秒／上級7.5秒で、同時最大数は初級・中級1個／上級2個。
+     爆発したら周囲のコインを横へ吹き飛ばすだけで、味方HPへの
+     直接ダメージはなし（確定仕様）。手前のレーンへ落とせば解除
+     （そのレーンにスキルストック+1＋敵全体へ解除ダメージ
+     初級550／中級590／上級1080。指示書の1200／2500／4500を
+     敵HPと同じスケールで現行水準へ換算した値）、横へ落としても
+     無効化できる（解除ダメージ・ストックなし）。
+     物理はBox扱い（kind:"box"＋isBomb）で既存の接触・落下判定を
+     そのまま使い、回収処理だけ collectFallen で分岐する。
+   ②ボス怒り：上級レヴィアードHP50%以下でENRAGED!!（攻撃力×1.3・
+     カウントリセット18→14＝確定範囲14〜20の最短・赤く発光）。
+   ③波のうねり：エリア2で14秒周期・4.5秒間、コインがはっきり
+     左右へ流れる（向きは交互、背景の傾きと連動）。無操作の初期
+     配置を崩さないよう最初のコイン投入後から発動し、最下層と
+     端のコイン・Box・ボールは流さない歯止め付き。 */
+/* 難易度別のボム数値（fuse=制限時間秒／max=同時最大数／
+   defuseDmg=手前落とし解除時の敵全体ダメージ／
+   interval=次の投下までの秒。上級は2個同時を成立させるため
+   制限時間7.5秒より短い4.5秒間隔で投げる） */
+ctx.battle.BOMB_PARAMS = D.BOMB_PARAMS;
+
+/* エリア3マグマ玉の難易度別数値（fuse=冷却までの秒／max=同時最大数／
+   burstDmg=手前落とし解除時の敵全体ダメージ／interval=次の投下まで）。
+   初級は1バトル総数1個（敵側 bomb:1）。
+   噴火揺れは難易度によらず全クラス共通の30秒サイクル
+   （10秒・20秒に小揺れ、30秒に大噴火。updateGimmicks参照） */
+/* burstDmg は敵強化係数（初級×1.45／中級×1.3／上級×1.2）に合わせ
+   指示書値480／580／1150から底上げし、敵HPに対する割合を保つ */
+ctx.battle.MAGMA_PARAMS = D.MAGMA_PARAMS;
+
+ctx.state.bombSeen = false;
+      // 初回だけ解除方法を長めに説明する
+ctx.state.magmaSeen = false;
+
+ctx.state.tremorT = 0;
+ctx.state.tremorWarned = false;
+ // 噴火揺れの周期タイマー
+ctx.state.swellT = 0;
+ctx.state.swellDir = 1;
+ctx.state.swellAnnouncedCycle = -1;
+
+ctx.state.gimmickLastClock = null;
+ // エリア2〜3ギミック実時間化の基準（enemyAtkClock差分）
+ctx.state.battleInserted = false;
+ // 最初の投入でうねり解禁（初期配置の安定維持）
+ctx.state.swellCamX = 0;
+
+ctx.state.swellRotDeg = 0;
+
+ctx.state.gimmickSignUntil = 0;
+
+
+/* ================= エリア4ギミック（凍結／満月／雪崩） =================
+   ①凍結（全難易度）：最初の投入から約15秒後、以降約22秒周期で
+     約10.5秒、盤面摩擦を通常の約50%へ低下（freezeMuScale=0.5。
+     P.friction自体は不変で、解除・クラッシュ・WAVE移行・リセット
+     で必ず1へ戻る）。凍結中にコイン6枚投入 or 台パン系／
+     スノウハンマースキルで氷結クラッシュ（即解除＋敵全体固定
+     ダメージ 初級450／中級650／上級1050＋軽い前方衝撃）。
+   ②満月（初級W3のみ／中級・上級全WAVE）：約25秒周期で12.0秒、
+     敵ATK1.5倍（着弾時に計算し二重掛けを防ぐ）・撃破コイン
+     1.3倍。月齢アイコン（三日月→半月→満月）で進行を表示。
+     上級W5ルナフェンリルHP50%以下で永続満月（ATK×1.5・
+     カウント14）。
+   ③雪崩（中級・上級のみ）：WAVE開始から約28〜35秒ごと最大2回。
+     2.0秒予兆（振動＋吹雪＋⚠バナー）→雪の波で全コイン・BOXへ
+     プッシャー約2往復分の前方推進＋わずかな左右散らばり。
+   タイマーは敵攻撃と同じ実時間クロック（enemyAtkClock）の差分で
+   進めるため、省エネ30fps・低fpsでも周期が狂わず、敵攻撃ロック中・
+   カットイン・メニュー・WAVE移行・スリープ中は一時停止する。PTM強制ギミック
+   「snow」でも同じ3ギミックが発動する（検証用・全ギミック有効） */
+ctx.state.snowState = null;
+
+ctx.state.bombGeo = null;
+ctx.state.bombCapGeo = null;
+ctx.state.bombFuseGeo = null;
+
+/* マグマ玉：一回り大きく（半径0.42→0.48、直径はコイン1枚分）した
+   ゴツゴツの溶岩塊。頂点を方向ごとに不規則へ膨らませた岩塊形状に、
+   黒い地殻と赤熱する亀裂のテクスチャを貼り、表面には小さな岩の
+   突起を付ける。物理はボムと同じBox扱い（isBomb＋isMagma）で
+   接触・落下判定を共用し、回収・時間切れだけ分岐する。残り秒数は
+   盤面上部のサイン表示（読みやすさ優先で従来通り） */
+ctx.battle.MAGMA_R = 0.48;
+
+ctx.state.magmaGeo = null;
+ctx.state.obsidianGeo = null;
+ctx.state.magmaTex = null;
+
+/* ボス怒り発動（hitEnemy から呼ばれる） */
+ctx.state.enrageBannerToken = 0;
+
+/* ================= HUD・コンボ ================= */
+ctx.state.fallenEl = document.getElementById("fallen");
+
+ctx.state.onTableEl = document.getElementById("onTable");
+
+ctx.state.comboEl = document.getElementById("combo");
+
+ctx.state.comboNumEl = document.getElementById("comboNum");
+
+ctx.state.fallenCount = 0;
+ctx.state.combo = 0;
+ctx.state.lastFallAt = 0;
+ctx.state.comboTimer = null;
+ctx.state.comboResetTimer = null;
+
+ctx.state.laneCounts = [0,0,0,0,0];
+ctx.state.laneBoxCounts = [0,0,0,0,0];
+ctx.state.laneStock = [0,0,0,0,0];
+
+/* スキル再チャージ（バランス調整パッケージ）：ストック上限は1回分。
+   ゲージはレア度別の必要落下枚数（N20／R28／SR40／SSR50）で満タンになり、
+   ストック1回分が貯まる。スキル効果時間中に落ちたコインも例外なく
+   そのレーンのゲージへ加算する（効果中はストック消費済みのため次回分が
+   貯まる）。すでにストック1回分がある間は上乗せせず満タン表示にする。
+   スキルBOXを手前に落とすと、通常・PTMとも落ちたレーンの
+   味方だけストックが1になる（onBoxFallen、Ver.-56）。
+   通常攻撃の必要コイン（1〜3・超過分繰り越し）は別管理で不変 */
+ctx.battle.CHARGE_NEED_BY_RARITY = D.CHARGE_NEED_BY_RARITY;
+
+ctx.battle.STOCK_MAX = D.STOCK_MAX;
+
+ctx.state.laneCharge = [0,0,0,0,0];
+
+ctx.save.CRIT_RATE = D.CRIT_RATE;
+
+/* レーン連動チャージ：そのレーンに落ちたコインだけが真下のキャラを数える */
+ctx.state.laneAtkCount = [0,0,0,0,0];
+
+/* ヒットコンボ：味方の攻撃が敵に1回ヒットごとに+1（全体攻撃は敵の数だけ）。
+   最後のヒットから4.0秒でリセット。カットイン・WAVE移行中はタイマー停止。
+   倍率 = min(2.0, 1.0 + floor(combo/5)*0.1)。
+   コイン落下コンボ（combo：獲得SEピッチ・フィーバー用）とは別管理。
+   表示だけは別管理で、最後のヒットから約1.3秒（実時間）で自動消去し、
+   敵の攻撃開始時は即消す（「● 敵の攻撃中」バナーと重ならない。
+   実機で表示が7〜20秒居座ったため、フレームdtではなく実時間で消す） */
+ctx.state.hitCombo = 0;
+ctx.state.hitComboRemain = 0;
+ // 残り時間ms
+ctx.battle.HIT_COMBO_DISPLAY_MS = 1300;
+ // COMBO表示の自動消去（実時間）
+ctx.state.hitComboDisplayUntil = 0;
+ctx.state.hitComboHideTimer = null;
+
+ctx.state.atkBuffRemain = 0;
+ctx.state.takenDebuffRemain = 0;
+ // 残り秒（重ねがけで10秒リセット）
+ctx.state.barrierActive = false;
+ // リーフバリア：次の敵ダメージを軽減して消費
+ctx.state.barrierRate = 0.5;
+ // 被ダメージ倍率（通常0.5＝50%軽減／＋覚醒0.35＝65%軽減）
+ctx.state.guardRemain = 0;
+ // トレジャーガード：残り秒間、被ダメージ35%軽減
+ctx.state.moonVeilRemain = 0;
+ // ムーンベール：残り秒間、被ダメージ40%軽減
+ctx.state.comboPctEl = document.getElementById("comboPct");
+
+ctx.state.comboBarFillEl = document.getElementById("comboBarFill");
+
+ctx.state.laneEls = [];
+ctx.state.laneBoxEls = [];
+ctx.state.laneActionEls = [];
+ctx.state.laneFlashTimers = [];
+
+ctx.state.laneGaugeEls = [];
+ctx.state.laneNeedDotsEls = [];
+
+for (var li = 0; li < ctx.phys.LANE_COUNT; li++) {
+  var laneEl = document.getElementById("lane" + li);
+  ctx.state.laneEls.push(laneEl);
+  ctx.state.laneBoxEls.push(laneEl.querySelector(".lane-box"));
+  ctx.state.laneActionEls.push(laneEl.querySelector(".lane-action"));
+  ctx.state.laneGaugeEls.push(laneEl.querySelector(".gauge-fill"));
+  var needDots = document.createElement("span");
+  needDots.className = "need-dots";
+  needDots.setAttribute("aria-hidden", "true");
+  laneEl.appendChild(needDots);
+  ctx.state.laneNeedDotsEls.push(needDots);
+  /* ×2バッジは廃止（ストック上限1。再使用カウントダウンとの重なりも解消） */
+  ctx.state.laneFlashTimers.push(null);
+}
+
+/* レーンフラッシュは雪崩時に1フレームで何十回も呼ばれるため、
+   60ms以内の連続呼び出しはタイマーを作り直さず時刻だけ更新し、
+   消灯タイマー側で残り時間を測り直す（見た目の点灯時間は同じ） */
+ctx.state.laneFlashAt = [0, 0, 0, 0, 0];
+
+/* HUD更新のフレーム単位まとめ。コイン雪崩・盤面一掃では1フレームに
+   何十枚も回収され、そのたびに updateHud（全レーンのDOM書き換え＋
+   スキル表示更新）が走ると処理落ちする。回収処理のあいだは
+   beginHudBatch/endHudBatch で挟み、最後に1回だけ反映する
+   （表示される最終状態は従来と同一） */
+ctx.state.hudBatchDepth = 0;
+ctx.state.hudDirty = false;
+
+ctx.state.lastReadySeAt = 0;
+
+/* 敵の立ち絵は battleSprite（背景透過）を使う。カード・カットインも
+   同じ立ち絵に統一（Ver.2026-12-26-26）。属性は名前ラベルの縁色と
+   属性アイコンで分かるようにする（旧色替えフィルタは廃止） */
+ctx.state.wave = 1;
+ctx.state.enemies = [];
+ctx.state.playerHp = ctx.save.PLAYER_MAX_HP;
+
+ctx.state.battleOver = false;
+ctx.state.waveTransition = false;
+ctx.state.roundActive = false;
+ // ラウンド正式開始中のみ true（移行・DANGER・開幕・クリア中は false）
+ctx.state.roundSeq = 0;
+ // ラウンド世代番号（endRoundで進み、遅延ダメージを持ち越さない）
+ctx.state.pendingAllyAttacks = [];
+ // 未消化の味方攻撃キュー（飛行中shootLight。全滅時に一括クリア）
+
+ctx.state.waveClearHealApplied = false;
+ // WAVEクリア回復が済んだか（スリープ保存の正規化用）
+ctx.state.warnSeqActive = false;
+ // WARNING!!!!〜FINAL ROUNDロゴ中は投入・スキルもロック
+ctx.state.battleGeneration = 0;
+ // リトライ／リセットで進み、飛行中の攻撃を旧バトル限りで捨てる
+/* ターゲット指定：WAVE開始時は生存敵の中で一番左を自動ターゲット。
+   敵タップで手動指定でき、ターゲットを倒したらその時点で生存している
+   一番左の敵へ自動移行する。光弾とダメージは必ず現在のターゲットへ向かう */
+ctx.state.targetEnemy = -1;
+
+/* 最終ラウンド（3/3）クリア時の流れ：
+   トドメの余韻（約0.45秒）→ MISSION COMPLETE!!特大ロゴを中央で
+   約1.7秒 → ロゴが上部へ縮小スライドしながら盤面一掃 → 回収完了＋
+   最後のGET!!＋約0.75秒の余韻 → 約0.45秒フェード → リザルト。
+   finishPhase 0=通常 / 1=入力ロック＋両壁自動展開＋一掃専用の高速
+   プッシャー制御（sweepState。終焉衝スキルとは分離し、
+   「エンド 発動中」等のスキル表示は出ない）で台上のコイン・Box・
+   ボールをすべて手前へ回収中（獲得SEは通常の60%）。一掃開始から
+   最大2.8秒で上限タイムアウトとし、残存分はまとめて回収加算する
+   （ボールが残っていればGET扱い） /
+   2=暗転フェード（約0.45秒）→ STAGE CLEAR! リザルトへフェードイン。
+   暗転完了（finishSeMuted）で獲得SE完全ミュート＆カウント凍結する */
+ctx.state.finishPhase = 0;
+ctx.state.finishStartAt = 0;
+ctx.state.finishSeMuted = false;
+
+/* PTMクリア演出モード（null=通常クエスト）。ROOM/FLOOR CLEAR・
+   フィナーレは通常の一掃機構を流用し、ロゴ保持・一掃上限・余韻・
+   暗転後の遷移先だけを差し替える */
+ctx.state.finishMode = null;
+ // {kind, sweepTimeout, linger, fade, onDone}
+ctx.battle.FINISH_TODOME_MS = 450;
+    // トドメの余韻（ロゴを出すまでの間）
+ctx.battle.FINISH_LOGO_HOLD_MS = 1700;
+ // 特大ロゴを中央で見せる時間（一掃は始めない）
+ctx.battle.FINISH_LINGER_MS = 750;
+    // 回収完了・最後のGET!!後の余韻
+ctx.battle.FINISH_FADE_MS = 450;
+      // リザルトへのフェード（アウト／イン各）
+ctx.state.finishSweepAt = 0;
+ // 盤面一掃を開始する時刻（トドメ＋ロゴ表示の後）
+ctx.battle.FINISH_SWEEP_TIMEOUT_MS = 2800;
+ // 一掃開始からの上限（約2.5〜3.0秒）
+ctx.state.finishEmptyAt = 0;
+ // 回収が終わった時刻（余韻の起点）
+ctx.state.finishSparkleTimer = null;
+ // キラキラ光粒の継続スポーン用タイマー
+/* ===== 状態フラグの分離（WAVE遷移中スキル発動フリーズ対策） =====
+   スキルカットインの一時停止・WAVE遷移・ステージクリア進行は
+   原因別に独立したフラグで管理し、互いを上書き・キャンセルしない。
+   既存コードが参照する cutinActive / waveTransition / finishPhase とは
+   syncStateFlags() で毎フレーム同期する（どちらか一方だけが残って
+   タイマーが止まり続ける事故を防ぐ）。カットイン終了時は
+   isSkillCutinActive だけを戻し、WAVE CLEAR!〜ROUND FIGHT!! の
+   遷移タイマー・ステート復帰には一切触れない */
+ctx.state.isSkillCutinActive = false;
+  // 味方スキルカットイン再生中（約1.0秒）
+ctx.state.isWaveTransitioning = false;
+ // 敵全滅〜次WAVE開始完了まで
+ctx.state.isStageClearing = false;
+
+ctx.state.bannerShownAt = 0;
+ctx.state.bannerIsRound = false;
+ // ROUND/FINALバナー自動非表示の監視用
+ctx.state.waveTransitionSince = 0;
+ // WAVE遷移が長引いた時のフェイルセーフ用
+ctx.state.allDownSince = 0;
+        // 生存敵0が続いた時の進行不能フェイルセーフ用
+ctx.state.cutinLane = -1;
+          // カットイン強制終了ウォッチドッグ用
+ctx.state.finishSeCombo = 0;
+ // 全回収中の獲得SEピッチ上昇用（回収枚数で音階が上がる）
+ctx.state.maxCombo = 0;
+
+ctx.state.battleTimers = [];
+
+/* ボス突入エンブレム画像と唸り声（se_11）をバトル開始時に
+   先読みする（演出で遅れないよう） */
+/* エリア2専用バトル背景（海賊船の甲板）。エリア1では読み込まず、
+   エリア2タブ選択時／エリア2開始時に初めて src を付けて取得する */
+ctx.state.pirateBgLoaded = false;
+
+/* エリア3専用バトル背景（溶岩神殿）。エリア1・2では読み込まず、
+   エリア3タブ選択時／エリア3開始時に初めて src を付けて取得する */
+ctx.state.volcanoBgLoaded = false;
+
+/* エリア4専用バトル背景（月夜の雪原）。エリア1〜3では読み込まず、
+   エリア4タブ選択時／エリア4開始時に初めて src を付けて取得する */
+ctx.state.snowBgLoaded = false;
+
+ctx.state.bossWarningPreloaded = false;
+
+/* ボールを回収した瞬間の「？ボール＋GET!!」ポップアップ。
+   青・赤を問わず、通常バトル中の回収でも盤面一掃（タイムアウト
+   強制回収含む）でも、1個獲得するたびに必ず中央へ再生する。
+   表示時間は通常約1.0秒、一掃中でも約0.9秒を保証し、連続回収では
+   前の演出を途中で切り捨てずキューで順番に最後まで見せる（他タイマー
+   による強制キャンセルなし）。カットイン／WARNING演出に重なって
+   見逃す場合も、演出終了後に再生し直して表示時間を確保する。
+   獲得SEはポップ開始と同時に鳴らす。最後のGET!!が見終わる予定時刻
+   （lastBallGetPopEndAt、キュー分を含む）を更新し続け、クリア後の
+   遷移はその時刻＋余韻まで待つ */
+ctx.state.ballGetPopTimer = null;
+
+ctx.state.ballGetPopQueue = [];
+
+ctx.state.ballGetPopPlaying = false;
+
+ctx.state.lastBallGetPopEndAt = 0;
+
+/* クリア演出のキラキラ光粒（紙吹雪は処理落ち要因のため撤廃）。
+   MISSION COMPLETE!!登場で少し舞わせ、その後は盤面一掃〜余韻まで
+   控えめに降らせ続ける。同時表示は最大36個まで（旧・紙吹雪は
+   最大120個）で、落ち切ったら消す。華やかさはロゴの放射光と
+   この光粒で保つ */
+ctx.battle.CLEAR_SPARK_COLORS = D.CLEAR_SPARK_COLORS;
+
+/* 落下＝白い光柱＋ミニキャラ飛び出し（原作風フィードバック）。
+   コインが手前ポケットへ落ちた瞬間、落ちたレーンのカード上端から
+   盤面上部へ白〜属性色の光柱が0.20〜0.28秒立ち昇り、同時に小さな
+   正方形モンスターアイコンが光柱に沿って飛び上がってターゲット敵へ
+   攻撃ヒットする。雪崩時も軽快に連発できるよう、光柱は各レーン
+   同時2本まで、ミニキャラは各レーン同時3個まで＋0.12秒クールダウン。
+   上限で演出を省いた分もダメージ自体は必ず発生させる（バランス維持） */
+ctx.state.pillarActive = [0,0,0,0,0];
+ctx.state.miniActive = [0,0,0,0,0];
+ctx.state.miniLastAt = [0,0,0,0,0];
+
+ctx.state.miniTotal = 0;
+
+ctx.state.prefersReduced = !!(window.matchMedia &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+/* ===== 敵の攻撃モーション（合計約3.0秒で着弾） =====
+   カウント0 → ①予兆・タメ（0〜1.1秒：赤い警告オーラ＋頭上ATTACK!
+   点滅＋後ろへ引いて震える＋チャージSE、HPは減らない）
+   → ②攻撃アクション（1.1〜3.0秒：獣・物理系は手前へ突進
+   scale1.0→約1.85＋赤い残像・スピード線・風切りSE／ボス・ドラゴン系は
+   属性色の光球・ブレスが奥から手前HPバーへ拡大飛行＋発射SE）
+   → ③着弾（約3.0秒：強シェイク＋赤フラッシュ＋被ダメージ音＋
+   HPバー付近へ-数値ポップで初めてダメージ確定。バリア・回復は
+   着弾時点の最新状態で計算）→ 元の位置へ戻ってカウント初期値へ。
+   進行は固定ステップのフレーム数ではなく実時間クロック
+   （enemyAtkClock：frame の実経過ミリ秒を積算）で駆動する。
+   省エネモードや低fps端末では1フレーム内のロジック実行回数が
+   上限（2回）で頭打ちになり、固定ステップ加算だと実時間より
+   遅れて着弾まで12〜15秒に間延びしていたため、モーション・
+   弾道・着弾・ロック解除をすべてこの実時間で判定し、eco
+   ON/OFFともカウント0から約3.0秒で着弾させる。
+   カットイン（約1.0秒）・編成／歯車メニュー等の一時停止中は
+   クロックを進めず、その間の経過時間を除外する
+   モーション中はコイン投入と全スキル発動をロックする
+   （Ver.2026-12-26-39）。
+   着弾前に倒し切れば cancelEnemyAttack で即キャンセルされ、
+   ロックもその場で解除される。時間凍結はカウント停止が役割で、
+   発動済みの攻撃そのものは止まらない（他の敵のカウントは止まる） */
+ctx.battle.ENEMY_ATK_CHARGE_SEC = 1.1;
+ // 予兆・タメ（約1.0〜1.2秒）
+ctx.battle.ENEMY_ATK_HIT_SEC = 3.0;
+    // カウント0から着弾まで（飛来は約1.9秒）
+ctx.battle.ENEMY_ATK_RETURN_SEC = 0.35;
+ // 着弾後に元の位置へ戻る時間（ロックは着弾で解除）
+/* 敵攻撃専用の実時間クロック（秒）。frame が実経過時間を積算し、
+   ポーズ中（カットイン・編成／歯車メニュー・スリープ・演出遷移）は
+   進めない。各攻撃は開始時のクロック値（atk.startClock）との差で
+   進行し、フレーム間引き・低fpsでも約3.0秒で着弾する */
+ctx.state.enemyAtkClock = 0;
+
+ctx.state.attackLockUiOn = false;
+
+/* スキル残り時間ピル（盤面左上に縦積み。右上のCOMBOと絶対に被らない） */
+ctx.state.skillPillEls = [];
+ctx.state.skillPillSecEls = [];
+
+ctx.state.atkBuffPillEl = null;
+ctx.state.atkBuffPillSecEl = null;
+
+ctx.state.takenPillEl = null;
+ctx.state.takenPillSecEl = null;
+ctx.state.barrierPillEl = null;
+ctx.state.barrierPillSecEl = null;
+
+ctx.state.guardPillEl = null;
+ctx.state.guardPillSecEl = null;
+
+ctx.state.moonVeilPillEl = null;
+ctx.state.moonVeilPillSecEl = null;
+
+ctx.state.leftWallPillEl = null; ctx.state.leftWallPillSecEl = null;
+ctx.state.rightWallPillEl = null; ctx.state.rightWallPillSecEl = null;
+ctx.state.bothWallPillEl = null; ctx.state.bothWallPillSecEl = null;
+ctx.state.phantomPillEl = null; ctx.state.phantomPillSecEl = null;
+ctx.state.slipPillEl = null; ctx.state.slipPillSecEl = null;
+ctx.state.critBuffPillEl = null; ctx.state.critBuffPillSecEl = null;
+ctx.state.critBuffPillLabelEl = null;
+ctx.state.comboBoostPillEl = null; ctx.state.comboBoostPillSecEl = null;
+ctx.state.doubleCountPillEl = null; ctx.state.doubleCountPillSecEl = null;
+ctx.state.allLanePillEl = null; ctx.state.allLanePillSecEl = null;
+ctx.state.magnetPillEl = null; ctx.state.magnetPillSecEl = null;
+
+(function buildSkillPills() {
+  var wrap = document.getElementById("skillTimers");
+  for (var i = 0; i < ctx.phys.LANE_COUNT; i++) {
+    var pill = document.createElement("div");
+    pill.className = "skill-pill";
+    pill.style.setProperty("--c", ctx.save.LANE_CSS_COLORS[i]);
+    pill.innerHTML = "<span class=\"dot\"></span><span>" + ctx.save.SKILLS[i].short +
+      "</span><span class=\"sec\"></span>";
+    wrap.appendChild(pill);
+    ctx.state.skillPillEls.push(pill);
+    ctx.state.skillPillSecEls.push(pill.querySelector(".sec"));
+  }
+  // バフ・デバフ・バリアのステータスピル（残り秒数付き）
+  function statusPill(color, label) {
+    var pill = document.createElement("div");
+    pill.className = "skill-pill";
+    pill.style.setProperty("--c", color);
+    pill.innerHTML = "<span class=\"dot\"></span><span>" + label +
+      "</span><span class=\"sec\"></span>";
+    wrap.appendChild(pill);
+    return pill;
+  }
+  ctx.state.atkBuffPillEl = statusPill("#2ecc71", "攻撃UP×1.3");
+  ctx.state.atkBuffPillSecEl = ctx.state.atkBuffPillEl.querySelector(".sec");
+  ctx.state.takenPillEl = statusPill("#ab47bc", "被ダメUP×1.5");
+  ctx.state.takenPillSecEl = ctx.state.takenPillEl.querySelector(".sec");
+  ctx.state.barrierPillEl = statusPill("#69f0ae", "バリア");
+  ctx.state.barrierPillSecEl = ctx.state.barrierPillEl.querySelector(".sec");
+  ctx.state.barrierPillSecEl.textContent = "50%軽減";
+  ctx.state.guardPillEl = statusPill("#2ecc71", "ガード35%軽減");
+  ctx.state.guardPillSecEl = ctx.state.guardPillEl.querySelector(".sec");
+  ctx.state.moonVeilPillEl = statusPill("#ffca28", "ムーンベール40%軽減");
+  ctx.state.moonVeilPillSecEl = ctx.state.moonVeilPillEl.querySelector(".sec");
+  // 盤面系持続（Ver.2026-12-26-31）：左壁・右壁・両壁・幻影壁・スリップ
+  ctx.state.leftWallPillEl = statusPill("#2ecc71", "左壁");
+  ctx.state.leftWallPillSecEl = ctx.state.leftWallPillEl.querySelector(".sec");
+  ctx.state.rightWallPillEl = statusPill("#29b6f6", "右壁");
+  ctx.state.rightWallPillSecEl = ctx.state.rightWallPillEl.querySelector(".sec");
+  ctx.state.bothWallPillEl = statusPill("#ffd54f", "両壁");
+  ctx.state.bothWallPillSecEl = ctx.state.bothWallPillEl.querySelector(".sec");
+  ctx.state.phantomPillEl = statusPill("#b388ff", "幻影壁");
+  ctx.state.phantomPillSecEl = ctx.state.phantomPillEl.querySelector(".sec");
+  ctx.state.slipPillEl = statusPill("#7df9ff", "スリップ");
+  ctx.state.slipPillSecEl = ctx.state.slipPillEl.querySelector(".sec");
+  // バトル連動系持続（Ver.2026-12-26-32）：クリ率UP・コンボ×2・
+  // 2倍カウント・全レーン連動（既存ピルと同デザイン）
+  ctx.state.critBuffPillEl = statusPill("#ff8a65", "クリ率UP+30%");
+  ctx.state.critBuffPillSecEl = ctx.state.critBuffPillEl.querySelector(".sec");
+  ctx.state.critBuffPillLabelEl =
+    ctx.state.critBuffPillEl.querySelector("span:nth-child(2)");
+  ctx.state.comboBoostPillEl = statusPill("#ffb74d", "コンボ×2");
+  ctx.state.comboBoostPillSecEl = ctx.state.comboBoostPillEl.querySelector(".sec");
+  ctx.state.doubleCountPillEl = statusPill("#4dd0e1", "2倍カウント");
+  ctx.state.doubleCountPillSecEl = ctx.state.doubleCountPillEl.querySelector(".sec");
+  ctx.state.allLanePillEl = statusPill("#ff5252", "全レーン連動");
+  ctx.state.allLanePillSecEl = ctx.state.allLanePillEl.querySelector(".sec");
+  // 獄炎引力一体塊（赤・橙の炎コアと同系色）
+  ctx.state.magnetPillEl = statusPill("#ff7043", "獄炎引力");
+  ctx.state.magnetPillSecEl = ctx.state.magnetPillEl.querySelector(".sec");
+})();
+
+/* スキルカットイン：透過立ち絵＋属性別CSSアニメ合成、合計約1.0秒
+   （スライドイン0.15→表示タメ0.7→スライドアウト0.15、タップ即スキップ）。
+   表示中は3D物理・プッシャー・敵の行動カウントを一時停止し（frame側）、
+   終了（またはスキップ）と同時にスキル効果が発動してバトルが再開する。
+   効果時間（両壁10秒・神威衝10秒・時間凍結5秒）はすべて
+   カットイン終了時点（simTime基準）から数える。
+   カットイン中に別スキルをタップした場合は操作ロックとし、
+   上書き再生もストック消費もしない。 */
+ctx.state.cutinAnims = [];
+ctx.state.cutinToken = 0;
+ctx.state.cutinTimer = null;
+
+ctx.state.cutinDurMs = 1000;
+
+ctx.battle.CUTIN_IMGS = ctx.save.PARTY.map(function (m) { return m.battleSprite; });
+
+ctx.battle.CUTIN_ALTS = ctx.save.PARTY.map(function (m) { return m.name + " " + m.skillName; });
+
+/* カットイン中は画面タップで即スキップして効果発動へ進む。
+   発動タップ自体の pointerdown と取り違えないよう開始直後220msは無視。
+   メニュー開放中（完全一時停止中）はスキップしない */
+(function () {
+  var wrap = document.getElementById("cutin");
+  if (!wrap) return;
+  wrap.addEventListener("pointerdown", function (e) {
+    if (!ctx.state.cutinActive) return;
+    e.preventDefault(); e.stopPropagation();
+    if (performance.now() - ctx.state.cutinStartedAt < 220) return;
+    if (ctx.state.overlayScreenOpen) return;
+    ctx.battle.endCutin(ctx.state.cutinToken, ctx.state.cutinLane);
+  });
+})();
+
+ctx.state.pendingSkillTimers = [];
+
+ctx.state.laneEls.forEach(function (el, lane) {
+  el.addEventListener("pointerdown", function (e) {
+    e.preventDefault(); e.stopPropagation();
+    ctx.battle.activateSkill(lane);
+  });
+  el.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctx.battle.activateSkill(lane); }
+  });
+});
+
+
+/* ================= 入力 ================= */
+ctx.state.raycaster = new THREE.Raycaster();
+
+ctx.state.dropPlane = new THREE.Plane(new THREE.Vector3(0,1,0), -ctx.phys.shelfTop());
+
+ctx.state.hitPoint = new THREE.Vector3();
+
+/* コイン投入：タップした指の横位置から降る。クールダウンはなく、
+   マルチタップ連打した回数だけ即座に降る。通常時の長押しでは
+   連続投入されない（封止）。投入のたびに敵カウントが減る。
+   敵カウントが0になってから攻撃が着弾し終わるまでは投入ロックで、
+   タップしても「敵の攻撃中」サインが弾むだけ（スキルカードも
+   全て発動ロック）。時間凍結発動中はカウントが減らないので
+   リスクなしで連打でき、指一本の時は0.5秒長押しで90ms間隔の
+   高速自動連打になる（攻撃ロック中は時間凍結中でも降らない） */
+ctx.battle.RAPID_AFTER = 500;
+ctx.battle.RAPID_INTERVAL = 90;
+ // 時間凍結中のみ：0.5秒長押しで自動連打、90ms間隔
+ctx.state.activePointers = {};
+ // pointerId -> { x, startAt, lastDropAt }
+ctx.phys.container.addEventListener("pointerdown", function (e) {
+  // キャンバスは山積み表示のためバトルエリアへ52px重なっているが、
+  // 盤面のクリック領域は従来通り中央エリア内だけに保つ
+  if (e.clientY < ctx.phys.container.parentElement.getBoundingClientRect().top) return;
+  ctx.audio.ensureAudio(true); // 開幕・カットイン中のタップでも音（BGM・着地SE）は開始できる
+  if (ctx.state.sleepPaused) return; // スリープ再開待ち中は投入しない
+  if (ctx.state.screen !== "battle") return; // ミッション選択・リザルト中は投入しない
+  if (ctx.state.finishPhase > 0 || ctx.state.openingActive || ctx.state.cutinActive || ctx.state.warnSeqActive ||
+      (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.transitioning)) {
+    ctx.phys.guide.visible = false; return; // 全回収・開幕・カットイン・WARNING・PTM演出中は投入ロック
+  }
+  if (ctx.battle.enemyAttackLockActive()) {
+    // 敵の攻撃中は投入ロック。指は登録せず、着弾後に押し直してもらう
+    ctx.phys.guide.visible = false;
+    ctx.battle.pulseAttackLockSign();
+    return;
+  }
+  var now = performance.now();
+  var x = ctx.battle.pointerToX(e);
+  ctx.battle.dropCoin(x); // タップした指の位置から1枚（連打した回数だけ降る）
+  // 押し続けている指は通常時には再投入しない。lastDropAt は
+  // 時間凍結中の長押し自動連打の間隔判定にだけ使う
+  ctx.state.activePointers[e.pointerId] = { x: x, startAt: now, lastDropAt: now };
+  ctx.phys.guide.visible = true; ctx.phys.guide.position.x = x;
+});
+
+ctx.phys.container.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+window.addEventListener("pointermove", function (e) {
+  var ap = ctx.state.activePointers[e.pointerId];
+  if (ctx.battle.enemyAttackLockActive()) {
+    ctx.phys.guide.visible = false;
+    if (ap) ap.x = ctx.battle.pointerToX(e); // ロック解除後に備えて位置だけ追従
+    return;
+  }
+  if (ctx.state.openingActive || ctx.state.cutinActive) {
+    ctx.phys.guide.visible = false;
+    if (ap) ap.x = ctx.battle.pointerToX(e); // 押し続けている指の位置だけ追従する
+    return;
+  }
+  if (!ap && e.target !== ctx.phys.renderer.domElement) {
+    if (!Object.keys(ctx.state.activePointers).length) ctx.phys.guide.visible = false;
+    return;
+  }
+  var x = ctx.battle.pointerToX(e);
+  ctx.phys.guide.visible = true; ctx.phys.guide.position.x = x;
+  if (ap) ap.x = x; // 指を滑らせたら、その位置から降るよう追従する
+});
+
+window.addEventListener("pointerup", ctx.battle.endHold);
+
+window.addEventListener("pointercancel", ctx.battle.endHold);
+
+
+
+/* 長押しメーター：時間凍結発動中に指一本で押している時だけ表示し、
+   0.5秒で満タンになって自動連打が始まる。通常時は表示しない */
+ctx.state.holdMeterEl = document.getElementById("holdMeter");
+
+ctx.state.holdBarEl = document.getElementById("holdBar");
+
+ctx.state.holdLabelEl = document.getElementById("holdLabel");
+
+/* ===== スリープ保存・再開 =====
+   バトル中に画面スリープ／ロック・タブ非表示・ページ離脱
+   （visibilitychange hidden / pagehide）になったら、その時点の
+   バトル状態を localStorage へ保存し、進行を完全停止する
+   （物理・プッシャー・敵カウント・攻撃モーション・各種タイマー・
+   battleLater の遅延処理すべて）。復帰時（visibility visible /
+   pageshow）および再読み込み時は「再開」オーバーレイを表示し、
+   再開ボタンを押すまで一切進行しない。同じページが生きていれば
+   その場の状態から凍結解除し、再読み込みされていたら保存データ
+   から盤面（コイン・Box・ボール・ボムの位置／向き／速度）・敵・
+   味方HP・編成・スキルストック／チャージ・コンボ・バフ／デバフ
+   残り・獲得コイン／ボール・経過時間・プッシャー位置を再構築
+   して続きから始める。クリア／ゲームオーバー／ミッション選択へ
+   戻る／最初から始める場合は保存を消去し、古い続きが出ない
+   ようにする。保存データが壊れている場合は破棄して通常起動
+   する。音声は再開ボタン押下（ユーザー操作）でアンロックし、
+   BGMはその場面の曲から再開する（排他制御は従来通り）。
+   念のためバトル中は約4秒ごとに自動保存し、突然ページが終了
+   しても直近の状態から再開できる */
+ctx.save.SLEEP_SAVE_KEY = "koinwu-li-shi-zuo-sleep-battle-v1";
+
+ctx.state.sleepFreezeAt = 0;
+ctx.state.sleepCutinRemain = 0;
+ctx.state.sleepComboRemain = 0;
+
+ctx.state.sleepOpeningRestart = false;
+ctx.state.sleepGetPopColor = null;
+
+ctx.state.lastSleepSaveAt = -10000;
+ctx.state.lastSleepSnapshot = null;
+ctx.state.bootSleepSnapshot = null;
+
+document.getElementById("sleepResumeBtn").addEventListener("click", function () {
+  ctx.battle.hideSleepOverlay();
+  if (ctx.state.sleepPaused) {
+    ctx.audio.ensureAudio(true); // 再開ボタン押下で音声アンロック＋その場面のBGM再開
+    ctx.battle.unfreezeFromSleep();
+  } else if (ctx.state.bootSleepSnapshot) {
+    /* 再起動→つづきから再開：メニュー曲を挟まないよう、先に
+       restoreSleepBattle でバトル曲を setBgm して即時再生開始し、
+       その後で音声アンロックを確定する（同一タップ内。
+       ensureAudio を先に呼ぶとメニュー曲が一瞬鳴り始め、直後の
+       バトル曲が旧曲フェードアウト待ちに回ってiOSのジェスチャーが
+       切れる。Ver.2026-12-27-61） */
+    var snap = ctx.state.bootSleepSnapshot;
+    ctx.state.bootSleepSnapshot = null;
+    try {
+      ctx.battle.restoreSleepBattle(snap);
+    } catch (e) {
+      ctx.battle.clearSleepSave();
+      ctx.ui.goMissionSelect();
+    }
+    ctx.audio.ensureAudio(true);
+  } else {
+    ctx.audio.ensureAudio(true);
+  }
+});
+
+document.getElementById("sleepRestartBtn").addEventListener("click", function () {
+  ctx.battle.hideSleepOverlay();
+  var idx = ctx.state.sleepPaused ? ctx.state.currentMissionIndex
+    : (ctx.state.bootSleepSnapshot ? ctx.state.bootSleepSnapshot.missionIndex : ctx.state.currentMissionIndex);
+  ctx.battle.resetSleepFreezeState();
+  ctx.battle.clearSleepSave();
+  ctx.ui.startMission(idx, true); // 再開画面からの再スタートはロードなし
+});
+
+document.getElementById("sleepDiscardBtn").addEventListener("click", function () {
+  ctx.battle.hideSleepOverlay();
+  ctx.battle.resetSleepFreezeState();
+  ctx.battle.clearSleepSave();
+  ctx.ui.goMissionSelect();
+});
+
+/* スリープ時はPTMタイマー停止し、復帰時は再開画面を優先する */
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) {
+    /* バックグラウンド移行：通常バトルは保存＋再開待ち（BGMも止まる）。
+       復帰時に元の曲・状態へ再開する */
+    ctx.battle.freezeForSleep();
+    ctx.audio.onHidden();
+    ctx.ptm.stopPtmTick(); // 探索タイマー・AI進行タイマーを完全停止
+    if (ctx.state.ptmRun && !ctx.state.ptmRun.finished) ctx.state.ptmRun.sleepHold = true;
+    ctx.battle.syncBattleLoop();
+    return;
+  }
+  if (ctx.state.sleepPaused) { // 復帰時は再開ボタン待ち（BGM・ループは止めたまま）
+    ctx.battle.showSleepOverlay(ctx.state.lastSleepSnapshot);
+    ctx.battle.syncBattleLoop();
+    return;
+  }
+  if (!ctx.state.ptmRun || ctx.state.ptmRun.finished) { ctx.ptm.startPtmTick(); ctx.battle.syncBattleLoop(); ctx.audio.onVisible(); return; }
+  if (ctx.state.ptmRun.sleepHold) {
+    document.getElementById("ptmSleepText").textContent =
+      "B" + ctx.state.ptmRun.floor + "F／残り時間 " + ctx.ptm.ptmFmtTime(ctx.state.ptmRun.timeLeft) +
+      " で止まっています。再開ボタンを押すまで進行しません。";
+    document.getElementById("ptmSleepModal").classList.add("open");
+    ctx.state.overlayScreenOpen = true; // バトル物理も止める
+    ctx.battle.syncBattleLoop();
+  } else {
+    ctx.ptm.startPtmTick();
+  }
+});
+
+window.addEventListener("pagehide", function () {
+  ctx.battle.freezeForSleep();
+  ctx.audio.onHidden();
+  ctx.ptm.stopPtmTick();
+  if (ctx.state.ptmRun && !ctx.state.ptmRun.finished) ctx.state.ptmRun.sleepHold = true;
+  ctx.battle.syncBattleLoop();
+});
+
+window.addEventListener("pageshow", function () {
+  if (ctx.state.sleepPaused) { ctx.battle.showSleepOverlay(ctx.state.lastSleepSnapshot); ctx.battle.syncBattleLoop(); return; }
+  ctx.battle.syncBattleLoop();
+  ctx.audio.onVisible();
+});
+
+document.getElementById("ptmSleepResumeBtn").addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  document.getElementById("ptmSleepModal").classList.remove("open");
+  if (ctx.state.ptmRun) ctx.state.ptmRun.sleepHold = false;
+  if (!document.getElementById("partyScreen").classList.contains("show") &&
+      !document.getElementById("gachaScreen").classList.contains("show") &&
+      !document.getElementById("dexScreen").classList.contains("show")) {
+    ctx.state.overlayScreenOpen = false;
+  }
+  ctx.state.ptmLastTickAt = performance.now();
+  ctx.ptm.startPtmTick(); // 探索・AIタイマー再開
+  ctx.battle.syncBattleLoop(); // バトル中なら描画ループ再開
+  ctx.audio.startDesiredBgm(); // 止めていたBGMを元の曲から再開
+});
+
+ctx.state.lastT = performance.now();
+ctx.state.acc = 0;
+ctx.state.lastSkillRefresh = 0;
+ctx.state.wasStopActive = false;
+
+/* ===== バトル描画ループ管理（省電力・常時最適化） =====
+   - 非バトル画面（TOP／ロード／ホーム／クエスト選択／編成・ガチャ・
+     図鑑オーバーレイ／PTMロビー・マップ・リザルト／通常リザルト）や
+     スリープ再開待ち・バックグラウンドでは requestAnimationFrame を
+     cancelAnimationFrame で完全停止し、裏で物理・描画を空回ししない。
+     画面遷移のたびに syncBattleLoop() で開始／停止を同期し、
+     frame 自身も冒頭で条件を再確認して自己停止する。
+   - 物理・ゲームロジックは固定タイムステップ 1/60秒（1フレーム内
+     最大2回）のアキュムレータで進める。省電力モードでは描画だけを
+     30fps（33.3ms間隔）に間引くため、コイン落下・プッシャー往復・
+     敵カウント・攻撃モーション・PTM制限時間の速さは60fps時と一致する。
+   - deltaTime は最大0.05秒でクランプし、復帰時の暴走を防ぐ */
+ctx.state.battleRafId = null;
+ctx.state.logicAcc = 0;
+ctx.state.lastRenderAt = 0;
+
+ctx.battle.LOGIC_STEP = 1 / 60;
+};
+return ctx.battle;
+};
