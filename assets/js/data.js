@@ -333,8 +333,8 @@ var STAGE_BOXES = {
 /* 全24ステージ3WAVE固定（Ver.-73）：W1前哨戦→W2中盤／中ボス
    （midboss＝スキルBOX確定ドロップ）→W3最終ボス。エリア2〜8の
    中級（旧4WAVE）・上級（旧5WAVE）は圧縮し、削除WAVE固有の敵は
-   W1／W2へ組み込み済み（図鑑登録漏れなし）。珠補填は battle.js
-   waveBallDropCount（中級W2で2個・上級W2／W3で2個ずつ＝旧総数維持） */
+   W1／W2へ組み込み済み（図鑑登録漏れなし）。珠ドロップは battle.js
+   waveBallDropCount（Ver.-78〜全難易度1WAVE1個・計3個、旧珠補填は廃止） */
 var STAGE_DIFFICULTY = {
   beginner: {
     label: "初級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.25,

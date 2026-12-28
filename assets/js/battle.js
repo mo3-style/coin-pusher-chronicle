@@ -76,22 +76,15 @@ ctx.battle.scheduleMonsterBall = function scheduleMonsterBall(delayMs, allowDuri
   ctx.battle.battleLater(function () { ctx.battle.dropMonsterBall(color, allowDuringFinish, dropX); }, delayMs);
 };
 
-/* 3WAVE固定化の珠補填（Ver.-73）：エリア2〜8の中級（旧4WAVE→3）と
-   上級（旧5WAVE→3）は、WAVE短縮で珠抽選機会が減らないよう
-   中級はW2クリアで2個（計4個）、上級はW2・W3クリアで2個ずつ
-   （計5個）と旧総数を維持する。色抽選（蒼88/紅10/金2）は1個ずつ
-   独立。初級・エリア1（元々3WAVE）・PTM・チュートリアルは従来通り
-   各WAVE1個（PTMは0個） */
+/* 通常クエストの珠ドロップ（Ver.2026-12-29-78）：全エリア・全難易度
+   （初級・中級・上級）とも1WAVEにつき1個（1ステージ計3個）へ統一。
+   Ver.-73の珠補填（中級W2で2個・上級W2／W3で2個ずつ）は廃止。
+   色抽選（蒼88/紅10/金2）は従来通り。チュートリアルは計1個、
+   PTMは0個（scheduleMonsterBall側で抑止）のまま不変 */
 ctx.battle.waveBallDropCount = function waveBallDropCount() {
-  if (ctx.state.tutorial) return 1;
-  var mission = ctx.save.MISSIONS[ctx.state.currentMissionIndex];
-  if (!mission || !(mission.area >= 2)) return 1;
-  var key = String(mission.difficulty || "");
-  if (/_middle$/.test(key)) return ctx.state.wave === 2 ? 2 : 1;
-  if (/_upper$/.test(key)) return ctx.state.wave >= 2 ? 2 : 1;
   return 1;
 };
-/* WAVEクリア時の珠ドロップ一式（補填分は少し遅らせて横へずらす） */
+/* WAVEクリア時の珠ドロップ一式（全難易度1WAVE1個） */
 ctx.battle.scheduleWaveBalls = function scheduleWaveBalls(delayMs, allowDuringFinish) {
   var count = ctx.battle.waveBallDropCount();
   for (var i = 0; i < count; i++) {
@@ -126,7 +119,7 @@ ctx.battle.dropMonsterBall = function dropMonsterBall(color, allowDuringFinish, 
   // クリア確定後（一掃中）は出現通知バナーを出さない（GET!!のみ表示）
   if (!(typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0)) {
     ctx.battle.showBallToast(color === "gold" ? "✦ 金珠 出現!! ✦"
-      : color === "red" ? "？ 紅珠 出現！レア！" : "？ 蒼珠 出現！",
+      : color === "red" ? "紅珠 出現！レア！" : "蒼珠 出現！",
       color, color === "gold" ? 3200 : 2800);
   }
   if (color === "gold") ctx.battle.showGoldBallFlash(); // 出現の瞬間に黄金フラッシュ
