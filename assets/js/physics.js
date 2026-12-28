@@ -40,7 +40,10 @@ var SKILL_BOX_SIZE = D.SKILL_BOX_SIZE, SKILL_BOX_HALF = D.SKILL_BOX_HALF;
    freezeMuScale=1（凍結中のみ0.5）／壁上下ずれ初期値=WALL_DOWN_OFF(-2.85)／
    pusherPhase=-Math.PI/2（1.2枚分を残して引っ込んだ状態）／
    pusherOff=-0.30・pusherVelCur=0／godUntil=-1・godBlend=0（神威衝
-   10秒）／stopUntil=-1（時間凍結5秒）／endState=null・endQueued=0・
+   10秒）／godPusherUntil=-1（神威衝由来の期限のみ。天雷降臨は
+   godUntilだけを更新するため、終焉衝の同時発動高速化はこちらで
+   判定し天雷降臨とは干渉しない。Ver.-76）／
+   stopUntil=-1（時間凍結5秒）／endState=null・endQueued=0・
    endQueuedPower=1／sweepState=null（盤面一掃専用）／
    taipanUntil・taipanNextShock=-1（旧タイマー、保存互換）／
    barrelPushStart=-1・barrelPushAmp=0.38／simTime=0／
@@ -58,7 +61,7 @@ var state = {
   vineReliefUntil: 0, tailwindUntil: 0, // モスリン軽減／クモッピ追い風（simTime期限）
   gravityScale: 1, // エリア8重力異変中のみ約1.55（確定重力GRAVは不変）
   pusherPhase: -Math.PI / 2, pusherOff: -0.30, pusherVelCur: 0,
-  godUntil: -1, godBlend: 0, stopUntil: -1,
+  godUntil: -1, godPusherUntil: -1, godBlend: 0, stopUntil: -1,
   endState: null, endQueued: 0, endQueuedPower: 1, sweepState: null,
   taipanUntil: -1, taipanNextShock: -1,
   barrelPushStart: -1, barrelPushAmp: 0.38,
@@ -957,14 +960,26 @@ function strokeEff() { return P.stroke + state.godBlend * (godStroke() - P.strok
 function smooth01(t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }
 function smooth01Deriv(t) { t = Math.max(0, Math.min(1, t)); return 6 * t - 6 * t * t; }
 var END_FRONT_Z = FLOOR_FRONT - 0.12; // 終焉衝が貫く先（落下口の手前ギリギリまで）
-/* 終焉衝（通常スキル）は従来通りの動き：発動した瞬間の位置と
+/* 終焉衝（通常スキル、Ver.-76で2往復化）：発動した瞬間の位置と
    速度をそのまま引き継ぎ、
    通常往復の最高速度の約0.8倍を上限に、加速度を通常往復の最大加速度
    程度に抑えて一番奥（前面が奥壁と平面になる位置）までシームレスに
    引き込まれる。手前へ動いている最中でも急に止まらず、滑らかに減速
    して向きを変える。一番奥に着いたら一拍置かず、そのまま現行の勢いで
-   一番手前ギリギリ（前面z=落下口の0.12手前）まで一気に押し出し、
-   通常の出切り位置まで戻ってから往復を再開する。引き込み中も上面摩擦は
+   一番手前ギリギリ（前面z=落下口の0.12手前）まで一気に押し出す。
+   1往復目の押し出し完了後は通常へ戻らず endState を維持したまま
+   （押し出し補助の無効も継続）2往復目の引き込み→押し出しを行い、
+   その後に return で通常の出切り位置まで戻って往復を再開する。
+   2往復目は冗長にならないよう時間倍率で高速化する：引き込みは
+   距離が長い（手前ギリギリ→一番奥）ため倍率4.5、押し出し・戻りは
+   1往復目の速いスピード感を保ちつつ倍率1.5に抑える（押し出しを
+   引き込みと同じ倍率にするとピーク速度が過大になるため）。
+   神威衝（godPusherUntil）が有効な場合は1往復目から同じ高速
+   テンポで2往復する。天雷降臨（godUntilのみ）では高速化しない。
+   倍率は fastBlend（0→1を約0.4秒で滑らかに遷移）で出し入れし、
+   引き込みは速度上限・加速度を倍率換算（vCap×m／a×m²）して
+   実速度と env 速度を一致させる dt 時間ワープ相当の方式で、
+   位置が跳ぶことはない。引き込み中も上面摩擦は
    強いままなので、上面のコインは摩擦で付いて奥へ戻り隙間はできない。
    クリア後の盤面一掃はこのスキルとは別制御（startFinishSweep）で、
    高速化は一掃モードだけに効く。 */
@@ -977,18 +992,32 @@ function startEndPusher(power) {
   var v0 = state.pusherVelCur;                     // 発動瞬間の速度を引き継ぐ
   var aRetract = P.stroke / 2 * omega * omega *
     Math.max(1, Math.min(4, peakVel > 0 ? Math.abs(v0) / peakVel : 1));
+  var godFast = state.simTime < state.godPusherUntil;
   state.endState = {
     phase: "retract", t: 0, from: from, off: from, vel: v0,
     minOff: minOff, target: target,
     resumeOff: -0.30 + strokeEff(),
     vCap: 0.8 * peakVel, aRetract: aRetract,
     thrustDur: (0.45 + 0.21 * (target - minOff)) / (power || 1),
-    returnDur: 0.95
+    returnDur: 0.95,
+    stroke: 1, power: power || 1,
+    /* 神威衝発動中なら最初から高速側へ寄せる（godBlend連動で
+       発動直後のブレンド途中でも滑らかに立ち上がる） */
+    fastBlend: godFast ? Math.max(0, Math.min(1, state.godBlend)) : 0
   };
-  // プッシャー先端の発光を押し出し終わりまで続けるための所要時間の目安（ms）
+  /* プッシャー先端の発光を2往復目の押し出し終わりまで続けるための
+     所要時間の目安（ms、Ver.-76）。2往復目引き込みは全距離
+     （target-minOff）を倍率4.5換算、押し出し・戻りは倍率1.5換算。
+     神威衝同時発動時は1往復目も高速換算する */
   var estRetract = Math.max(0, from - minOff) / Math.max(state.endState.vCap, 0.01) +
     state.endState.vCap / aRetract + Math.max(0, v0) / aRetract + 0.35;
-  return (estRetract + state.endState.thrustDur + state.endState.returnDur) * 1000;
+  if (godFast) estRetract /= 3;
+  var estRetract2 = (target - minOff) /
+      Math.max(state.endState.vCap * 4.5, 0.01) + 0.25;
+  var estThrust = state.endState.thrustDur * (godFast ? 1 / 1.5 : 1);
+  return (estRetract + estThrust + estRetract2 +
+    state.endState.thrustDur / 1.5 +
+    state.endState.returnDur / 1.5) * 1000;
 }
 /* クリア後「盤面一掃」専用の高速プッシャー制御。シャドウドラゴンの
    終焉衝スキル（endState）とは内部フラグを完全に分離し、
@@ -1012,7 +1041,7 @@ function startFinishSweep() {
 function clearPusherSkills() {
   clearMagnetCore(); // 盤面再構築では塊も必ず解除する
   state.seaQuake = null; // 大海震のプッシャー停止も解除する
-  state.godUntil = -1; state.godBlend = 0; state.stopUntil = -1;
+  state.godUntil = -1; state.godPusherUntil = -1; state.godBlend = 0; state.stopUntil = -1;
   // 左壁・右壁・幻影壁・スリップも盤面再構築で必ず解除する
   state.leftWallUntil = 0; state.rightWallUntil = 0;
   state.phantomWallUntil = 0; state.slipUntil = 0;
@@ -1097,34 +1126,69 @@ function updatePusher(dt) {
     // 通常エンドは引き込み中も上面摩擦は強いまま：上面のコインが
     // 摩擦で付いて奥へ戻り、隙間ができない
     platformTopEnv.muScaleZ = 1.90;
-    es.t += dt;
+    /* Ver.-76 高速化倍率：2往復目、または神威衝（godPusherUntil）
+       有効中は fastBlend を1へ、そうでなければ0へ約0.4秒で滑らかに
+       遷移させる（天雷降臨は godUntil のみ更新するため対象外）。
+       倍率は引き込み4.5／押し出し・戻り1.5を上限とし、smooth01で
+       出し入れする。歯車メニュー・スリープ中は simTime／dt 自体が
+       止まるため倍率・位相とも凍結し、再開で続きから進む */
+    if (typeof es.stroke !== "number") es.stroke = 1; // 旧スリープ保存互換
+    if (typeof es.fastBlend !== "number") es.fastBlend = 0;
+    var fastTarget = (es.stroke >= 2 ||
+      state.simTime < state.godPusherUntil) ? 1 : 0;
+    var fastRate = dt / 0.4;
+    if (es.fastBlend < fastTarget) {
+      es.fastBlend = Math.min(fastTarget, es.fastBlend + fastRate);
+    } else if (es.fastBlend > fastTarget) {
+      es.fastBlend = Math.max(fastTarget, es.fastBlend - fastRate);
+    }
+    var fastK = smooth01(es.fastBlend);
+    var retractMult = 1 + 3.5 * fastK; // 最大4.5
+    var thrustMult = 1 + 0.5 * fastK;  // 最大1.5
     var off, vel;
     if (es.phase === "retract") {
       // 速度制御で引き込む：目標速度は「通常往復の最高速度の0.8倍」と
       // 「一番奥でちょうど止まれる制動速度」の小さい方。加速度を
       // 抑えるので、発動瞬間の速度から途切れず滑らかに向きを変え、
       // 一番奥では速度ほぼ0で押し出しへそのままつながる。
+      // 高速時は dt 時間ワープ相当として速度上限×m・加速度×m²へ
+      // 換算し、実速度（env vz）と位置変化を一致させる。
       var dist = Math.max(0, es.off - es.minOff);
-      var vDes = -Math.min(es.vCap, Math.sqrt(2 * 0.85 * es.aRetract * dist));
-      es.vel += Math.max(-es.aRetract * dt,
-        Math.min(es.aRetract * dt, vDes - es.vel));
+      var vCapEff = es.vCap * retractMult;
+      var aEff = es.aRetract * retractMult * retractMult;
+      var vDes = -Math.min(vCapEff, Math.sqrt(2 * 0.85 * aEff * dist));
+      es.vel += Math.max(-aEff * dt,
+        Math.min(aEff * dt, vDes - es.vel));
       es.off += es.vel * dt;
+      es.t += dt * retractMult;
       if (es.off <= es.minOff && es.vel < 0) {
         es.off = es.minOff; es.vel = 0;
         es.phase = "thrust"; es.t = 0; // 一拍置かず一気に押し出す
       }
       off = es.off; vel = es.vel;
     } else if (es.phase === "thrust") {
+      es.t += dt * thrustMult;
       if (es.t >= es.thrustDur) {
-        es.phase = "return"; es.t -= es.thrustDur;
-        es.resumeOff = -0.30 + strokeEff(); // 戻り先は戻り開始時に決め直す（神威衝が切れても跳ばない）
-        off = es.target; vel = 0;
+        if (es.stroke < 2) {
+          /* 1往復目押し出し完了：通常へ戻らず endState 維持のまま
+             2往復目の引き込みへ（速度0の位置から始まるため跳ばない。
+             fastBlend はここから約0.4秒で1へ立ち上がる） */
+          es.stroke = 2;
+          es.phase = "retract"; es.t = 0;
+          es.off = es.target; es.vel = 0;
+          off = es.target; vel = 0;
+        } else {
+          es.phase = "return"; es.t -= es.thrustDur;
+          es.resumeOff = -0.30 + strokeEff(); // 戻り先は戻り開始時に決め直す（神威衝が切れても跳ばない）
+          off = es.target; vel = 0;
+        }
       } else {
         var u2 = es.t / es.thrustDur;
         off = es.minOff + (es.target - es.minOff) * smooth01(u2);
-        vel = (es.target - es.minOff) * smooth01Deriv(u2) / es.thrustDur;
+        vel = (es.target - es.minOff) * smooth01Deriv(u2) /
+          es.thrustDur * thrustMult;
       }
-    } else if (es.t >= es.returnDur) {
+    } else if ((es.t += dt * thrustMult) >= es.returnDur) {
       // 貫通完了：通常の出切り位置から往復へ戻る
       off = es.resumeOff; vel = 0;
       state.endState = null;
@@ -1134,7 +1198,8 @@ function updatePusher(dt) {
     } else {
       var u3 = es.t / es.returnDur;
       off = es.target + (es.resumeOff - es.target) * smooth01(u3);
-      vel = (es.resumeOff - es.target) * smooth01Deriv(u3) / es.returnDur;
+      vel = (es.resumeOff - es.target) * smooth01Deriv(u3) /
+        es.returnDur * thrustMult;
     }
     syncPusherEnv(off, vel);
     return;

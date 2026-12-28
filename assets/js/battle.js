@@ -1190,7 +1190,7 @@ ctx.battle.updateSandGimmick = function updateSandGimmick(gdt, attackLocked) {
   if (active && !attackLocked) { // 攻撃ロック中は横風も一時停止
     var prog = 1 - st.sandRemain / st.sandDur;
     var env = Math.sin(Math.max(0, Math.min(1, prog)) * Math.PI);
-    var targetVx = st.sandDir * env * 0.62; // うねり(0.50)よりメリハリ強め
+    var targetVx = st.sandDir * env * 0.62; // うねり(0.30)よりメリハリ強め
     ctx.state.swellCamX = st.sandDir * env * 0.08;
     ctx.phys.bodies.forEach(function (b) {
       if (b.kind !== "coin") return; // BOX・ボール・スカラベ玉は流さない
@@ -2208,8 +2208,8 @@ ctx.battle.explodeBomb = function explodeBomb(b) {
   var idx = ctx.phys.bodies.indexOf(b);
   if (idx >= 0) ctx.phys.bodies.splice(idx, 1);
   ctx.phys.scene.remove(b.mesh);
-  /* 爆発：爆発中心から左右へ、コインを横方向へ強く吹き飛ばす。
-     横の初速が主役（中心近くで約4.6、半径2.6の縁でも約2.2）で、
+  /* 爆発（Ver.-76緩和）：爆発中心から左右へコインを横へ吹き飛ばす。
+     横の初速は中心近くで約2.0、半径2.2の縁でも約1.0で、
      上向きは摩擦に捕まらず横へ滑走できる程度の小さな跳ねだけ、
      手前方向はほぼ付けない。真上・真下のコイン（dx≒0）も
      左右どちらかへ必ず飛ばす。味方HPへの直接ダメージは入れない */
@@ -2217,12 +2217,12 @@ ctx.battle.explodeBomb = function explodeBomb(b) {
     if (o.counted || o.sideFallen || o.dropping || o.shelfDrop) return;
     var dx = o.p[0] - b.p[0], dz = o.p[2] - b.p[2];
     var d = Math.hypot(dx, dz);
-    if (d > 2.6 || o.p[1] > 1.7) return;
-    var k = Math.max(0, 1 - d / 2.6); // 中心1 → 縁0
+    if (d > 2.2 || o.p[1] > 1.7) return;
+    var k = Math.max(0, 1 - d / 2.2); // 中心1 → 縁0
     var side = dx > 0.18 ? 1 : dx < -0.18 ? -1 : (o.id % 2 ? 1 : -1);
     o.asleep = false; o.sleepT = 0;
     /* 横へ吹っ飛ばす（既に同じ向きへ速く動いていれば上乗せしない） */
-    var blastVx = side * (2.2 + 2.4 * k);
+    var blastVx = side * (1.0 + 1.0 * k); // 横速度1.0〜2.0（Ver.-76）
     if (o.v[0] * side < Math.abs(blastVx)) o.v[0] = blastVx;
     o.v[1] += 1.1 + 1.5 * k;               // 小さく跳ねて横滑走を助ける
     o.v[2] += (d > 0.05 ? dz / d : 0) * 0.45 * k; // 前後はほぼ無し
@@ -2248,8 +2248,8 @@ ctx.battle.explodeBomb = function explodeBomb(b) {
 
 ctx.battle.defuseBomb = function defuseBomb(b, lane) {
   var dmg = ctx.battle.bombParams().defuseDmg;
-  ctx.battle.showGimmickSign("ボム解除！敵全体に" + dmg + "ダメージ＆スキルストック+1",
-    "", 2600);
+  ctx.battle.showGimmickSign("ボム解除！敵全体に" + dmg +
+    "ダメージ＆スキルストック+1＆コイン+5枚", "", 2600);
   /* 解除ダメージは敵全体へ（属性・コンボ・クリティカルなしの
      固定値。着弾前に倒し切れば攻撃キャンセルも通常通り働く） */
   for (var di = 0; di < 3; di++) {
@@ -2262,6 +2262,10 @@ ctx.battle.defuseBomb = function defuseBomb(b, lane) {
     ctx.battle.addStock(lane);
     ctx.battle.flashLane(lane, true);
     ctx.phys.laneFlashUntil[lane] = performance.now() + 650;
+    /* Ver.-76：解除報酬に盤面ボーナスコイン+5枚（初級〜上級共通。
+       PTMボム／波フロアも共通処理のため同じく+5枚。既存ボーナス
+       経路 rainSkillCoins 経由で pendingBonusCoins 対応済み） */
+    ctx.battle.rainSkillCoins(lane, 5);
   }
   ctx.battle.updateHud();
 };
@@ -2706,29 +2710,29 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
     ctx.battle.setSwellRot(0);
     return;
   }
-  /* 波のうねり：14秒周期のうち4.5秒間、コインがはっきり横へ流れる
-     （向きは周期ごとに左右交互）。最初の投入前は発動せず、初期配置の
-     無操作安定を守る。
+  /* 波のうねり（Ver.-76緩和）：18秒周期のうち3.5秒間、コインが
+     横へ流れる（向きは周期ごとに左右交互。初回は従来通り開始
+     9秒後）。最初の投入前は発動せず、初期配置の無操作安定を守る。
      旧仕様は横加速度0.5を足すだけだったため、山の静止摩擦
      （実効で重力の半分超）に毎フレーム打ち消されてほぼ動かなかった。
      そこで盤面一掃の加速補正と同じく、横速度そのものを目標値まで
-     引き上げる方式にする（目標は最大0.5＝コイン直径の半分/秒で、
-     4.5秒の山なり包絡で最大約1.4枚分流れる計算）。
+     引き上げる方式にする（目標は最大0.30/秒で、3.5秒の山なり
+     包絡で最大約0.67枚分流れる計算）。
      崩壊防止の歯止め：最下層（眠ったまま）は土台として残し2層目
      以上だけ流す／流れ方向の端（|x|>2.05）に達したコインはそれ
      以上押さず横落ちさせない／スキルBox・ボール・ボムは流さない／
      手前落下口の直前（z>1.05）は対象外 */
   if (!ctx.state.battleInserted) return;
   ctx.state.swellT += gdt;
-  var cycle = Math.floor(ctx.state.swellT / 14);
-  var phase = ctx.state.swellT - cycle * 14;
-  var active = phase >= 9 && phase < 13.5;
+  var cycle = Math.floor(ctx.state.swellT / 18);
+  var phase = ctx.state.swellT - cycle * 18;
+  var active = phase >= 9 && phase < 12.5;
   document.body.classList.toggle("swell-active", active);
   if (active && !attackLocked) { // 攻撃ロック中は横流れも一時停止
     var dir = cycle % 2 === 0 ? 1 : -1;
-    var prog = (phase - 9) / 4.5;
+    var prog = (phase - 9) / 3.5;
     var env = Math.sin(prog * Math.PI); // 0→1→0 の山なり
-    var targetVx = dir * env * 0.50;
+    var targetVx = dir * env * 0.30;
     ctx.state.swellCamX = dir * env * 0.10;
     /* 船のローリング：背景レイヤーだけ最大±3.4°傾ける（scale(1.10)＋
        はみ出し済みで黒い隙間なし。UI・味方カードは水平のまま。
@@ -3361,7 +3365,9 @@ ctx.battle.initWave = function initWave(w, spawnAnim, keepBgm, holdTransition) {
     if (!entry) { // このスロットは不在
       return { hp: 0, maxHp: 1, turn: 0, turnMax: 0, element: "light",
                atk: 0, alive: false, boss: false, absent: true,
-               isAttacking: false, attack: null };
+               isAttacking: false, attack: null,
+               halfCoinDropped: false, halfCoinSkip: false,
+               coinDropTotal: null, coinDropped: 0 };
     }
     var mon = ctx.save.MONSTERS[entry.id];
     // 基礎値 × 難易度係数（初級×1.0/1.0・中級HP×1.8攻撃×1.4・上級HP×4.3攻撃×2.6）
@@ -3385,7 +3391,11 @@ ctx.battle.initWave = function initWave(w, spawnAnim, keepBgm, holdTransition) {
              sandstormCapable: !!entry.sandstorm,
              overdriveCapable: !!entry.overdrive,
              eclipseCapable: !!entry.eclipse,
-             moonrageCapable: !!entry.moonrage, enraged: false };
+             moonrageCapable: !!entry.moonrage, enraged: false,
+             /* Ver.-76 2段階ドロップ：HP50%で半分・撃破時残り。
+                coinDropTotal は初回ドロップ時に確定（null=未確定） */
+             halfCoinDropped: false, halfCoinSkip: false,
+             coinDropTotal: null, coinDropped: 0 };
   });
   ctx.state.waveTransition = !!holdTransition;
   ctx.state.isWaveTransitioning = ctx.state.waveTransition;
@@ -3930,6 +3940,64 @@ ctx.battle.chooseTarget = function chooseTarget(lane) {
   return ctx.battle.currentTarget();
 };
 
+/* Ver.-76 敵コイン2段階ドロップ（通常／PTM共通）：
+   基礎枚数は通常6／W2中ボス8／ココガニ・オブシナイト10／
+   W3最終ボス・PTM門番12。満月×1.3・PTMギミック階×1.3と
+   四捨五入は従来通り。合計は初回ドロップ時に確定し、
+   HP50%以下到達で floor(total/2)、撃破時に残額を出す。
+   一撃で50%をまたいで撃破した場合は撃破時に全額。
+   PTM門番が開始時点でHP50%以下の場合は halfCoinSkip を立て
+   （ptm.js）、半分を出さず撃破時に満額を出す */
+ctx.battle.enemyCoinTotal = function enemyCoinTotal(e) {
+  if (typeof e.coinDropTotal === "number" && isFinite(e.coinDropTotal)) {
+    return e.coinDropTotal;
+  }
+  var base = (e.id === "cocogani" || e.id === "obsiknight") ? 10
+    : e.boss ? 12 : e.midboss ? 8 : 6;
+  e.coinDropTotal = Math.round(base *
+    (typeof ctx.ptm.ptmRewardMult === "function" ? ctx.ptm.ptmRewardMult() : 1) *
+    (typeof ctx.battle.fullMoonActive === "function" && ctx.battle.fullMoonActive() ? 1.3 : 1));
+  return e.coinDropTotal;
+};
+/* 既存ボーナス経路で n 枚降らせる（pendingBonusCoins 加算で
+   スリープ復元時にも降らせ直す。落下間隔・分散は従来の撃破
+   ボーナスと同一） */
+ctx.battle.dropEnemyCoins = function dropEnemyCoins(idx, n) {
+  if (!(n > 0)) return;
+  var el = document.getElementById("enemy" + idx);
+  var enemyCenterX = [-1.9, 0, 1.9][idx] || 0;
+  var enemyOrigin = null;
+  if (el) {
+    var er = el.getBoundingClientRect();
+    enemyOrigin = { x: er.left + er.width / 2, y: er.top + er.height * 0.46 };
+  }
+  for (var i = 0; i < n; i++) {
+    ctx.state.pendingBonusCoins++;
+    (function (k) {
+      ctx.battle.battleLater(function () {
+        ctx.state.pendingBonusCoins = Math.max(0, ctx.state.pendingBonusCoins - 1);
+        var spread = [-1.6, -0.8, 0, 0.8, 1.6, -1.2, 1.2, -0.4, 0.4, 0][k % 10];
+        var dropX = Math.max(-2.4, Math.min(2.4,
+          enemyCenterX * 0.55 + spread + (Math.random() - 0.5) * 0.3));
+        if (!ctx.state.battleOver) ctx.battle.dropCoin(dropX, true, enemyOrigin);
+      }, 80 + k * 55);
+    })(i);
+  }
+};
+/* HP50%以下到達時の半分ドロップ。予約前に同期的にフラグと
+   放出済み枚数を確定し、二重ドロップを完全に防ぐ */
+ctx.battle.maybeHalfCoinDrop = function maybeHalfCoinDrop(idx) {
+  var e = ctx.state.enemies[idx];
+  if (!e || !e.alive || e.absent) return;
+  if (e.halfCoinDropped || e.halfCoinSkip) return;
+  if (!(e.hp > 0) || e.hp > e.maxHp * 0.5) return;
+  var total = ctx.battle.enemyCoinTotal(e);
+  var half = Math.floor(total / 2);
+  e.halfCoinDropped = true;
+  e.coinDropped = (e.coinDropped || 0) + half;
+  ctx.battle.dropEnemyCoins(idx, half);
+};
+
 ctx.battle.hitEnemy = function hitEnemy(idx, lane, dmg, opts) {
   opts = opts || {};
   /* ラウンド世代ガード：発射／発生時点の roundSeq を保持し、敵全滅で
@@ -3991,6 +4059,9 @@ ctx.battle.hitEnemy = function hitEnemy(idx, lane, dmg, opts) {
   if (e.hp > 0 && e.enrageCapable && !e.enraged && e.hp <= e.maxHp / 2) {
     ctx.battle.triggerEnrage(idx); // 上級レヴィアード：HP50%以下で怒りモード
   }
+  /* Ver.-76：HP50%以下で半分ドロップ（撃破時は killEnemy が残額。
+     一撃撃破ではここを通らず撃破時に全額出る） */
+  if (e.hp > 0) ctx.battle.maybeHalfCoinDrop(idx);
   if (e.hp <= 0) { e.hp = 0; ctx.battle.killEnemy(idx); }
   ctx.battle.updateEnemyUi(idx);
 };
@@ -4034,9 +4105,11 @@ ctx.battle.stopAllSkills = function stopAllSkills() {
   ctx.battle.cancelCutin();
   ctx.battle.clearBoardSkillTimers();
   ctx.phys.state.godUntil = -1; // godBlendはupdatePusherが約0.6秒で滑らかに戻す
+  ctx.phys.state.godPusherUntil = -1; // 神威衝由来フラグも解除（Ver.-76）
   ctx.phys.state.taipanUntil = -1; ctx.phys.state.taipanNextShock = -1;
   ctx.phys.state.stopUntil = -1;
   ctx.phys.state.endState = null; ctx.phys.state.endQueued = 0;
+  ctx.phys.state.endQueuedPower = 1;
   ctx.phys.state.sweepState = null; // 盤面一掃制御も止める（クリア確定時は開始前）
   ctx.phys.state.pusherGlowUntil = 0; ctx.phys.state.shakeUntil = 0;
   ctx.state.atkBuffRemain = 0; ctx.state.takenDebuffRemain = 0; ctx.state.barrierActive = false; ctx.state.guardRemain = 0;
@@ -4075,33 +4148,17 @@ ctx.battle.killEnemy = function killEnemy(idx) {
   }
   ctx.battle.updateEnemyUi(idx); // HPバー・攻撃カウントも即座に消去する
   ctx.audio.enemyDownSound();
-  // 撃破ボーナス：通常5枚／ボス8枚（ココガニ／オブシナイトは
-  // 通常の1.5倍＝8枚）を、倒した敵の座標から放射状に弾け飛ばし、
-  // 放物線を描いてコイン台上段へ落とす（Ver.-36で枚数削減＋
-  // 落下Xを奥側左右へ分散し中央の山積み・珠の横流れを軽減）
-  var killCoins = Math.round(((e.id === "cocogani" || e.id === "obsiknight")
-      ? 7.5 : (e.boss ? 8 : 5)) *
-    (typeof ctx.ptm.ptmRewardMult === "function" ? ctx.ptm.ptmRewardMult() : 1) *
-    (typeof ctx.battle.fullMoonActive === "function" && ctx.battle.fullMoonActive() ? 1.3 : 1));
-  // PTMギミック階は1.3倍／満月中の撃破も1.3倍
-  var enemyCenterX = [-1.9, 0, 1.9][idx] || 0; // 敵の表示位置（左・中央・右）に対応する盤面の横位置
-  var enemyOrigin = null;
-  if (el) {
-    var er = el.getBoundingClientRect();
-    enemyOrigin = { x: er.left + er.width / 2, y: er.top + er.height * 0.46 };
-  }
-  for (var i = 0; i < killCoins; i++) {
-    ctx.state.pendingBonusCoins++; // 落下待ちとして記録（スリープ復元で降らせ直す）
-    (function (n) {
-      ctx.battle.battleLater(function () {
-        ctx.state.pendingBonusCoins = Math.max(0, ctx.state.pendingBonusCoins - 1);
-        var spread = [-1.6, -0.8, 0, 0.8, 1.6, -1.2, 1.2, -0.4, 0.4, 0][n % 10];
-        var dropX = Math.max(-2.4, Math.min(2.4,
-          enemyCenterX * 0.55 + spread + (Math.random() - 0.5) * 0.3));
-        if (!ctx.state.battleOver) ctx.battle.dropCoin(dropX, true, enemyOrigin);
-      }, 80 + n * 55);
-    })(i);
-  }
+  /* 撃破ボーナス（Ver.-76 2段階ドロップの残額）：合計
+     （通常6／中ボス8／ココガニ・オブシナイト10／ボス・門番12、
+     満月・PTMギミック階は各×1.3四捨五入）から HP50% で放出済み
+     分を引いた残額を、倒した敵の座標から放射状に弾け飛ばし
+     放物線でコイン台上段へ落とす。一撃撃破・PTM門番50%以下
+     開始（halfCoinSkip）では未放出の全額が出る */
+  var killCoins = Math.max(0,
+    ctx.battle.enemyCoinTotal(e) - (e.coinDropped || 0));
+  e.coinDropped = (e.coinDropped || 0) + killCoins;
+  e.halfCoinDropped = true; // 撃破後は半分ドロップ対象にしない
+  ctx.battle.dropEnemyCoins(idx, killCoins);
   /* クリア条件は「出現している全員（ボス＋取り巻き）のHPが0」。
      中央のボスだけ倒しても、取り巻きが残っていればクリアにならない */
   var allDown = ctx.state.enemies.every(function (en) {
@@ -5481,8 +5538,8 @@ ctx.battle.updateWalls = function updateWalls(dt, now) {
    発動できるのはストックの分だけで、ストックがなければ何も起きない。
    発動するとストックが1つ減る。時間制のスキル（両壁10秒／
    神威衝10秒／時間凍結5秒）は発動中に
-   再発動すると残り時間がリセットされる。終焉衝は単発（1回）扱いで
-   持続表示（左上ピル・カード枠）を持たない。 */
+   再発動すると残り時間がリセットされる。終焉衝は2往復の単発
+   扱いで持続表示（左上ピル・カード枠）を持たない（Ver.-76）。 */
 /* WAVE移行・ボス突入（WARNING!!!!〜FINAL ROUND）演出中は、すべての
    スキル持続タイマー（両壁・神威衝・時間凍結）を
    一時停止する。物理（simTime）は止めず、発動中の期限だけを進行分
@@ -5499,6 +5556,7 @@ ctx.battle.shiftSkillDeadlines = function shiftSkillDeadlines(d) {
   });
   ctx.phys.shiftMagnetDeadlines(d); // 磁力塊の吸着・持続も凍結する
   if (ctx.phys.state.godUntil > ctx.phys.state.simTime) ctx.phys.state.godUntil += d;
+  if (ctx.phys.state.godPusherUntil > ctx.phys.state.simTime) ctx.phys.state.godPusherUntil += d;
   /* 台パンは1回一撃のため持続タイマーなし */
   if (ctx.phys.state.stopUntil > ctx.phys.state.simTime) ctx.phys.state.stopUntil += d;
 };
@@ -5524,10 +5582,10 @@ ctx.battle.skillRemain = function skillRemain(lane) {
   if (fx === "abyssDouble") return ctx.phys.state.simTime < ctx.phys.state.doubleCountUntil ? ctx.phys.state.doubleCountUntil - ctx.phys.state.simTime : -1;
   if (fx === "infernoAll") return ctx.phys.state.simTime < ctx.phys.state.allLaneUntil ? ctx.phys.state.allLaneUntil - ctx.phys.state.simTime : -1;
   if (fx === "moonlightHowl") return ctx.phys.state.simTime < ctx.phys.state.slipUntil ? ctx.phys.state.slipUntil - ctx.phys.state.simTime : -1;
-  /* 終焉衝は単発（1回）スキル扱い（Ver.2026-12-26-35）：押し出し後の
-     引き込み（約9秒、神威衝併用でも同様）の間、左上ピル・カード枠の
-     「発動中！」を出さない。押し出し〜引き込み物理と二重発火防止
-     ガード（endState／endQueued）は内部状態としてそのまま維持する */
+  /* 終焉衝は単発スキル扱い（Ver.2026-12-26-35、Ver.-76で2往復化）：
+     2往復の実行中も左上ピル・カード枠の「発動中！」を出さない。
+     物理と二重発火防止ガード（endState／endQueued）は内部状態
+     としてそのまま維持する */
   if (fx === "endPusher") return -1;
   if (fx === "godPusher") return ctx.phys.state.simTime < ctx.phys.state.godUntil ? ctx.phys.state.godUntil - ctx.phys.state.simTime : -1;
   if (fx === "taipan") return -1; // 1回一撃（持続・再使用カウントダウンなし）
@@ -6288,15 +6346,18 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
     ctx.battle.extendBoardTimer("leftWallUntil", 10 + durB);
     ctx.battle.extendBoardTimer("rightWallUntil", 10 + durB);
     ctx.battle.wakeEdgeBodies(0);
-  } else if (fx === "endPusher") { // 終焉衝：一番奥まで引き込んでから一気に貫く（一回きり）
-    // プッシャー先端の黄金発光は、引き込みから押し出し終わりまで続ける
+  } else if (fx === "endPusher") { // 終焉衝：一番奥まで引き込んでから一気に貫く×2往復（Ver.-76）
+    // プッシャー先端の黄金発光は、引き込みから2往復目の押し出し終わりまで続ける
     if (ctx.phys.state.endState) { ctx.phys.state.endQueued++; ctx.phys.state.endQueuedPower = awk ? 1.2 : 1;
-      ctx.phys.state.pusherGlowUntil = performance.now() + 9000; }
+      ctx.phys.state.pusherGlowUntil = performance.now() + 15000; }
     else ctx.phys.state.pusherGlowUntil = performance.now() + ctx.phys.startEndPusher(awk ? 1.2 : 1);
     ctx.phys.state.shakeAmp = 0.05; ctx.phys.state.shakeUntil = performance.now() + 320;
     ctx.battle.floatOverCard(lane, "終焉衝！", "#b388ff");
   } else if (fx === "godPusher") { // 神威衝：10秒、速さ2倍＋手前へ大きく出る
     ctx.phys.state.godUntil = ctx.phys.state.simTime + 10 + durB;
+    /* Ver.-76：神威衝由来の期限を分離管理（天雷降臨は godUntil
+       のみ更新）。終焉衝の同時発動高速化はこの期限で判定する */
+    ctx.phys.state.godPusherUntil = ctx.phys.state.simTime + 10 + durB;
     ctx.phys.state.pusherGlowUntil = performance.now() + (10 + durB) * 1000;
     ctx.phys.state.shakeAmp = 0.04; ctx.phys.state.shakeUntil = performance.now() + 320;
     ctx.battle.floatOverCard(lane, "神威衝！", "#ffe082");
@@ -6919,6 +6980,13 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
         atk: e.atk, alive: !!e.alive, boss: !!e.boss, midboss: !!e.midboss,
         bombLeft: e.bombLeft || 0, bombTimer: ctx.battle.sleepRound(e.bombTimer || 0),
         enrageCapable: !!e.enrageCapable, enraged: !!e.enraged,
+        /* Ver.-76 2段階ドロップ状態（旧保存に無い場合は復元側で
+           false／null／0 のデフォルトへ正規化） */
+        halfCoinDropped: !!e.halfCoinDropped,
+        halfCoinSkip: !!e.halfCoinSkip,
+        coinDropTotal: (typeof e.coinDropTotal === "number" &&
+          isFinite(e.coinDropTotal)) ? e.coinDropTotal : null,
+        coinDropped: e.coinDropped || 0,
         attack: (e.isAttacking && e.attack) ? {
           t: ctx.battle.sleepRound(e.attack.t), hitAt: ctx.battle.sleepRound(e.attack.hitAt),
           pattern: e.attack.pattern, extraTurn: e.attack.extraTurn || 0,
@@ -6992,6 +7060,7 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
     simTime: ctx.battle.sleepRound(ctx.phys.state.simTime), pusherPhase: ctx.battle.sleepRound(ctx.phys.state.pusherPhase),
     pusherOff: ctx.battle.sleepRound(ctx.phys.state.pusherOff), pusherVel: ctx.battle.sleepRound(ctx.phys.state.pusherVelCur),
     godRemain: ctx.phys.state.godUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.godUntil - ctx.phys.state.simTime) : -1,
+    godPusherRemain: ctx.phys.state.godPusherUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.godPusherUntil - ctx.phys.state.simTime) : -1,
     godBlend: ctx.battle.sleepRound(ctx.phys.state.godBlend),
     stopRemain: ctx.phys.state.stopUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.stopUntil - ctx.phys.state.simTime) : -1,
     /* 左壁・右壁・幻影壁・スリップ：残り秒数と見た目のアニメ進行度を
@@ -7016,6 +7085,7 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
     taipanNextIn: ctx.phys.state.taipanNextShock > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.taipanNextShock - ctx.phys.state.simTime) : -1,
     endState: ctx.phys.state.endState ? JSON.parse(JSON.stringify(ctx.phys.state.endState)) : null,
     endQueued: ctx.phys.state.endQueued,
+    endQueuedPower: ctx.phys.state.endQueuedPower,
     barrelElapsed: ctx.phys.state.barrelPushStart >= 0 ? ctx.battle.sleepRound(ctx.phys.state.simTime - ctx.phys.state.barrelPushStart) : -1,
     swellT: ctx.battle.sleepRound(ctx.state.swellT), swellDir: ctx.state.swellDir,
     swellAnnouncedCycle: ctx.state.swellAnnouncedCycle,
@@ -7503,6 +7573,9 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
   ctx.phys.state.pusherPhase = ctx.battle.sleepNum(snap.pusherPhase, -Math.PI / 2);
   ctx.phys.state.godBlend = ctx.battle.sleepNum(snap.godBlend, 0);
   ctx.phys.state.godUntil = ctx.battle.sleepNum(snap.godRemain, -1) >= 0 ? ctx.phys.state.simTime + snap.godRemain : -1;
+  /* Ver.-76：神威衝由来期限。旧保存（キーなし）は -1（高速化なし）
+     へ正規化し、天雷降臨由来の godUntil と混同しない */
+  ctx.phys.state.godPusherUntil = ctx.battle.sleepNum(snap.godPusherRemain, -1) >= 0 ? ctx.phys.state.simTime + snap.godPusherRemain : -1;
   ctx.phys.state.stopUntil = ctx.battle.sleepNum(snap.stopRemain, -1) >= 0 ? ctx.phys.state.simTime + snap.stopRemain : -1;
   /* 左壁・右壁・幻影壁・スリップの復元。旧版保存（wallRemain／
      wallAnimのみ）は両壁として左右両方へ引き継ぐ */
@@ -7540,8 +7613,35 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
   ctx.phys.state.rightWallWasActive = rightRemain > 0;
   ctx.phys.state.taipanUntil = -1; ctx.phys.state.taipanNextShock = -1; // 台パンは1回一撃（旧保存の持続は復元しない）
   ctx.phys.state.seaQuake = null; // 大海震は保存せず安全解除（プッシャーは通常往復へ）
-  ctx.phys.state.endState = (snap.endState && typeof snap.endState === "object") ? snap.endState : null;
-  ctx.phys.state.endQueued = ctx.battle.sleepNum(snap.endQueued, 0);
+  /* Ver.-76：endState の2往復目状態（stroke／fastBlend／power）を
+     含め正規化。旧保存（1往復仕様）は stroke=1／fastBlend=0／
+     power=1 のデフォルトで、残りの1往復目完了後に2往復目へ進む。
+     数値が壊れた endState は安全に破棄して通常往復へ戻す */
+  ctx.phys.state.endState = null;
+  if (snap.endState && typeof snap.endState === "object") {
+    var ses = snap.endState;
+    var esNums = ["t", "off", "vel", "minOff", "target", "resumeOff",
+      "vCap", "aRetract", "thrustDur", "returnDur"];
+    var esOk = ["retract", "thrust", "return"].indexOf(ses.phase) >= 0 &&
+      esNums.every(function (k) {
+        return typeof ses[k] === "number" && isFinite(ses[k]);
+      }) && ses.vCap > 0 && ses.aRetract > 0 &&
+      ses.thrustDur > 0 && ses.returnDur > 0;
+    if (esOk) {
+      ses.stroke = ses.stroke >= 2 ? 2 : 1;
+      ses.fastBlend = Math.max(0, Math.min(1,
+        ctx.battle.sleepNum(ses.fastBlend, 0)));
+      ses.power = Math.max(0.5, Math.min(2,
+        ctx.battle.sleepNum(ses.power, 1)));
+      if (typeof ses.from !== "number" || !isFinite(ses.from)) ses.from = ses.off;
+      ctx.phys.state.endState = ses;
+    }
+  }
+  ctx.phys.state.endQueued = Math.max(0,
+    Math.floor(ctx.battle.sleepNum(snap.endQueued, 0)));
+  /* Ver.-76：endQueuedPower 未保存の既存穴を修正。旧保存は1へ */
+  ctx.phys.state.endQueuedPower = Math.max(0.5, Math.min(2,
+    ctx.battle.sleepNum(snap.endQueuedPower, 1)));
   ctx.phys.state.barrelPushStart = ctx.battle.sleepNum(snap.barrelElapsed, -1) >= 0
     ? ctx.phys.state.simTime - snap.barrelElapsed : -1;
   ctx.phys.platformTopEnv.muScaleZ = 1.90;
@@ -7641,6 +7741,19 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
       e.bombLeft = ctx.battle.sleepNum(se.bombLeft, 0);
       e.bombTimer = ctx.battle.sleepNum(se.bombTimer, 7);
       e.enraged = !!se.enraged;
+      /* Ver.-76 2段階ドロップ復元。旧保存は halfCoinDropped=false／
+         halfCoinSkip=false／coinDropTotal=null／coinDropped=0 へ
+         正規化（HP50%以下で保存された旧敵は次の被弾で半分が出る） */
+      e.halfCoinDropped = !!se.halfCoinDropped;
+      e.halfCoinSkip = !!se.halfCoinSkip;
+      e.coinDropTotal = (typeof se.coinDropTotal === "number" &&
+        isFinite(se.coinDropTotal))
+        ? Math.max(0, Math.floor(se.coinDropTotal)) : null;
+      e.coinDropped = Math.max(0,
+        Math.floor(ctx.battle.sleepNum(se.coinDropped, 0)));
+      if (e.coinDropTotal != null) {
+        e.coinDropped = Math.min(e.coinDropped, e.coinDropTotal);
+      }
       var el = document.getElementById("enemy" + i);
       if (el) {
         el.classList.toggle("dead", !e.alive);

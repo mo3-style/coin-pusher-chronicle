@@ -82,7 +82,7 @@ var MONSTERS = {
   light_sr: { id:"light_sr", element:"light", rarity:"SR", name:"ゴッドドラゴン", hp:980, atk:720, need:3, skillName:"神威衝",         short:"神威衝",   effect:"godPusher",   skillDesc:"10秒間、プッシャースピードアップ＆手前まで押し出す", battleSprite:"assets/monsters/light_sr.webp" , artPos:"48% 40%", artScale:1.9 },
   dark_n:   { id:"dark_n",   element:"dark",  rarity:"N",  name:"ヤミィ",         hp:300, atk:230, need:2, skillName:"ダークスロウ",       short:"スロウ",   effect:"slowTurn",    skillDesc:"ターゲット中の敵1体の攻撃ターンを＋5ターン延長", battleSprite:"assets/monsters/dark_n.webp" , artPos:"50% 42%", artScale:1.9 },
   dark_r:   { id:"dark_r",   element:"dark",  rarity:"R",  name:"ナイトメア",     hp:500, atk:530, need:3, skillName:"シャドウカース",     short:"カース",   effect:"takenDebuff", skillDesc:"10秒間、敵全体に与えるダメージを1.5倍にする", battleSprite:"assets/monsters/dark_r.webp" , artPos:"52% 40%", artScale:1.9 },
-  dark_sr:  { id:"dark_sr",  element:"dark",  rarity:"SR", name:"シャドウドラゴン", hp:840, atk:680, need:3, skillName:"終焉衝",         short:"終焉衝",   effect:"endPusher",   skillDesc:"プッシャーが奥まで引き込んでから一気に押し出す（一回きり）", battleSprite:"assets/monsters/dark_sr.webp" , artPos:"50% 40%", artScale:1.9 },
+  dark_sr:  { id:"dark_sr",  element:"dark",  rarity:"SR", name:"シャドウドラゴン", hp:840, atk:680, need:3, skillName:"終焉衝",         short:"終焉衝",   effect:"endPusher",   skillDesc:"プッシャーが奥まで引き込んでから一気に押し出す×2往復", battleSprite:"assets/monsters/dark_sr.webp" , artPos:"50% 40%", artScale:1.9 },
   /* エリア2「蒼海の海賊船」の6体。battleSprite＝透過立ち絵（敵・カード・編成・図鑑・カットイン共通。
      カード類は artPos/artScale で顔〜上半身トリミング）。レヴィアードは新段階SSR。
      battleScale＝ザコ基準の表示倍率
@@ -389,8 +389,8 @@ var STAGE_DIFFICULTY = {
      スキル・コンボ・属性相性を使えば勝てる範囲に収める。
      攻撃カウントは確定仕様通り全難易度14〜20・ボス18で
      同WAVE内は重ならないよう分散（上級W4も14／17）。
-     ココガニ撃破時のボーナスコインは通常5枚の1.5倍＝8枚
-     （killEnemy側） */
+     ココガニ撃破時のボーナスコインは10枚（Ver.-76。HP50%で半分＋
+     撃破時に残り、killEnemy側） */
   sea_beginner: {
     label: "初級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.25,
     waves: [
@@ -436,7 +436,7 @@ var STAGE_DIFFICULTY = {
      上級ヴォルガドラ HP8000→9600・ATK840→1008）。
      bomb＝マグマ玉の投下総数（ヘルベロス／ヴォルガドラのみ。
      初級は総数1）、overheat＝上級最終ボスの灼熱覚醒。
-     オブシナイト撃破コインは8枚（killEnemy側） */
+     オブシナイト撃破コインは10枚（Ver.-76、killEnemy側） */
   volcano_beginner: {
     label: "初級", hpScale: 1.45, atkScale: 1.45, waveClearHealRate: 0.25,
     waves: [
@@ -683,7 +683,7 @@ var STAGE_DIFFICULTY = {
 var BOMB_PARAMS = {
   sea_beginner: { fuse: 11.0, max: 1, defuseDmg: 550, interval: 16 },
   sea_middle:   { fuse: 9.0,  max: 1, defuseDmg: 590, interval: 14 },
-  sea_upper:    { fuse: 7.5,  max: 2, defuseDmg: 1080, interval: 4.5 }
+  sea_upper:    { fuse: 10.5, max: 2, defuseDmg: 1080, interval: 10.0 } /* Ver.-76緩和：導火線7.5→10.5秒・投下間隔4.5→10.0秒（上限2・総数5個不変） */
 };
 var MAGMA_PARAMS = {
   volcano_beginner: { fuse: 11.0, max: 1, burstDmg: 700, interval: 16 },
@@ -720,9 +720,9 @@ var GUIDE_TIPS = [
   "コインは<b>タップ連打</b>でどんどん落とせるのよ♪ <b>時間凍結中</b>だけ<b>0.5秒長押し</b>で自動連打もできるから覚えておいてね！",
   "敵のカウントが<b>0</b>になると<b>敵の攻撃中</b>になるよ。その間はコイン投入も<b>スキル発動もロック</b>されるから、カウントが減る前にスキルを使い切っておこうね♪",
   "スキルは<b>レア度別の枚数</b>（N12／R16／SR24／SSR30枚、覚醒後はN10／R14／SR21／SSR27枚）でゲージが満タンになるよ！<b>スキルBOX</b>を落とせば、通常・PTMとも落ちたレーンの味方だけが発動可能で、PTMでは次の階へも持ち越せる♪ 上限は<b>1回分</b>だから、溜まったらどんどん使おうね！",
-  "エリア2の<b>時限ボム</b>は、手前に落とせば<b>スキルストック＋1＆敵全体ダメージ</b>の大チャンスになるのよ♪",
+  "エリア2の<b>時限ボム</b>は、手前に落とせば<b>スキルストック＋1＆敵全体ダメージ＋コイン5枚</b>の大チャンスになるのよ♪",
   "エリア3の<b>マグマ玉</b>は熱いうちに手前へ落とそう！冷えて<b>黒曜石</b>になると盤面を塞いじゃうから気をつけてね！",
-  "<b>ココガニ</b>と<b>オブシナイト</b>を倒すと、普段の<b>1.5倍（8枚）</b>のコインが手に入るのよ♪ 見かけたら積極的に狙おう！",
+  "<b>ココガニ</b>と<b>オブシナイト</b>はコインを<b>10枚</b>落とすのよ♪ 敵は<b>HP半分で半分、倒すと残り</b>のコインを落とすから、見かけたら積極的に狙おう！",
   "<b>『？』珠</b>は各WAVE全滅で必ず出るよ！<b>蒼珠88%・紅珠10%・金珠2%</b>で、ステージの<b>蒼珠・紅珠・金珠</b>の枠が開くの。全枠開けると<b>コンプ報酬</b>がもらえるから図鑑埋めも楽しんでね！",
   "エリア3上級のボス・<b>ヴォルガドラ</b>はHP半分以下で<b>灼熱覚醒</b>するよ！エリア2の<b>水属性</b>モンスターを編成すると有利に戦えるのよ♪",
   "💎<b>覚醒の結晶</b>はソロPTM専用の育成素材よ！盤面の結晶を<b>手前に落として回収</b>（横落ちはロスト！）したり、門番を倒すとフロア確定でもらえるの。集めたらホームの結晶プレートから<b>＋覚醒</b>してね♪",
@@ -765,7 +765,7 @@ var PTM_NPC_TEAMS = [
   { name: "ミラ隊",     ids: ["penguid", "cocogani", "dark_n", "light_r", "hinotokage"] }
 ];
 var PTM_GIMMICK_INFO = {
-  bomb:  { label: "時限ボム", desc: "手前に落として解除！スキルストック+1＆敵全体ダメージ" },
+  bomb:  { label: "時限ボム", desc: "手前に落として解除！スキルストック+1＆敵全体ダメージ＋コイン5枚" },
   magma: { label: "マグマ玉＆噴火揺れ", desc: "熱いうちに手前へ落とそう！冷えると黒曜石化" },
   wave:  { label: "波のうねり＋時限ボム", desc: "コインが横へ流れる！ボムは手前に落として解除" },
   snow:  { label: "凍結・満月・雪崩", desc: "凍結中は6枚投入で氷結クラッシュ！満月中は撃破コイン1.3倍" }

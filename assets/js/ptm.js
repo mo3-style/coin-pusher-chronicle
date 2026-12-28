@@ -1463,6 +1463,13 @@ ctx.ptm.ptmStartBattle = function ptmStartBattle(cellIdx) {
     ctx.state.enemies.forEach(function (e, i) {
       if (e && e.boss) {
         e.hp = Math.max(1, Math.round(e.maxHp * cell.bossFrac));
+        /* Ver.-76：門番が戦闘開始時点で既にHP50%以下の場合は
+           半分ドロップ対象外とし、撃破時に満額をまとめて出す
+           （coinDropped=0 のままなので残額＝合計全額になる） */
+        if (e.hp <= e.maxHp * 0.5) {
+          e.halfCoinSkip = true;
+          e.halfCoinDropped = true;
+        }
         ctx.battle.updateEnemyUi(i);
       }
     });
