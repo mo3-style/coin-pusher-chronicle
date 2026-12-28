@@ -12,13 +12,13 @@
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png" />
 <link rel="manifest" href="manifest.webmanifest" />
 <title>COIN PUSHER CHRONICLE</title>
-<!-- ホーム画面版の入口ページ。
+<!-- ホーム画面版の入口ページ（GitHub Pages 配布）。
      ホーム画面アイコンはこのページ（assets/app.html）を指す。
-     公開リンクのページをそのまま追加すると、再起動時にMuseの
-     ログイン画面へ飛んでしまいオフラインでも開けないため、
-     追加は必ずこのページから行う。
      - Safariで開いた時（?install=1）：素材を端末に保存し、
-       「保存が終わりました」が出てから共有→「ホーム画面に追加」。
+       「保存が終わりました」が出てから3ステップ
+       （共有ボタン→「ホーム画面に追加」→「追加」）で追加する。
+     - SNSアプリ内ブラウザ・外部ページの枠内で開かれた時：
+       追加できないため、Safari等で開く手順とURLコピーを案内する。
      - ホーム画面から起動した時：sw.js が保存済みのゲーム本体を
        返すのでこのページは表示されない。表示された場合は
        Service Worker の準備を待って再読み込みする。 -->
@@ -72,28 +72,24 @@
     <div class="bar" aria-hidden="true"><div id="barFill"></div></div>
     <p id="status">画像・音楽を端末に保存しています…</p>
     <div class="steps" id="stepsIos">
-      <b>①</b> 上の保存が終わるまで待つ<br>
-      <b>②</b> Safari下部の共有ボタン（□に↑）を押す<br>
-      <b>③</b>「ホーム画面に追加」を押す<br>
-      <b>④</b> 名前が「コインクロニクル」になっていることを確認して「追加」<br>
-      ※ 名前が空でURLが muse.ai/?__pwa=1 の場合は別のページです。×で閉じてください
+      <b>①</b> 画面下の共有ボタン（□↑）をタップ<br>
+      <b>②</b>「ホーム画面に追加」を選択<br>
+      <b>③</b> 右上の「追加」をタップして完了
     </div>
     <div class="steps" id="stepsOther" hidden>
-      <b>①</b> 上の保存が終わるまで待つ<br>
-      <b>②</b> ブラウザのメニュー →「ホーム画面に追加」／「アプリをインストール」
+      <b>①</b> ブラウザのメニュー（⋮）をタップ<br>
+      <b>②</b>「ホーム画面に追加」／「アプリをインストール」を選択<br>
+      <b>③</b>「追加」／「インストール」をタップして完了
     </div>
-    <p class="sub">前に追加したアイコン（ログイン画面になるもの）は<br>長押しで削除してから、こちらを追加し直してください。</p>
+    <p class="sub" id="installNote">「保存が終わりました」と出てから追加してください。</p>
     <p><a class="btn" href="../index.html">ゲームを開く</a></p>
   </div>
 
   <div id="frameUi" hidden>
-    <p>ホーム画面への追加は、この専用ページを<br>新しいタブで開いてから行ってください。</p>
-    <p><button class="btn" id="openTabBtn" type="button">専用ページを新しいタブで開く</button></p>
-    <p><button class="btn" id="copyBtn" type="button">このページのURLをコピー</button></p>
-    <p class="sub" id="copyNote">この画面のまま共有 →「ホーム画面に追加」すると、<br>
-    名前が空でURLが muse.ai/?__pwa=1 になり追加できません。<br>
-    新しいタブで開くか、URLをコピーしてSafariのアドレス欄に貼り付けて開き、<br>
-    保存が終わってから共有 →「ホーム画面に追加」してください。</p>
+    <p id="frameMsg">外部ページ内で開かれています。</p>
+    <p><button class="btn" id="openTabBtn" type="button">別タブで開く</button></p>
+    <p><button class="btn" id="copyBtn" type="button">URLをコピー</button></p>
+    <p class="sub" id="copyNote">別タブで開くか、URLをコピーしてSafariで開いてください。</p>
   </div>
 
   <div id="launchUi" hidden>
@@ -112,6 +108,16 @@
   var ua = navigator.userAgent || "";
   var isIOS = /iPhone|iPad|iPod/.test(ua)
     || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var isAndroid = /Android/.test(ua);
+  /* SNSアプリ内ブラウザ判定を実ブラウザ判定より先に行う
+     （index.html と同じ判定。WebViewは Safari/ や Chrome/ を
+     含むUAが多く、先に実ブラウザと誤判定しないため）。
+     Android汎用WebViewは "; wv)" トークンで拾う。 */
+  var inAppBrowser = /Line\/|Twitter|Instagram|FBAN|FBAV|FB_IAB|TikTok|BytedanceWebview/i.test(ua)
+    || (isAndroid && /;\s*wv\)/.test(ua));
+  var isIosSafari = isIOS && !inAppBrowser
+    && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+  var isAndroidChrome = isAndroid && !inAppBrowser && /Chrome\//.test(ua);
 
   function show(id) {
     ["installUi", "frameUi", "launchUi"].forEach(function (k) {
@@ -194,10 +200,29 @@
     return;
   }
 
-  if (inFrame) {
-    /* 公開リンク等の枠の中で開かれた場合：直接URLをコピーして
-       Safariで開き直してもらう（枠のまま追加するとログイン画面になる） */
+  if (inAppBrowser || inFrame) {
+    /* SNSアプリ内ブラウザ、または外部ページの枠（iframe）の中で
+       開かれた場合：このままではホーム画面に追加できないため、
+       別タブで開く／URLをコピーしてSafari等で開く手順を案内する。
+       SNS内では別タブも同じアプリ内ブラウザになるため出さない。 */
     show("frameUi");
+    var openIn = isIOS ? "Safari" : "ブラウザ";
+    var frameMsg = document.getElementById("frameMsg");
+    var copyNoteEl = document.getElementById("copyNote");
+    if (inAppBrowser) {
+      if (frameMsg) frameMsg.textContent =
+        "アプリ内ブラウザではホーム画面に追加できません。";
+      if (copyNoteEl) copyNoteEl.textContent =
+        "画面のメニューや共有ボタンから「"
+        + (isIOS ? "Safariで開く" : "ブラウザで開く")
+        + "」を選ぶか、下のボタンでURLをコピーして" + openIn + "で開いてください。";
+      var openTabBtn0 = document.getElementById("openTabBtn");
+      if (openTabBtn0) openTabBtn0.hidden = true;
+    } else {
+      if (frameMsg) frameMsg.textContent = "外部ページ内で開かれています。";
+      if (copyNoteEl) copyNoteEl.textContent =
+        "別タブで開くか、URLをコピーして" + openIn + "で開いてください。";
+    }
     registerAndSave();
     function installUrl() {
       var url = location.href.split("#")[0];
@@ -210,7 +235,8 @@
       try { win = window.open(installUrl(), "_blank"); } catch (e) { win = null; }
       if (win) { try { win.focus(); } catch (e) {} return; }
       document.getElementById("copyNote").textContent =
-        "新しいタブを開けませんでした。下のボタンでURLをコピーして、Safariのアドレス欄に貼り付けて開いてください。";
+        "別タブで開けませんでした。下のボタンでURLをコピーして、"
+        + openIn + "で開いてください。";
     });
     var copyBtn = document.getElementById("copyBtn");
     copyBtn.addEventListener("click", function () {
@@ -218,7 +244,7 @@
       if (url.indexOf("install") === -1) url += (url.indexOf("?") === -1 ? "?" : "&") + "install=1";
       function done() {
         document.getElementById("copyNote").textContent =
-          "コピーしました。Safariのアドレス欄に貼り付けて開いてください。";
+          "コピーしました。" + openIn + "で開いてください。";
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(url).then(done).catch(function () { fallback(); });
@@ -228,22 +254,39 @@
         ta.value = url;
         document.body.appendChild(ta);
         ta.select();
-        try { document.execCommand("copy"); done(); } catch (e) {}
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) {}
         document.body.removeChild(ta);
+        if (ok) done();
+        else document.getElementById("copyNote").textContent =
+          "コピーできませんでした。このページのURLを長押しでコピーして、"
+          + openIn + "で開いてください。";
       }
     });
     return;
   }
 
-  /* Safari等で直接開かれた追加手順ページ。ここでだけ全素材を保存する */
+  /* 実ブラウザで直接開かれた追加手順ページ。ここでだけ全素材を保存する。
+     iOS Safari は3ステップ、iOSその他ブラウザはSafari推奨の補足、
+     Android Chrome はメニュー手順、その他は汎用補足を出す。 */
   show("installUi");
+  if (isIOS && !isIosSafari) {
+    document.getElementById("stepsIos").innerHTML =
+      "このブラウザでは追加できない場合があります。Safariで開くのがおすすめです。<br>"
+      + "共有ボタンから「ホーム画面に追加」が出る場合は、そこから追加できます。";
+  } else if (!isIOS && !isAndroidChrome) {
+    document.getElementById("stepsOther").innerHTML =
+      "ブラウザでこのページを開いてから追加してください。<br>"
+      + "Chromeの場合はメニュー（⋮）→「ホーム画面に追加」／「アプリをインストール」から追加できます。";
+  }
   if (!isIOS) {
     document.getElementById("stepsIos").hidden = true;
     document.getElementById("stepsOther").hidden = false;
   }
   registerAndSave(true).then(function (reg) {
     if (!reg && statusEl) {
-      statusEl.textContent = "この開き方では保存できません。Safariで開き直してください";
+      statusEl.textContent = "この開き方では保存できません。"
+        + (isIOS ? "Safari" : "ブラウザ") + "で開き直してください";
     }
   });
   /* 保存完了の通知を取りこぼしても、キャッシュが揃っていれば完了表示にする。

@@ -16,10 +16,10 @@
    パス照合＋Range 206。全素材の保存は、ホーム画面追加
    の専用ページ（assets/app.html?install=1）から明示的に依頼された時
    （koin-precache メッセージ）だけ行う。
-   Museスペース等でSWが効かない環境でも、ページ側のオンデマンド
-   取得（メニューBGM1曲のみ等）で軽くなる作りにしてある。
+   SWが効かない環境でも、ページ側のオンデマンド取得
+   （メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-28-74";
+var VERSION = "2026-12-29-75";
 var APP_CACHE = "koin-pwa-" + VERSION;
 /* メディア追加・差替時のみ上げる。-67（Ver.1.1 Phase 1）では
    エリア5〜8の新規28ファイル（立ち絵24体＋背景4枚）を追加登録
@@ -199,7 +199,7 @@ function isCodePath(path) {
 }
 
 /* 1ファイルを保存する（既にあれば取得しない）。
-   ログイン画面等のHTMLが返ってきたら素材として保存しない。
+   ゲーム本体でないHTMLが返ってきたら素材として保存しない。
    本体シェルは HTTPキャッシュ素通り（cache:"no-cache"）で取得し、
    GitHub Pages のHTTPキャッシュから古い本体を保存しない（Ver.-66） */
 function storeAsset(path) {
@@ -229,7 +229,7 @@ function storeAsset(path) {
    app.html は fetchIndex() で取得して新しい本体キャッシュへ保存する。
    これにより、SW更新直後にオンライン遷移を挟まずオフライン起動
    しても、旧本体キャッシュ削除（activate の移行・削除）後に
-   フォールバックできる。取得失敗・ログイン画面等のHTML
+   フォールバックできる。取得失敗・ゲーム本体でないHTML
    （fetchIndex が null を返す場合）は何も保存せず、既存キャッシュを
    上書き・削除しない（旧キャッシュの移行・削除は従来通り
    migrateAndCleanCaches が担い、新本体キャッシュは削除対象外） */
@@ -274,8 +274,8 @@ function precacheAll() {
 
 /* 本体HTML（../index.html）を取得し、assets/ 配下のURLで表示しても
    相対パスが崩れないよう <base href="../"> を差し込んで返す。
-   公開リンクのラッパーがログイン画面等を返した場合は本体として扱わず
-   null を返す（保存済みの本体を上書きしないため）。 */
+   外部ページのラッパー等がゲーム本体でないHTMLを返した場合は
+   本体として扱わず null を返す（保存済みの本体を上書きしないため）。 */
 function fetchIndex() {
   return fetch("../index.html", { cache: "no-cache" }).then(function (res) {
     if (!res || !res.ok) return null;
@@ -427,8 +427,7 @@ self.addEventListener("fetch", function (event) {
       return;
     }
     /* 起動時はオンラインなら最新本体、取れなければ保存版で起動。
-       ホーム画面アイコンはこの app.html を指すので、公開リンクの
-       ラッパー（ログイン画面へ飛ぶ）を経由しない。 */
+       ホーム画面アイコンはこの app.html を指す。 */
     event.respondWith(
       fetchIndex().then(function (res) {
         if (res) {

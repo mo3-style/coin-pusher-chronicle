@@ -5,12 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
 <meta name="color-scheme" content="dark" />
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
-<!-- ホーム画面版（PWA）：ホーム画面アイコンは専用ページ assets/app.html を
-     指す。公開リンクのページをそのまま追加すると再起動時に Muse の
-     ログイン画面へ飛びオフラインでも開けない（2026-12-23 実機確認）ため、
-     Safari等の実ブラウザではボタンから専用ページへ移動して追加してもらう。
-     Museアプリ内では assets/app.html がファイルとして開かれてしまうため
-     移動せず、Safariで開く手順を案内する。素材の保存は assets/sw.js が担う。 -->
+<!-- ホーム画面版（PWA）：GitHub Pages 配布。ホーム画面アイコンは
+     専用ページ assets/app.html を指し、素材の保存は assets/sw.js が担う。
+     Safari等の実ブラウザでは設定メニューのボタンから専用ページへ移動し、
+     3ステップ案内で追加してもらう。SNSアプリ内ブラウザでは追加できない
+     ため、Safari等で開く手順とURLコピーを案内する。 -->
 <link rel="manifest" href="assets/manifest.webmanifest" />
 <meta name="theme-color" content="#101a33" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -25,7 +24,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-28-74" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-75" />
 </head>
 <body>
 <div id="app">
@@ -858,7 +857,7 @@
       <span class="ts-sub" id="titleSub">オフライン版</span>
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span>Ver.1.1（2026-12-28-74）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span>Ver.1.1（2026-12-29-75）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1273,7 +1272,8 @@
         <button id="pwaGuideClose" type="button" aria-label="案内を閉じる">×</button>
         <div id="pwaSteps"></div>
         <div id="pwaCopyRow">
-          <input id="pwaCopyUrl" type="text" readonly aria-label="専用ページのURL（長押しでコピー）" />
+          <input id="pwaCopyUrl" type="text" readonly aria-label="専用ページのURL" />
+          <button id="pwaCopyBtn" type="button">URLをコピー</button>
         </div>
       </div>
       <div class="menu-danger" aria-label="セーブデータの初期化">
@@ -1476,12 +1476,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-28-74" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-28-74" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-28-74" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-28-74" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-28-74" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-28-74" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-29-75" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-29-75" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-29-75" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-29-75" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-29-75" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-29-75" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -2965,20 +2965,18 @@ ctx.ui.syncEcoTestUI();
 </script>
 <script>
 /* ===== ホーム画面版（PWA）：追加案内とオフライン保存 =====
-   ホーム画面アイコンは公開リンクのページではなく、専用ページ
-   assets/app.html を指す必要がある。公開リンクのまま追加すると
-   再起動時に Muse のログイン画面へ飛び、オフラインでも開けない
-   （2026-12-23 実機確認）。そのため Safari 等の実ブラウザでは
-   ボタンから専用ページへ画面全体を移動し、そこで保存完了を
-   待ってから共有→「ホーム画面に追加」してもらう。
-   Museアプリ内（WebView）では専用ページへ移動するとファイルと
-   して開かれてしまうため、リンクをコピーして Safari で開く
-   手順を案内する。素材（画像・BGM・SE）の保存は assets/sw.js
-   が担い、ホーム画面からの起動時は保存版でオフライン起動できる。
-   保存データ（所持・編成）は従来どおり localStorage のまま。 */
+   GitHub Pages 配布。ホーム画面アイコンは専用ページ
+   assets/app.html を指す。Safari 等の実ブラウザでは設定メニューの
+   ボタンから専用ページへ画面全体を移動し、保存完了を待ってから
+   3ステップ（共有ボタン→「ホーム画面に追加」→「追加」）で
+   追加してもらう。SNSアプリ内ブラウザではホーム画面に追加
+   できないため、Safari等で開く手順とURLコピーを案内する。
+   素材（画像・BGM・SE）の保存は assets/sw.js が担い、ホーム画面
+   からの起動時は保存版でオフライン起動できる。保存データ
+   （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-28-74";
+  var VERSION = "2026-12-29-75";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は
@@ -2989,10 +2987,16 @@ ctx.ui.syncEcoTestUI();
   var isIOS = /iPhone|iPad|iPod/.test(ua)
     || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   var isAndroid = /Android/.test(ua);
-  /* 実ブラウザ判定：Safari/Chrome の UA がある時だけ専用ページへ移動する。
-     アプリ内 WebView の UA には Safari/ が入らないことが多い。 */
-  var inRealBrowser = (/Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua))
-    || (isAndroid && /Chrome\//.test(ua));
+  /* SNSアプリ内ブラウザ判定を実ブラウザ判定より先に行う。
+     LINE・X・Instagram等のWebViewは Safari/ や Chrome/ を含むUAが
+     多く、先に実ブラウザと誤判定すると追加できない手順を出してしまう。
+     Android汎用WebViewは "; wv)" トークンで拾う。 */
+  var inAppBrowser = /Line\/|Twitter|Instagram|FBAN|FBAV|FB_IAB|TikTok|BytedanceWebview/i.test(ua)
+    || (isAndroid && /;\s*wv\)/.test(ua));
+  /* 実ブラウザ判定：Safari/Chrome の UA がある時だけ専用ページへ移動する。 */
+  var inRealBrowser = !inAppBrowser
+    && ((/Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua))
+      || (isAndroid && /Chrome\//.test(ua)));
 
   /* ===== 新バージョン検知・安全な自動更新・手動確認（Ver.-66） =====
      GitHub Pages 更新後にホーム画面PWAだけ旧版のままになる問題への
@@ -3079,7 +3083,7 @@ ctx.ui.syncEcoTestUI();
     bar.hidden = !(isBannerUpdateSafe(st) && !updateDismissed);
   }
   /* 最新 index.html をHTTPキャッシュ素通りで取得し VERSION を読む。
-     SW未制御の通常ブラウザでも手動確認できる。ログイン画面等の
+     SW未制御の通常ブラウザでも手動確認できる。ゲーム本体でない
      HTMLは id="pwaGuide" の有無で弾く（fetchIndex と同じ判定） */
   function fetchLatestVersion() {
     return fetch("index.html", { cache: "no-cache" }).then(function (res) {
@@ -3225,26 +3229,28 @@ ctx.ui.syncEcoTestUI();
   /* 案内は設定（歯車）メニュー内の「ホーム画面に追加する」へ一本化
      （Ver.-59）。カード型案内は常時表示せず、ボタンを押した時だけ開く */
   if (howEl) {
-    howEl.textContent = inRealBrowser
-      ? "設定メニューの「ホーム画面に追加する」から専用ページを開いて追加してください"
-      : "Safariで開いてから追加してください";
+    howEl.textContent = inAppBrowser
+      ? "アプリ内ブラウザではホーム画面に追加できません"
+      : inRealBrowser
+        ? "設定メニューの「ホーム画面に追加する」から専用ページを開いて追加してください"
+        : isIOS
+          ? "Safariで開くのがおすすめです"
+          : "ブラウザで開いてから追加してください";
   }
 
   /* --- 専用ページ（assets/app.html）を最上位のページとして開く ---
-     公開リンクではゲームは Muse のページの中の枠（iframe）で動く。
-     そのまま共有→「ホーム画面に追加」すると、追加されるのは枠の
-     外側の Muse のページで、URL が https://muse.ai/?__pwa=1・
-     名前が空になって追加できない（2026-12-23 実機確認）。
-     枠の中から外側のページを直接移動させる操作（window.top の
-     書き換え）はブラウザに止められて何も起きないため、新しい
-     タブで専用ページを開く。それも止められた場合は専用ページの
-     URL をコピーして Safari のアドレス欄に貼ってもらう。 */
+     万が一外部ページの枠（iframe）の中で開かれた場合、そのまま
+     共有→「ホーム画面に追加」すると追加されるのは枠の外側の
+     ページになってしまう。枠の中から外側のページを直接移動させる
+     操作（window.top の書き換え）はブラウザに止められるため、
+     新しいタブで専用ページを開く。それも止められた場合は
+     専用ページのURLをコピーしてブラウザで開いてもらう。 */
   var inFrame = false;
   try { inFrame = window.top !== window.self; } catch (e) { inFrame = true; }
   function installPageUrl() {
     try {
       var url = new URL("assets/app.html", location.href);
-      /* 元ページのクエリ（公開リンクのトークン等）があれば引き継ぐ */
+      /* 元ページのクエリがあれば引き継ぐ */
       var params = new URLSearchParams(location.search);
       params.forEach(function (v, k) { url.searchParams.set(k, v); });
       url.searchParams.set("install", "1");
@@ -3253,13 +3259,41 @@ ctx.ui.syncEcoTestUI();
       return "assets/app.html?install=1";
     }
   }
-  function showCopyRow(url) {
+  function showCopyRow(url, focusInput) {
     var row = document.getElementById("pwaCopyRow");
     var input = document.getElementById("pwaCopyUrl");
     if (input) input.value = url;
     if (row) row.classList.add("show");
-    if (input) { input.focus(); input.select(); }
+    if (input && focusInput) { input.focus(); input.select(); }
   }
+  /* URLコピーボタン（SNSアプリ内ブラウザ・その他ブラウザ向け）。
+     clipboard API が使えないWebViewでは入力欄選択＋execCommand へ
+     フォールバックし、それも失敗したら長押しコピーを案内する。 */
+  var copyBtn = document.getElementById("pwaCopyBtn");
+  if (copyBtn) copyBtn.addEventListener("click", function () {
+    var input = document.getElementById("pwaCopyUrl");
+    var url = input ? input.value : installPageUrl();
+    var openIn = isIOS ? "Safari" : "ブラウザ";
+    function copied() {
+      if (statusEl) statusEl.textContent =
+        "URLをコピーしました。" + openIn + "で開いてください";
+    }
+    function fallback() {
+      if (!input) return;
+      input.focus();
+      input.select();
+      try {
+        if (document.execCommand("copy")) { copied(); return; }
+      } catch (e) {}
+      if (statusEl) statusEl.textContent =
+        "上のURLを長押しでコピーして、" + openIn + "のアドレス欄に貼り付けて開いてください";
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(copied).catch(fallback);
+    } else {
+      fallback();
+    }
+  });
   function goInstallPage() {
     /* 全素材の保存は、ホーム画面追加を明示的に始めたこの時だけ依頼する
        （起動時の自動一括取得はVer.2026-12-26-29で廃止） */
@@ -3277,35 +3311,39 @@ ctx.ui.syncEcoTestUI();
       return;
     }
     /* 新しいタブが開けなかった場合：URLを表示して貼り付けてもらう */
-    showCopyRow(url);
+    showCopyRow(url, true);
     if (statusEl) statusEl.textContent =
-      "新しいタブを開けませんでした。下のURLを長押しでコピーして、Safariのアドレス欄に貼り付けて開いてください";
+      "外部ページ内で開かれています。別タブで開くか、URLをコピーして"
+      + (isIOS ? "Safari" : "ブラウザ") + "で開いてください";
   }
 
-  /* --- 手順表示（設定メニュー内のボタンから開ける） --- */
+  /* --- 手順表示（設定メニュー内のボタンから開ける） ---
+     SNSアプリ内ブラウザ判定を最優先し、次に実ブラウザ
+     （iOS Safari／Android Chrome）、最後にその他ブラウザの順で
+     案内を出し分ける。iOS Safari はシンプルな3ステップに統一。 */
   var stepsHtml;
-  if (inRealBrowser) {
-    stepsHtml = "<b>①</b>「ホーム画面に追加する」を押すと、新しいタブで専用ページが開きます"
-      + "（開かない場合は下にURLが出るので、長押しでコピーしてSafariのアドレス欄に貼り付けて開いてください）<br>"
-      + "<b>②</b> 専用ページで「保存が終わりました」と出るまで待つ<br>"
-      + (isIOS
-        ? "<b>③</b> Safari下部の共有ボタン →「ホーム画面に追加」<br>"
-        : "<b>③</b> メニュー →「ホーム画面に追加」／「アプリをインストール」<br>")
-      + "<b>④</b> 追加画面で名前が「コインクロニクル」になっていることを確認して「追加」<br>"
-      + "※ 名前が空でURLが muse.ai/?__pwa=1 の場合は、このゲームのページではありません。"
-      + "×で閉じて、①の専用ページからやり直してください。"
-      + "前に追加したアイコンは長押しで削除してください。";
+  if (inAppBrowser) {
+    stepsHtml = "アプリ内ブラウザではホーム画面に追加できません。<br>"
+      + "画面のメニューや共有ボタンから「"
+      + (isIOS ? "Safariで開く" : "ブラウザで開く")
+      + "」を選ぶか、下のボタンでURLをコピーして"
+      + (isIOS ? "Safari" : "ブラウザ") + "で開いてください。";
+  } else if (inRealBrowser && isIOS) {
+    stepsHtml = "<b>①</b> 画面下の共有ボタン（□↑）をタップ<br>"
+      + "<b>②</b>「ホーム画面に追加」を選択<br>"
+      + "<b>③</b> 右上の「追加」をタップして完了";
+  } else if (inRealBrowser) {
+    stepsHtml = "<b>①</b> ブラウザのメニュー（⋮）をタップ<br>"
+      + "<b>②</b>「ホーム画面に追加」／「アプリをインストール」を選択<br>"
+      + "<b>③</b>「追加」／「インストール」をタップして完了";
   } else if (isIOS) {
-    stepsHtml = "<b>①</b> Museアプリ上部の共有ボタンで、このゲームのリンクをコピー<br>"
-      + "<b>②</b> Safariを開いて、アドレス欄に貼り付けて開く<br>"
-      + "<b>③</b> Safariで開いたゲーム画面の設定（歯車）メニューで「ホーム画面に追加する」を押す<br>"
-      + "<b>④</b> 専用ページで保存が終わったら、共有ボタン →「ホーム画面に追加」<br>"
-      + "※ Museアプリの中では「ホーム画面に追加」は出ません。"
-      + "前に追加したアイコン（ログイン画面になるもの）は長押しで削除してください。";
+    stepsHtml = "このブラウザでは追加できない場合があります。Safariで開くのがおすすめです。<br>"
+      + "共有ボタンから「ホーム画面に追加」が出る場合は、そこから追加できます。<br>"
+      + "出ない場合は、下のボタンでURLをコピーしてSafariで開いてください。";
   } else {
-    stepsHtml = "<b>①</b> ブラウザでこのページを開く<br>"
-      + "<b>②</b>設定（歯車）メニューの「ホーム画面に追加する」を押して専用ページを開く<br>"
-      + "<b>③</b> 保存が終わったら、メニュー →「ホーム画面に追加」／「アプリをインストール」";
+    stepsHtml = "ブラウザでこのページを開いてから追加してください。<br>"
+      + "Chromeの場合はメニュー（⋮）→「ホーム画面に追加」／「アプリをインストール」から追加できます。<br>"
+      + "下のボタンでURLをコピーして、ブラウザで開くこともできます。";
   }
   if (stepsEl) stepsEl.innerHTML = stepsHtml;
   function toggleSteps() {
@@ -3324,12 +3362,23 @@ ctx.ui.syncEcoTestUI();
       }).catch(function () {});
       return;
     }
-    if (inRealBrowser && !standalone) {
+    if (standalone) return;
+    if (inAppBrowser) {
+      /* SNSアプリ内ブラウザ：専用ページへ移動せず、Safari等で
+         開く手順とURLコピーボタンを表示する */
+      showGuide();
+      if (stepsEl) stepsEl.classList.add("show");
+      showCopyRow(installPageUrl());
+      if (guide && guide.scrollIntoView) guide.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (inRealBrowser) {
       goInstallPage();
       return;
     }
     showGuide();
     if (stepsEl) stepsEl.classList.add("show");
+    showCopyRow(installPageUrl());
     if (guide && guide.scrollIntoView) guide.scrollIntoView({ block: "nearest" });
   });
   var closeBtn = document.getElementById("pwaGuideClose");
@@ -3345,7 +3394,7 @@ ctx.ui.syncEcoTestUI();
     e.preventDefault();
     deferredPrompt = e;
     /* カードは常時出さず、設定メニュー内ボタンから直接インストールできる */
-    if (howEl) howEl.textContent = "設定メニューの「ホーム画面に追加する」をタップしてください";
+    if (howEl && !inAppBrowser) howEl.textContent = "設定メニューの「ホーム画面に追加する」をタップしてください";
   });
   if (installBtn) installBtn.addEventListener("click", function () {
     if (!deferredPrompt) return;
@@ -3388,7 +3437,8 @@ ctx.ui.syncEcoTestUI();
         saved = true;
         statusEl.textContent = inRealBrowser
           ? "保存が終わりました。設定メニューの「ホーム画面に追加する」から専用ページを開いて追加してください"
-          : "保存が終わりました。Safariで開いて設定メニューの「ホーム画面に追加する」を押してください";
+          : "保存が終わりました。" + (isIOS ? "Safari" : "ブラウザ")
+            + "で開いて設定メニューの「ホーム画面に追加する」を押してください";
       }
     });
     window.addEventListener("load", function () {
