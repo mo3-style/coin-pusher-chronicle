@@ -98,10 +98,79 @@ function bindVoiceSource(entry, source) {
 var bgmBus = null, bgmDucked = false;
 var BGM_DUCK_FACTOR = 0.78;
 var SE_MASTER_GAIN = 0.72;
-/* AudioContext復帰・ゾンビ検知の状態 */
+/* AudioContext復帰・ゾンビ検知の状態。
+   Ver.-74：iPhone PWAでバックグラウンド復帰後に state="running"
+   表示のまま currentTime／出力が止まるゾンビ状態を、currentTime
+   進行ウォッチドッグ（scheduleCtxClockProbe）で検知する。疑いが
+   立ったら次のユーザー操作の中で同期的に rebuildAudioContext()
+   して音のエンジンを作り直す（曲別個別ゲイン・即時pause隔離・
+   世代トークンは従来どおり） */
 var audioZombieSuspect = false, resumePendingSince = 0;
+var audioZombieReason = null; // "clock-frozen"／"resume-failed"
 var resumeCheckTimer = null, lastResumeAttemptAt = 0;
 var lastRebuildAt = 0, rebuildingAudio = false, lastEnsureLoadAt = 0;
+var audioRebuildCount = 0;
+var ctxClockProbeTimer = null, lastCtxClockProbeAt = 0;
+var ctxClockSample = null; // { ctx, time, atMs } 直近の進行サンプル
+function markZombieSuspect(reason) {
+  audioZombieSuspect = true;
+  /* currentTime凍結の証拠は resume失敗より強いので上書きしない */
+  if (audioZombieReason !== "clock-frozen") audioZombieReason = reason;
+}
+function clearZombieSuspect() {
+  audioZombieSuspect = false;
+  audioZombieReason = null;
+}
+/* 直近サンプルから currentTime が実時間どおり進んだと証明できるか。
+   証明できれば疑いは誤検知／回復済みとして再構築なしで解除する */
+function ctxClockProvenAdvancing() {
+  if (!audioCtx || audioCtx.state !== "running" || !ctxClockSample ||
+      ctxClockSample.ctx !== audioCtx) return false;
+  var elapsedMs = performance.now() - ctxClockSample.atMs;
+  if (elapsedMs < 300) return false;
+  return audioCtx.currentTime - ctxClockSample.time >=
+    (elapsedMs / 1000) * 0.5;
+}
+/* currentTime進行ウォッチドッグ（Ver.-74）。running表示でも
+   約450msの間に currentTime がほぼ進まなければゾンビ疑いを立てる。
+   進んでいれば疑いを解除する。非表示中はタイマー間引き・
+   Context legit停止で誤検知するため判定しない（復帰後に測り直す）。
+   呼び出しは復帰トリガー／操作／SE直前／定期確認からで、
+   間引きにより常時監視にはならない */
+function scheduleCtxClockProbe() {
+  if (!audioCtx || audioCtx.state !== "running" || document.hidden ||
+      !audioStarted || !audioGestureSeen || rebuildingAudio) return;
+  var nowMs = performance.now();
+  if (ctxClockProbeTimer || nowMs - lastCtxClockProbeAt < 1500) return;
+  lastCtxClockProbeAt = nowMs;
+  var ctx = audioCtx;
+  var t0 = ctx.currentTime;
+  ctxClockSample = { ctx: ctx, time: t0, atMs: nowMs };
+  ctxClockProbeTimer = setTimeout(function () {
+    ctxClockProbeTimer = null;
+    if (audioCtx !== ctx || ctx.state !== "running" ||
+        document.hidden || rebuildingAudio) return; // 判定材料なし
+    var advanced = ctx.currentTime - t0;
+    ctxClockSample = { ctx: ctx, time: ctx.currentTime,
+                       atMs: performance.now() };
+    if (advanced < 0.05) {
+      /* running表示のまま時計が止まっている＝ゾンビ状態。
+         ここでは再構築せず、次のユーザー操作の中で同期的に
+         rebuildAudioContext() する（iOSの操作内生成が確実）。
+         それまでBGM要素・無音キーパーは位置を保って止めておき、
+         無音のまま再生位置だけ進むのを防ぐ（回復して疑いが
+         解除されれば定期確認の startDesiredBgm で続きから再開） */
+      markZombieSuspect("clock-frozen");
+      if (bgmInstance && bgmInstance.el) {
+        bgmInstance.playPending = false;
+        pauseBgmElement(bgmInstance.el, false);
+      }
+      stopSilentKeeper();
+    } else if (audioZombieSuspect) {
+      clearZombieSuspect(); // 実際に進んでいる＝回復済み／誤検知
+    }
+  }, 450);
+}
 /* BGM素材（64kbps AAC・faststart、Ver.2026-12-26-29で96→64kbps再エンコード。音量バランス・ループ尺は不変）とSE素材（従来どおり）。
    BGMはメニュー曲（提供音源 The_Palace_at_Dawn を末尾の無音だけ
    詰めた bgm_06、約89秒ループ）、エリア1通常バトル曲（提供音源
@@ -1034,7 +1103,16 @@ function stopSilentKeeper() {
    currentTimeが進まないため、そこへ音を予約すると有効化の瞬間に
    溜まった音が一斉に鳴ってしまう。SE・BGMはすべてこの判定を通す */
 function audioReady() {
-  if (!!audioCtx && audioCtx.state === "running") return true;
+  if (!!audioCtx && audioCtx.state === "running") {
+    scheduleCtxClockProbe(); // 再生試行時のゾンビ検知（間引き付き）
+    /* Ver.-74：running表示でも currentTime 凍結の疑いがある間は
+       「鳴らせる」と判定しない。止まったContextへ予約すると無音
+       のまま溜まり、素材SEの要素再生フォールバックも効かなく
+       なるため。疑いは進行確認で解除されるか、次の操作の
+       再構築で解消する */
+    if (audioZombieSuspect) return false;
+    return true;
+  }
   /* SE発音直前の自動復帰：合成SEはすべてこの判定を通るため、
      suspended／interrupted ならここで resume を試みる（間引き付き）。
      止まったContextへ音を予約しない判定自体は従来どおり */
@@ -1052,8 +1130,14 @@ function setPlaybackAudioSession() {
 }
 function onAudioRunning() {
   if (!audioCtx || audioCtx.state !== "running") return;
-  audioZombieSuspect = false;
+  /* Ver.-74：running到達だけでゾンビ疑いを無条件解除しない。
+     resume失敗の疑いはここで解除してよいが、currentTime凍結の
+     疑いは進行ウォッチドッグで実際に進んだと確認できるまで
+     残す（running表示のまま止まるゾンビ状態の素通り防止） */
+  if (audioZombieReason !== "clock-frozen") clearZombieSuspect();
   resumePendingSince = 0;
+  ctxClockSample = { ctx: audioCtx, time: audioCtx.currentTime,
+                     atMs: performance.now() };
   sweepExpiredVoices(); // 復帰時に期限切れスロットを掃除する
   var first = !audioStarted;
   audioStarted = true;
@@ -1066,10 +1150,18 @@ function onAudioRunning() {
   startDesiredBgm(); // BGMを即座に開始（コイン投入を待たない）
   applyBgmVolume(true); // ダッキング状態込みの音量へ合わせ直す
   if (first) playOpeningCatchup();
+  scheduleCtxClockProbe(); // running到達後のcurrentTime進行確認
 }
 /* resume 試行（suspended／iOS特有の interrupted 両対応）。
    ユーザー操作の中で試しても約0.7秒以内に running へ戻らなければ
-   「ゾンビ化疑い」とし、次のユーザー操作で Context を再構築する */
+   「ゾンビ化疑い」とし、次のユーザー操作で Context を再構築する。
+   Ver.-74：ユーザー操作起点では800ms間引きをバイパスし、必ず
+   操作イベントの中で resume() を実行する（iOSは操作外の
+   resume() が効かないことがあるため、間引きで握り潰さない）。
+   BGM要素・無音キーパーの再開は resume() 解決／running確認後
+   の onAudioRunning() に寄せ、ここでは開始しない（世代トークン
+   ＝ctx同一性判定＋bgmGen／currentBgmId で古い解決コール
+   バックによる二重再生を遮断する） */
 function attemptAudioResume(fromGesture) {
   if (!audioCtx || audioCtx.state === "running" || !soundOn) return;
   if (audioCtx.state === "closed") {
@@ -1077,7 +1169,8 @@ function attemptAudioResume(fromGesture) {
     return;
   }
   var nowMs = performance.now();
-  if (resumePendingSince && nowMs - resumePendingSince < 800) return;
+  if (!fromGesture && resumePendingSince &&
+      nowMs - resumePendingSince < 800) return;
   if (!fromGesture && nowMs - lastResumeAttemptAt < 300) return;
   lastResumeAttemptAt = nowMs;
   resumePendingSince = nowMs;
@@ -1090,16 +1183,16 @@ function attemptAudioResume(fromGesture) {
         if (audioCtx !== ctx) return;
         resumePendingSince = 0;
         if (ctx.state === "running") onAudioRunning();
-        else if (fromGesture) audioZombieSuspect = true;
+        else if (fromGesture) markZombieSuspect("resume-failed");
       }, function () {
         if (audioCtx !== ctx) return;
         resumePendingSince = 0;
-        if (fromGesture) audioZombieSuspect = true; // 次の操作で再構築
+        if (fromGesture) markZombieSuspect("resume-failed"); // 次の操作で再構築
       });
     }
   } catch (e) {
     resumePendingSince = 0;
-    if (fromGesture) audioZombieSuspect = true;
+    if (fromGesture) markZombieSuspect("resume-failed");
   }
   if (resumeCheckTimer) clearTimeout(resumeCheckTimer);
   resumeCheckTimer = setTimeout(function () {
@@ -1109,7 +1202,7 @@ function attemptAudioResume(fromGesture) {
     resumePendingSince = 0;
     /* 操作の中で resume しても戻らない＝ゾンビ化疑い。
        操作外の試行だけでは疑いにしない（初回タップ待ちと区別） */
-    if (fromGesture && audioStarted) audioZombieSuspect = true;
+    if (fromGesture && audioStarted) markZombieSuspect("resume-failed");
   }, 700);
   if (ctx.state === "running") onAudioRunning(); // 同期復帰する環境向け
 }
@@ -1170,9 +1263,16 @@ function buildAudioGraph() {
   Object.keys(bgmEls).forEach(function (name) { routeBgmElement(bgmEls[name]); });
 }
 /* ゾンビ化フォールバック：画面収録・通知割り込み等の後に resume が
-   反応せず interrupted／closed に張り付いた Context を、ユーザー
-   操作の中で作り直す。BGMは再生位置・曲・ダッキング状態を保って
-   要素ごと再生成し（旧Contextへ接続済み要素は再接続できない）、
+   反応せず interrupted／closed に張り付いた Context、および
+   Ver.-74で検知する running表示のまま currentTime が止まる
+   Context を、ユーザー操作の中で作り直す。BGMは再生位置・曲・
+   ダッキング状態を保って要素ごと再生成する（旧Contextへ接続済み
+   要素は再接続できないため、既存要素へ createMediaElementSource
+   を二重接続して InvalidStateError になる経路はない：旧要素は
+   全て muted＋pause＋src除去して bgmEls ごと破棄し、新要素だけが
+   新Contextで個別ゲイン付きに接続される）。世代トークン
+   （bgmGen++）で旧Context向けコールバックを破棄し、曲別個別
+   ゲイン・即時pause隔離が破綻して二重再生になることもない。
    素材SEは取り直す（その間は要素再生フォールバックが鳴る） */
 function rebuildAudioContext() {
   var nowMs = performance.now();
@@ -1196,6 +1296,7 @@ function rebuildAudioContext() {
   bgmMuteFading = false;
   Object.keys(bgmEls).forEach(function (name) {
     var el = bgmEls[name];
+    try { el.muted = true; } catch (e) {} // 即時pause隔離（旧要素は破棄）
     try { el.pause(); } catch (e) {}
     try { el.removeAttribute("src"); el.load(); } catch (e) {}
   });
@@ -1212,8 +1313,11 @@ function rebuildAudioContext() {
     rebuildingAudio = false;
     return false;
   }
-  audioZombieSuspect = false;
+  audioRebuildCount++;
+  clearZombieSuspect();
   resumePendingSince = 0;
+  if (ctxClockProbeTimer) { clearTimeout(ctxClockProbeTimer); ctxClockProbeTimer = null; }
+  ctxClockSample = null; lastCtxClockProbeAt = 0;
   loadSamples();
   if (resumeInfo && currentBgmId === resumeInfo.id) {
     var el = bgmElement(resumeInfo.asset);
@@ -1221,19 +1325,30 @@ function rebuildAudioContext() {
                     kind: "element", el: el, gen: bgmGen,
                     playPending: false };
     try { el.currentTime = resumeInfo.time; } catch (e) {}
-    /* 位置を保ったまま音量0から再開し、鳴り始めたらフェードイン */
+    /* 位置を保ったまま音量0から再開し、鳴り始めたらフェードイン。
+       Ver.-74：新Contextが running でない間は要素再生を始めず、
+       resume() 解決／running確認後の onAudioRunning() →
+       startDesiredBgm() で同じ位置から開始する（世代トークンで
+       二重再生なし） */
     bgmPhase = soundOn && !resumeInfo.paused ? "loading" : "idle";
     setBgmGainImmediate(0);
-    if (soundOn && !resumeInfo.paused && !document.hidden) {
+    if (soundOn && !resumeInfo.paused && !document.hidden &&
+        audioCtx.state === "running") {
       playBgmElement(el);
     }
   } else {
-    bgmPhase = "idle"; // ターゲット曲は下の startDesiredBgm が開始
+    bgmPhase = "idle"; // ターゲット曲は下の開始処理が開始
   }
   rebuildingAudio = false;
-  attemptAudioResume(true);
-  startSilentKeeper();
-  startDesiredBgm();
+  if (audioCtx.state === "running") {
+    startSilentKeeper();
+    startDesiredBgm();
+    scheduleCtxClockProbe(); // 新ContextのcurrentTime進行確認
+  } else {
+    /* 操作の中で resume() し、BGM・無音キーパーは解決後の
+       onAudioRunning() で開始する */
+    attemptAudioResume(true);
+  }
   return true;
 }
 /* 音声復帰の統一入口（Ver.2026-12-25-24）。
@@ -1256,7 +1371,20 @@ function ensureAudioReady(fromGesture) {
   if (!audioCtx) return false;
   if (fromGesture) audioGestureSeen = true;
   if (audioCtx.state === "running") {
-    audioZombieSuspect = false;
+    /* Ver.-74：running表示でも currentTime 凍結の疑いがあれば
+       素通りしない。進行が証明できれば誤検知／回復済みとして
+       解除し、証明できない疑いはユーザー操作の中で同期的に
+       再構築する。操作外（復帰トリガー等）では進行ウォッチ
+       ドッグで測り直し、次の操作に再構築を委ねる */
+    if (audioZombieSuspect && ctxClockProvenAdvancing()) {
+      clearZombieSuspect();
+    }
+    if (fromGesture && audioZombieSuspect) return rebuildAudioContext();
+    scheduleCtxClockProbe();
+    /* 疑いが残る間はBGM・無音キーパーを開始しない（位置保持）。
+       次の操作の再構築、または進行確認による疑い解除後の
+       定期確認で再開する */
+    if (audioZombieSuspect && audioStarted) return false;
     if (masterGain && soundOn && masterGain.gain.value < 0.4) {
       masterGain.gain.value = SE_MASTER_GAIN; // ゲインが0に張り付いた状態を解除
     }
@@ -1288,11 +1416,15 @@ function ensureAudioReady(fromGesture) {
   }
   /* まず効果音側（Web Audio）を再開してから音楽再生を始める。
      逆順だとiPhoneで要素再生に割り込まれてContextが止まった
-     ままになり、BGMだけ鳴って効果音が全部消えることがある */
+     ままになり、BGMだけ鳴って効果音が全部消えることがある。
+     Ver.-74：BGM要素・無音キーパーは resume() の解決／running
+     確認後の onAudioRunning() で開始し、解決前に要素再生を
+     始めない（開始は常に最新ターゲット曲・世代トークン経由の
+     startDesiredBgm() なので、画面切替・連続操作でも二重再生
+     にならない）。操作起点の resume() は間引きをバイパスして
+     必ずこの操作イベントの中で実行される */
   attemptAudioResume(!!fromGesture);
   if (fromGesture) {
-    startSilentKeeper();
-    startDesiredBgm();
     setTimeout(function () { attemptAudioResume(false); }, 150);
     setTimeout(function () { attemptAudioResume(false); }, 600);
   }
@@ -1354,7 +1486,12 @@ function onHidden() {
 }
 function onVisible() {
   if (audioGestureSeen) {
-    ensureAudioReady(false); startDesiredBgm(); // 元の曲を続きから再開
+    /* Ver.-74：復帰時は ensureAudioReady に寄せる。runningなら
+       その中で元の曲を続きから再開＋currentTime進行確認、
+       suspended／interruptedなら resume() 解決後の
+       onAudioRunning() で開始する（解決前の要素再生で
+       二重再生・無音化を起こさない） */
+    ensureAudioReady(false);
   }
 }
 /* 歯車メニューの音ON/OFF。SEマスターもBGMも短フェードで
@@ -2363,9 +2500,15 @@ return {
     getAudioDebugState: function () {
       return {
         state: audioCtx ? audioCtx.state : "none",
+        currentTime: audioCtx ? audioCtx.currentTime : null,
         activeVoices: sweepExpiredVoices(),
         maxVoices: MAX_VOICES,
         zombieSuspect: audioZombieSuspect,
+        zombieReason: audioZombieReason,
+        rebuildCount: audioRebuildCount,
+        resumePending: !!resumePendingSince,
+        clockSampleAgeMs: ctxClockSample
+          ? Math.round(performance.now() - ctxClockSample.atMs) : null,
         bgmDucked: bgmDucked,
         bgmGain: bgmInstance ? currentBgmGainValue(bgmInstance) : null,
         bgmRouted: !!(bgmInstance && bgmInstance.el && bgmInstance.el._bgmRouted),

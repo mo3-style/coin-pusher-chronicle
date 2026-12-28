@@ -19,7 +19,7 @@
    Museスペース等でSWが効かない環境でも、ページ側のオンデマンド
    取得（メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-28-73";
+var VERSION = "2026-12-28-74";
 var APP_CACHE = "koin-pwa-" + VERSION;
 /* メディア追加・差替時のみ上げる。-67（Ver.1.1 Phase 1）では
    エリア5〜8の新規28ファイル（立ち絵24体＋背景4枚）を追加登録
