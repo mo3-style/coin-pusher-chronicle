@@ -1190,7 +1190,7 @@ ctx.battle.updateSandGimmick = function updateSandGimmick(gdt, attackLocked) {
   if (active && !attackLocked) { // 攻撃ロック中は横風も一時停止
     var prog = 1 - st.sandRemain / st.sandDur;
     var env = Math.sin(Math.max(0, Math.min(1, prog)) * Math.PI);
-    var targetVx = st.sandDir * env * 0.62; // うねり(0.30)よりメリハリ強め
+    var targetVx = st.sandDir * env * 0.62; // うねり(0.50)よりメリハリ強め
     ctx.state.swellCamX = st.sandDir * env * 0.08;
     ctx.phys.bodies.forEach(function (b) {
       if (b.kind !== "coin") return; // BOX・ボール・スカラベ玉は流さない
@@ -2710,29 +2710,30 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
     ctx.battle.setSwellRot(0);
     return;
   }
-  /* 波のうねり（Ver.-76緩和）：18秒周期のうち3.5秒間、コインが
-     横へ流れる（向きは周期ごとに左右交互。初回は従来通り開始
-     9秒後）。最初の投入前は発動せず、初期配置の無操作安定を守る。
+  /* 波のうねり（Ver.-77でVer.-75以前の値へ復帰）：14秒周期の
+     うち4.5秒間、コインが横へ流れる（向きは周期ごとに左右交互。
+     初回は開始9秒後）。最初の投入前は発動せず、初期配置の
+     無操作安定を守る。
      旧仕様は横加速度0.5を足すだけだったため、山の静止摩擦
      （実効で重力の半分超）に毎フレーム打ち消されてほぼ動かなかった。
      そこで盤面一掃の加速補正と同じく、横速度そのものを目標値まで
-     引き上げる方式にする（目標は最大0.30/秒で、3.5秒の山なり
-     包絡で最大約0.67枚分流れる計算）。
+     引き上げる方式にする（目標は最大0.50/秒で、4.5秒の山なり
+     包絡で最大約1.43枚分流れる計算）。
      崩壊防止の歯止め：最下層（眠ったまま）は土台として残し2層目
      以上だけ流す／流れ方向の端（|x|>2.05）に達したコインはそれ
      以上押さず横落ちさせない／スキルBox・ボール・ボムは流さない／
      手前落下口の直前（z>1.05）は対象外 */
   if (!ctx.state.battleInserted) return;
   ctx.state.swellT += gdt;
-  var cycle = Math.floor(ctx.state.swellT / 18);
-  var phase = ctx.state.swellT - cycle * 18;
-  var active = phase >= 9 && phase < 12.5;
+  var cycle = Math.floor(ctx.state.swellT / 14);
+  var phase = ctx.state.swellT - cycle * 14;
+  var active = phase >= 9 && phase < 13.5;
   document.body.classList.toggle("swell-active", active);
   if (active && !attackLocked) { // 攻撃ロック中は横流れも一時停止
     var dir = cycle % 2 === 0 ? 1 : -1;
-    var prog = (phase - 9) / 3.5;
+    var prog = (phase - 9) / 4.5;
     var env = Math.sin(prog * Math.PI); // 0→1→0 の山なり
-    var targetVx = dir * env * 0.30;
+    var targetVx = dir * env * 0.50;
     ctx.state.swellCamX = dir * env * 0.10;
     /* 船のローリング：背景レイヤーだけ最大±3.4°傾ける（scale(1.10)＋
        はみ出し済みで黒い隙間なし。UI・味方カードは水平のまま。
