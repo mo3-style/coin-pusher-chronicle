@@ -2492,7 +2492,11 @@
   /* 段階解放ロック（Ver.-36） */
   .area-card.locked { filter:grayscale(.55) brightness(.72); }
   .area-card.locked .ac-arrow { font-size:22px; }
-  .area-card .ac-progress > .ac-lock { color:#ffd76a; }
+  .area-card .ac-progress > .ac-lock { color:#ffd76a;
+    /* エリア2〜8の解放条件（各16文字）を375px幅でも1行に収める。
+       左31pxガター・右端レール余白は維持し、チップ側だけ詰める */
+    max-width:100%; padding:1.5px 6px 2.5px; font-size:11px;
+    white-space:nowrap; }
   .mission-card.locked { filter:grayscale(.5) brightness(.78); }
   .mission-card.locked .start-btn { opacity:.65; }
   .quest-area-tip { flex:none; padding:9px 12px; border-radius:12px;

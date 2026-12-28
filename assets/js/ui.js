@@ -432,7 +432,9 @@ ctx.ui.areaUnlocked = function areaUnlocked(areaId) {
 ctx.ui.missionLockText = function missionLockText(idx) {
   var prev = ctx.save.MISSIONS[idx - 1];
   if (!prev) return "";
-  return "🔒 " + prev.name + "・" + prev.level + "をクリアで解放";
+  /* 第1層カード右端の大きな鍵と重複するため、文頭の鍵は付けない
+     （Ver.-72。第2層の解放条件行でも同じ文言で1行に収める） */
+  return prev.name + "・" + prev.level + "をクリアで解放";
 };
 
 /* クエスト2階層描画（単一ステート questView: areas／stages＋
