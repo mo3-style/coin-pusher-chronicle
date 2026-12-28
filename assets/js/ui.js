@@ -3743,6 +3743,13 @@ ctx.ui.renderGachaScreen = function renderGachaScreen() {
   var bannerTitle = document.getElementById("gachaBannerTitle");
   if (bannerTitle) bannerTitle.textContent =
     claimed ? "虹コインガチャ" : "初回無料10連ガチャ";
+  /* 英語見出しは虹コイン側だけ PRISM へ（Ver.-71実機FB）。
+     初回無料10連側は従来の DELUXE COIN GACHA を維持する。
+     PRISM は DELUXE より1文字短く、右上バッジ・左右ひし形
+     装飾とも被らない */
+  var bannerEn = document.getElementById("gachaBannerEn");
+  if (bannerEn) bannerEn.textContent =
+    claimed ? "PRISM COIN GACHA" : "DELUXE COIN GACHA";
   var ratesLine = document.getElementById("gachaRatesLine");
   if (ratesLine) ratesLine.innerHTML = !claimed
     ? "初回無料10連は <b>SR三大ドラゴン必ず1体</b>（上限1体）＋R最低1体保証"
