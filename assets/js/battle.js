@@ -3343,6 +3343,55 @@ ctx.battle.updateEnemyUi = function updateEnemyUi(idx) {
   if (ui) ui.classList.toggle("dead", !e.alive);
 };
 
+/* 敵2体編成の「真ん中詰め・均等配置」（Ver.2026-12-29-79）：
+   WAVE開始時の初期敵数（absentでないスロット数）が2体のときだけ
+   敵表示エリア（.battle）とHP行（.enemy-ui-row）へ duo クラスを
+   付け、左の敵へ duo-l・右の敵へ duo-r を付ける。生存数では
+   判定しないため、3体から1体倒して2体になってもスライドしない。
+   通常クエスト・ソロPTM共通（どちらも initWave 経由）。
+   非ボス2体は中心30%/70%、ボス＋取り巻きはボス36%／取り巻き
+   78%（ボスが右なら鏡像）。HP行の列中心はCSS側で敵画像中心と
+   厳密一致させている。スリープ復元時にも再計算して崩さない */
+ctx.battle.applyDuoLayout = function applyDuoLayout() {
+  var battleEl = document.querySelector(".battle");
+  var rowEl = document.querySelector(".enemy-ui-row");
+  var present = [];
+  (ctx.state.enemies || []).forEach(function (e, i) {
+    if (e && !e.absent) present.push(i);
+  });
+  var duo = present.length === 2;
+  var bossIdx = -1;
+  if (duo) {
+    present.forEach(function (i) {
+      if (ctx.state.enemies[i].boss) bossIdx = i;
+    });
+  }
+  if (battleEl) {
+    battleEl.classList.toggle("duo", duo);
+    battleEl.classList.toggle("duo-boss", duo && bossIdx >= 0);
+  }
+  if (rowEl) {
+    rowEl.classList.toggle("duo", duo);
+    rowEl.classList.toggle("duo-boss", duo && bossIdx >= 0);
+    rowEl.classList.toggle("duo-boss-r",
+      duo && bossIdx >= 0 && bossIdx === present[1]);
+  }
+  for (var i = 0; i < 3; i++) {
+    var el = document.getElementById("enemy" + i);
+    var ui = document.getElementById("enemyUi" + i);
+    var side = !duo ? "" : i === present[0] ? "duo-l"
+      : i === present[1] ? "duo-r" : "";
+    if (el) {
+      el.classList.toggle("duo-l", side === "duo-l");
+      el.classList.toggle("duo-r", side === "duo-r");
+    }
+    if (ui) {
+      ui.classList.toggle("duo-l", side === "duo-l");
+      ui.classList.toggle("duo-r", side === "duo-r");
+    }
+  }
+};
+
 /* holdTransition: ロゴ演出が終わるまで waveTransition（コンボ・バフ・
    敵カウントの一時停止）を維持する */
 ctx.battle.initWave = function initWave(w, spawnAnim, keepBgm, holdTransition) {
@@ -3500,8 +3549,446 @@ ctx.battle.initWave = function initWave(w, spawnAnim, keepBgm, holdTransition) {
   }
   /* WAVE切り替えではスキルBOXを補充しない（撃破ドロップのみ） */
   // FINAL ROUNDロゴは startWaveTransition の3段階演出側で出す
+  /* Ver.-79：初期2体戦のみ真ん中詰め配置（通常・PTM共通）。
+     PV撮影の大ボス開始指定がある時だけ initWave 末尾でPV用
+     大ボス構成へ差し替え、それ以外は大ボス表示を必ず畳む */
+  ctx.battle.applyDuoLayout();
+  if (ctx.state.pvStudio && ctx.state.pvRaidPending &&
+      typeof ctx.battle.pvApplyRaidBoss === "function") {
+    ctx.state.pvRaidPending = false;
+    ctx.battle.pvApplyRaidBoss();
+  } else if (typeof ctx.battle.pvClearRaidVisual === "function") {
+    ctx.battle.pvClearRaidVisual();
+  }
   if (typeof ctx.ptm.ptmAfterInitWave === "function") ctx.ptm.ptmAfterInitWave(); // PTMバッジ上書き
 };
+
+/* ===== PV撮影スタジオ（Ver.2026-12-29-79・DEVタブ専用） =====
+   ENABLE_DEV_TAB=false（公開時）は一切働かない。スタジオ親フラグ
+   ctx.state.pvStudio は devTestActive() のOR条件に入っており、
+   既存の退避／復元機構で主セーブ・スリープ保存・報酬・実績への
+   書き込みが完全遮断される。撮影中ギミック（コイン補充・
+   カカシ・スキル連発・自動デモ）はバトル内切替の別フラグ。
+   一枚絵大ボスは内部ロジック既存3スロット（左腕・本体・右腕）を
+   維持し、見た目だけ単一固定アスペクト比コンテナ＋同解像度
+   透過PNG3枚の絶対配置重ね＋透明ヒットゾーン3つで構成する。
+   画像配置先は既存モンスター画像と同じ assets/monsters/ 配下。
+   MEDIA_VERSION は据え置き（既存メディアの全再取得を避ける）の
+   ため、読み込みは fetch 確認後に blob URL を付ける方式とし、
+   未配置（404）でも #err・未処理例外を出さず通常スプライトへ
+   フォールバックする。取得済み分はSWのメディア層へ通常通り
+   オンデマンド保存される */
+ctx.battle.pvStudioActive = function pvStudioActive() {
+  return !!(ctx.data.ENABLE_DEV_TAB && ctx.state.pvStudio);
+};
+
+ctx.battle.pvLoadRaidImages = function pvLoadRaidImages() {
+  if (ctx.state.pvRaidImgState === "loading" ||
+      ctx.state.pvRaidImgState === "done") return;
+  ctx.state.pvRaidImgState = "loading";
+  var files = [
+    [".raid-body", "assets/monsters/boss_raid_01_body.png"],
+    [".raid-arm-l", "assets/monsters/boss_raid_01_arm_l.png"],
+    [".raid-arm-r", "assets/monsters/boss_raid_01_arm_r.png"]
+  ];
+  var root = document.getElementById("raidBoss");
+  if (!root || typeof fetch !== "function") {
+    ctx.state.pvRaidImgState = "failed";
+    return;
+  }
+  Promise.all(files.map(function (pair) {
+    return fetch(pair[1]).then(function (res) {
+      if (!res || !res.ok) throw new Error("raid image missing");
+      return res.blob();
+    }).then(function (blob) {
+      var img = root.querySelector(pair[0]);
+      if (img) img.src = URL.createObjectURL(blob);
+    });
+  })).then(function () {
+    ctx.state.pvRaidImgState = "done";
+  }).catch(function () {
+    /* 未配置・取得失敗：#err を出さず通常スプライト表示へ戻す */
+    ctx.state.pvRaidImgState = "failed";
+    root.hidden = true;
+    var battleEl = document.querySelector(".battle");
+    if (battleEl) battleEl.classList.remove("raid-boss");
+  });
+};
+
+/* 大ボスコンテナの実寸調整：幅92%を上限に、敵エリア実高から
+   上部UI（約50px）とHP行（34px）を除いた高さへ収める。
+   iPhone SE級（敵エリア高約200px）でも高さ約120〜130pxに収まり
+   上部UI／下部盤面と被らない。アスペクト比はCSSで固定のため
+   3レイヤーの継ぎ目は機種差でズレない */
+ctx.battle.pvFitRaidBoss = function pvFitRaidBoss() {
+  var root = document.getElementById("raidBoss");
+  var battleEl = document.querySelector(".battle");
+  if (!root || !battleEl) return;
+  var w = battleEl.clientWidth, h = battleEl.clientHeight;
+  if (!w || !h) return;
+  var width = Math.min(w * 0.92, Math.max(160, (h - 84) * 1206 / 517));
+  root.style.width = width.toFixed(1) + "px";
+  root.style.left = ((w - width) / 2).toFixed(1) + "px";
+};
+
+/* PV用大ボス構成へ差し替え（initWave末尾／緊急ミッション暗転裏）。
+   報酬・クリア記録経路には入らない（敵オブジェクトの差し替えのみ） */
+ctx.battle.pvApplyRaidBoss = function pvApplyRaidBoss() {
+  if (!ctx.battle.pvStudioActive()) return;
+  ctx.battle.cancelAllEnemyAttacks();
+  if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs();
+  var defs = [
+    { name: "灼熱竜・左腕", rarity: "SR", hp: 30000, atk: 260, boss: false,
+      midboss: true, pattern: "rush" },
+    { name: "灼熱竜", rarity: "SSR", hp: 60000, atk: 420, boss: true,
+      midboss: false, pattern: "shot" },
+    { name: "灼熱竜・右腕", rarity: "SR", hp: 30000, atk: 260, boss: false,
+      midboss: true, pattern: "rush" }
+  ];
+  ctx.state.enemies = defs.map(function (d) {
+    return { hp: d.hp, maxHp: d.hp, turn: 99, turnMax: 99,
+             id: "volgadra", name: d.name, rarity: d.rarity,
+             element: "fire", atk: d.atk, alive: true,
+             boss: d.boss, midboss: d.midboss, absent: false,
+             isAttacking: false, attack: null, pattern: d.pattern,
+             bombLeft: 0, bombTimer: 7, enrageCapable: false,
+             overheatCapable: false, overgrowthCapable: false,
+             sandstormCapable: false, overdriveCapable: false,
+             eclipseCapable: false, moonrageCapable: false,
+             enraged: false, halfCoinDropped: false,
+             halfCoinSkip: false, coinDropTotal: null, coinDropped: 0 };
+  });
+  for (var i = 0; i < 3; i++) {
+    var e = ctx.state.enemies[i];
+    var el = document.getElementById("enemy" + i);
+    var ui = document.getElementById("enemyUi" + i);
+    if (el) {
+      el.classList.remove("dead", "hit", "atk-charge", "atk-action",
+        "spawn", "spawn-boss", "spawn-zoom", "absent", "enraged",
+        "moonraged", "rarity-n", "rarity-r", "rarity-sr", "rarity-ssr",
+        "el-fire", "el-water", "el-wood", "el-light", "el-dark");
+      el.classList.toggle("boss", e.boss);
+      el.classList.add("rarity-" + e.rarity.toLowerCase(), "el-fire");
+      el.style.transform = "";
+      var nameEl = el.querySelector(".enemy-name");
+      if (nameEl) nameEl.textContent = e.name + "・" + e.rarity;
+      el.setAttribute("aria-label", e.name + "をターゲットにする");
+    }
+    if (ui) {
+      ui.classList.remove("absent", "dead");
+      var ico = ui.querySelector(".attr-ico");
+      if (ico) {
+        ico.style.background =
+          "radial-gradient(circle at 35% 28%,#ffffff88,transparent 55%)," +
+          ctx.save.ELEMENT_INFO.fire.color;
+        ico.innerHTML = ctx.save.elementIconSvg("fire");
+      }
+    }
+    ctx.battle.updateEnemyUi(i);
+  }
+  ctx.battle.applyDuoLayout(); // 3体構成のため duo は必ず外れる
+  var battleEl = document.querySelector(".battle");
+  if (battleEl) battleEl.classList.add("raid-boss");
+  var root = document.getElementById("raidBoss");
+  if (root) root.hidden = false;
+  ctx.state.pvRaidActive = true;
+  ctx.state.targetEnemy = 1;
+  ctx.battle.updateTargetMarker(-1);
+  ctx.battle.pvLoadRaidImages();
+  ctx.battle.pvFitRaidBoss();
+};
+
+ctx.battle.pvClearRaidVisual = function pvClearRaidVisual() {
+  ctx.state.pvRaidActive = false;
+  var root = document.getElementById("raidBoss");
+  if (root) {
+    root.hidden = true;
+    if (root.getAnimations) {
+      root.getAnimations({ subtree: true }).forEach(function (a) {
+        try { a.cancel(); } catch (err) {}
+      });
+    }
+  }
+  var battleEl = document.querySelector(".battle");
+  if (battleEl) battleEl.classList.remove("raid-boss");
+};
+
+ctx.battle.pvShake = function pvShake(amp, ms) {
+  ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp,
+    ctx.state.prefersReduced ? Math.min(amp, 0.03) : amp);
+  ctx.phys.state.shakeUntil = performance.now() + ms;
+  if (ctx.state.prefersReduced) return;
+  var app = document.getElementById("app");
+  if (app && app.animate) {
+    app.animate([
+      { transform: "translate(0,0)" },
+      { transform: "translate(-6px,3px)" },
+      { transform: "translate(5px,-3px)" },
+      { transform: "translate(-3px,-2px)" },
+      { transform: "translate(0,0)" }
+    ], { duration: Math.min(ms, 420), easing: "ease-out" });
+  }
+};
+
+/* 部位アクションテスト：part 0=左腕引っ掻き／1=本体噛みつき／
+   2=右腕引っ掻き。「ゆっくり振り上げ → 頂点ホールド → 一気に
+   斜め下へガッ！」＋爪痕／牙エフェクト＋画面揺れ＋専用SE。
+   待機アニメ（CSS）へはWAAPI終了後に自然復帰する */
+ctx.battle.pvRaidPartAction = function pvRaidPartAction(part) {
+  if (!ctx.battle.pvStudioActive() || !ctx.state.pvRaidActive ||
+      ctx.state.screen !== "battle") return;
+  var root = document.getElementById("raidBoss");
+  if (!root || root.hidden) return;
+  var now = performance.now();
+  ctx.state.pvPartBusyUntil = ctx.state.pvPartBusyUntil || [0, 0, 0];
+  if (now < ctx.state.pvPartBusyUntil[part]) return;
+  var gen = ctx.state.battleGeneration;
+  var layer, frames, dur, fxSel, se, shakeAmp;
+  if (part === 1) {
+    layer = root.querySelector(".raid-body");
+    dur = 1450; fxSel = ".raid-fang"; shakeAmp = 0.11;
+    se = function () { ctx.audio.raidBiteSound(); };
+    frames = [
+      { transform: "translateY(0) scale(1)", offset: 0 },
+      { transform: "translateY(-2.5%) scale(0.94)", offset: 0.44 },
+      { transform: "translateY(-2.5%) scale(0.94)", offset: 0.58 },
+      { transform: "translateY(6%) scale(1.22)", offset: 0.76 },
+      { transform: "translateY(5%) scale(1.19)", offset: 0.86 },
+      { transform: "translateY(0) scale(1)", offset: 1 }
+    ];
+  } else if (part === 0) {
+    layer = root.querySelector(".raid-arm-l");
+    dur = 1350; fxSel = ".raid-claw-l"; shakeAmp = 0.08;
+    se = function () { ctx.audio.raidClawSound(); };
+    frames = [
+      { transform: "rotate(0deg) translate(0,0)", offset: 0 },
+      { transform: "rotate(16deg) translate(-1.5%,-3.5%)", offset: 0.46 },
+      { transform: "rotate(16deg) translate(-1.5%,-3.5%)", offset: 0.60 },
+      { transform: "rotate(-13deg) translate(3%,5%)", offset: 0.79 },
+      { transform: "rotate(-11deg) translate(2.6%,4.4%)", offset: 0.88 },
+      { transform: "rotate(0deg) translate(0,0)", offset: 1 }
+    ];
+  } else {
+    layer = root.querySelector(".raid-arm-r");
+    dur = 1350; fxSel = ".raid-claw-r"; shakeAmp = 0.08;
+    se = function () { ctx.audio.raidClawSound(); };
+    frames = [
+      { transform: "rotate(0deg) translate(0,0)", offset: 0 },
+      { transform: "rotate(-16deg) translate(1.5%,-3.5%)", offset: 0.46 },
+      { transform: "rotate(-16deg) translate(1.5%,-3.5%)", offset: 0.60 },
+      { transform: "rotate(13deg) translate(-3%,5%)", offset: 0.79 },
+      { transform: "rotate(11deg) translate(-2.6%,4.4%)", offset: 0.88 },
+      { transform: "rotate(0deg) translate(0,0)", offset: 1 }
+    ];
+  }
+  if (!layer) return;
+  ctx.state.pvPartBusyUntil[part] = now + dur;
+  if (layer.animate) {
+    layer.animate(frames, { duration: dur, easing: "linear" });
+  }
+  /* 着弾フレーム（強襲の終端）で爪痕／牙＋SE＋画面揺れを同時発火 */
+  var strikeMs = Math.round(dur * (part === 1 ? 0.76 : 0.79));
+  setTimeout(function () {
+    if (gen !== ctx.state.battleGeneration || !ctx.state.pvRaidActive) return;
+    var fx = root.querySelector(fxSel);
+    if (fx) {
+      fx.classList.remove("show");
+      void fx.offsetWidth;
+      fx.classList.add("show");
+    }
+    se();
+    ctx.battle.pvShake(shakeAmp, 460);
+  }, strikeMs);
+};
+
+/* 緊急ミッション演出（DEV先行）：擬似クリア（報酬・クリア記録
+   経路には絶対に入らない）→ BGM静寂 → 瞬間暗転（約0.12秒）→
+   戦角笛SE＆暗転の裏で大ボス差し替え → 暗転解除と同時に赤い
+   EMERGENCY!!（#warnFx流用・約2.1秒）→ 地響きと大ボス登場＋
+   EMERGENCY MISSION!!バナー → バトル再開。暗転（z38）は
+   WARNING（z35）より前面のため順序を厳守する */
+ctx.battle.pvEmergencySequence = function pvEmergencySequence() {
+  if (!ctx.battle.pvStudioActive() || ctx.state.screen !== "battle" ||
+      ctx.state.battleOver || ctx.state.finishPhase > 0 ||
+      ctx.state.openingActive || ctx.state.pvEmergencyBusy) return;
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun &&
+      ctx.state.ptmRun.inBattle) return;
+  ctx.state.pvEmergencyBusy = true;
+  var gen = ctx.state.battleGeneration;
+  var alive = function () {
+    return gen === ctx.state.battleGeneration &&
+      ctx.state.screen === "battle" && !ctx.state.battleOver;
+  };
+  ctx.battle.pvLoadRaidImages(); // 暗転までに取得を始めておく
+  ctx.battle.endRound(); // 擬似クリア：計上除外（報酬経路には入らない）
+  ctx.battle.cancelAllEnemyAttacks();
+  if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs();
+  ctx.state.waveTransition = true;
+  ctx.state.isWaveTransitioning = true;
+  ctx.state.waveTransitionSince = performance.now();
+  ctx.state.warnSeqActive = true; // 投入・スキルをロックして演出に集中
+  ctx.state.comboEl.classList.add("warn-hidden");
+  ctx.battle.showBattleBanner("WAVE CLEAR!", "", false);
+  ctx.audio.waveClearSound(false);
+  ctx.battle.battleLater(function () { // BGM静寂
+    if (!alive()) return;
+    ctx.battle.hideBattleBanner();
+    ctx.audio.fadeOutBgm(200);
+  }, 650, true);
+  ctx.battle.battleLater(function () { // 瞬間暗転（約0.12秒）
+    if (!alive()) return;
+    var fd = document.getElementById("finishDark");
+    if (fd) fd.classList.add("pv-instant", "show");
+  }, 900, true);
+  ctx.battle.battleLater(function () { // 戦角笛＆暗転の裏で差し替え
+    if (!alive()) return;
+    ctx.audio.warHornSound();
+    ctx.battle.pvApplyRaidBoss();
+    var badge = document.getElementById("waveBadge");
+    if (badge) badge.innerHTML = "EMERGENCY";
+  }, 1040, true);
+  ctx.battle.battleLater(function () { // 暗転解除と同時にEMERGENCY!!
+    if (!alive()) return;
+    var fd = document.getElementById("finishDark");
+    if (fd) fd.classList.remove("show");
+    var warn = document.getElementById("warnFx");
+    if (warn) warn.classList.add("emergency");
+    ctx.battle.showWarningFx();
+    ctx.battle.pvShake(0.06, 650);
+    ctx.battle.battleLater(function () {
+      var fd2 = document.getElementById("finishDark");
+      if (fd2) fd2.classList.remove("pv-instant");
+    }, 200, true);
+  }, 1500, true);
+  ctx.battle.battleLater(function () { // 地響きと大ボス登場＋バナー
+    if (!alive()) return;
+    ctx.battle.hideWarningFx();
+    var warn = document.getElementById("warnFx");
+    if (warn) warn.classList.remove("emergency");
+    ctx.audio.bossLandSound();
+    ctx.battle.pvShake(0.09, 520);
+    ctx.battle.showBattleBanner("EMERGENCY MISSION!!",
+      "灼熱竜が立ちはだかる！", false, "bb-emergency");
+    ctx.audio.setBgm(ctx.battle.finalWaveBgmId());
+  }, 3650, true);
+  ctx.battle.battleLater(function () { // バトル再開
+    if (!alive()) return;
+    ctx.battle.hideBattleBanner();
+    ctx.state.warnSeqActive = false;
+    ctx.state.waveTransition = false;
+    ctx.state.isWaveTransitioning = false;
+    ctx.state.waveTransitionSince = 0;
+    ctx.state.pvEmergencyBusy = false;
+    ctx.battle.beginRound();
+    ctx.state.comboEl.classList.remove("warn-hidden");
+    ctx.battle.updateHitComboDisplay(false);
+    ctx.battle.flushBallToastQueue();
+    ctx.battle.pvSyncHud();
+  }, 4750, true);
+};
+
+/* 撮り直し：同ステージを再開始し、開幕完了後に緊急ミッション
+   演出を自動再生する（何度でも撮り直せる） */
+ctx.battle.pvRetake = function pvRetake() {
+  if (!ctx.battle.pvStudioActive()) return;
+  ctx.state.pvRaidPending = false;
+  ctx.state.pvEmergencyBusy = false;
+  ctx.ui.startMissionNow(ctx.state.currentMissionIndex);
+  var gen = ctx.state.battleGeneration;
+  var tries = 0;
+  var wait = function () {
+    tries++;
+    if (gen !== ctx.state.battleGeneration || tries > 60) return;
+    var menuOpen = typeof ctx.ui.isMenuModalOpen === "function" &&
+      ctx.ui.isMenuModalOpen();
+    if (!menuOpen && !ctx.state.openingActive &&
+        ctx.state.screen === "battle" && !ctx.state.battleOver) {
+      ctx.battle.pvEmergencySequence();
+      return;
+    }
+    setTimeout(wait, 300);
+  };
+  setTimeout(wait, 600);
+};
+
+/* PV HUDの表示同期：スタジオON＋バトル中だけ出し、HUD非表示時は
+   パネルとDEVバッジを隠して極小復帰ドットだけ残す */
+ctx.battle.pvSyncHud = function pvSyncHud() {
+  var hud = document.getElementById("pvHud");
+  var dot = document.getElementById("pvDot");
+  var on = ctx.battle.pvStudioActive() && ctx.state.screen === "battle";
+  if (hud) hud.hidden = !on;
+  if (dot) dot.hidden = !(on && ctx.state.pvHudHidden);
+  document.body.classList.toggle("pv-hud-hidden",
+    !!(on && ctx.state.pvHudHidden));
+  [["pvCoinBtn", ctx.state.pvCoinRefill],
+   ["pvKakashiBtn", ctx.state.pvKakashi],
+   ["pvSkillBtn", ctx.state.pvSkillLoop],
+   ["pvAutoBtn", ctx.state.pvAutoDemo]].forEach(function (pair) {
+    var b = document.getElementById(pair[0]);
+    if (!b) return;
+    b.classList.toggle("on", !!pair[1]);
+    b.setAttribute("aria-pressed", pair[1] ? "true" : "false");
+  });
+};
+
+/* 撮影中ギミックの定期処理（300ms）：コイン自動補充（目標帯
+   80〜110枚を下回る間 dropCoin(x,true) で1枚ずつ・上限160
+   張り付き回避・physics直接呼出なし）／スキル即チャージ連発
+   （addStockで再チャージ・カットイン約1秒間隔の制約は維持）／
+   部位アクション自動デモ。歯車メニュー・スリープ・演出中は止める */
+ctx.battle.pvTick = function pvTick() {
+  if (!ctx.data.ENABLE_DEV_TAB) return;
+  ctx.battle.pvSyncHud();
+  var root = document.getElementById("raidBoss");
+  var menuOpen = typeof ctx.ui.isMenuModalOpen === "function" &&
+    ctx.ui.isMenuModalOpen();
+  if (root && root.getAnimations) {
+    root.getAnimations({ subtree: true }).forEach(function (a) {
+      try {
+        if (menuOpen || ctx.state.sleepPaused) a.pause(); else a.play();
+      } catch (err) {}
+    });
+  }
+  if (!ctx.battle.pvStudioActive() || ctx.state.screen !== "battle" ||
+      menuOpen || ctx.state.sleepPaused || ctx.state.battleOver ||
+      ctx.state.finishPhase > 0) return;
+  if (ctx.state.pvCoinRefill && !ctx.state.openingActive &&
+      !ctx.state.warnSeqActive && !ctx.state.waveTransition &&
+      !ctx.state.cutinActive) {
+    var coinCount = ctx.phys.bodies.filter(function (b) {
+      return b.kind === "coin";
+    }).length + (ctx.state.pendingRainCoins || 0);
+    if (coinCount < 95) {
+      ctx.battle.dropCoin(-2.2 + Math.random() * 4.4, true);
+    }
+  }
+  if (ctx.state.pvSkillLoop) {
+    var changed = false;
+    for (var i = 0; i < 5; i++) {
+      if (ctx.battle.addStock(i)) changed = true;
+    }
+    if (changed) ctx.battle.updateHud();
+  }
+  if (ctx.state.pvAutoDemo && ctx.state.pvRaidActive &&
+      !ctx.state.warnSeqActive && !ctx.state.waveTransition) {
+    var now = performance.now();
+    if (now >= (ctx.state.pvAutoNextAt || 0)) {
+      ctx.state.pvAutoPart = ((ctx.state.pvAutoPart || 0) + 1) % 3;
+      /* 左腕→噛みつき→右腕→噛みつき…の順で見せる */
+      var order = [0, 1, 2, 1];
+      ctx.state.pvAutoStep = ((ctx.state.pvAutoStep || 0) + 1) % 4;
+      ctx.battle.pvRaidPartAction(order[ctx.state.pvAutoStep]);
+      ctx.state.pvAutoNextAt = now + 1750;
+    }
+  }
+};
+setInterval(function () {
+  try { ctx.battle.pvTick(); } catch (err) {}
+}, 300);
+window.addEventListener("resize", function () {
+  if (ctx.state.pvRaidActive) ctx.battle.pvFitRaidBoss();
+});
 
 ctx.battle.resetBattle = function resetBattle(keepBgm) {
   ctx.battle.endRound(); // 新バトルは開幕配置完了まで計上しない（未消化攻撃も破棄）
@@ -4009,6 +4496,11 @@ ctx.battle.hitEnemy = function hitEnemy(idx, lane, dmg, opts) {
   if (!e || !e.alive || ctx.state.battleOver) return;
   var el = document.getElementById("enemy" + idx);
   e.hp -= dmg;
+  /* PV撮影スタジオのカカシ化（Ver.-79）：HP下限1でクランプし、
+     怒り・HP50%ドロップ・撃破を抑止する（下の各判定も合わせて
+     ガード）。ダメージ数字・被弾演出は通常通り出す */
+  var pvKakashi = !!(ctx.state.pvStudio && ctx.state.pvKakashi);
+  if (pvKakashi && e.hp < 1) e.hp = 1;
   if (opts.crit) ctx.audio.critSound(); else ctx.audio.hitSound();
   if (opts.crit) { // 軽微なヒットシェイク
     ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, 0.045);
@@ -4050,13 +4542,13 @@ ctx.battle.hitEnemy = function hitEnemy(idx, lane, dmg, opts) {
       ], { duration: 750, easing: "ease-out" }).onfinish = function () { dmgEl.remove(); };
     } else setTimeout(function () { dmgEl.remove(); }, 750);
   }
-  if (e.hp > 0 && e.enrageCapable && !e.enraged && e.hp <= e.maxHp / 2) {
+  if (!pvKakashi && e.hp > 0 && e.enrageCapable && !e.enraged && e.hp <= e.maxHp / 2) {
     ctx.battle.triggerEnrage(idx); // 上級レヴィアード：HP50%以下で怒りモード
   }
   /* Ver.-76：HP50%以下で半分ドロップ（撃破時は killEnemy が残額。
      一撃撃破ではここを通らず撃破時に全額出る） */
-  if (e.hp > 0) ctx.battle.maybeHalfCoinDrop(idx);
-  if (e.hp <= 0) { e.hp = 0; ctx.battle.killEnemy(idx); }
+  if (!pvKakashi && e.hp > 0) ctx.battle.maybeHalfCoinDrop(idx);
+  if (!pvKakashi && e.hp <= 0) { e.hp = 0; ctx.battle.killEnemy(idx); }
   ctx.battle.updateEnemyUi(idx);
 };
 
@@ -4732,7 +5224,7 @@ ctx.battle.shootLight = function shootLight(lane, skillMult, forcedIdx) {
 /* コインを1枚投入するごとに、生きている敵全員のカウントが1減る。
    数字は「あと何回タップしたら攻撃してくるか」。投入していない間は
    減らず、時間凍結発動中も減らない。0になった敵は即ダメージでは
-   なく攻撃モーション（isAttacking）へ入り、約3.0秒後に着弾する */
+   なく攻撃モーション（isAttacking）へ入り、約2.60秒後に着弾する */
 ctx.battle.onCoinInserted = function onCoinInserted() {
   ctx.state.battleInserted = true; // 波のうねり解禁（初期配置の無操作安定を守るため投入後から）
   if (ctx.state.tutorial && typeof ctx.ui.tutorialOnInsert === "function") {
@@ -4750,6 +5242,9 @@ ctx.battle.onCoinInserted = function onCoinInserted() {
   if (ctx.state.battleOver || ctx.state.waveTransition || ctx.state.openingActive || ctx.state.cutinActive ||
       !ctx.battle.roundCountingActive()) return;
   if (ctx.phys.stopActive()) return; // 時間凍結発動中は敵のカウントが減らない
+  /* PV撮影スタジオのカカシ化＆敵攻撃OFF（Ver.-79）：カウント
+     減算を止める（startEnemyAttack 側の早期returnと二重ガード） */
+  if (ctx.state.pvStudio && ctx.state.pvKakashi) return;
   var attackers = [];
   ctx.state.enemies.forEach(function (e, idx) {
     // 攻撃モーション中は投入自体がロックされるため通常ここへ来ないが、
@@ -4808,6 +5303,10 @@ ctx.battle.enemyAttackPattern = function enemyAttackPattern(e) {
 ctx.battle.startEnemyAttack = function startEnemyAttack(idx, stagger) {
   var e = ctx.state.enemies[idx];
   if (!e || !e.alive || e.isAttacking || ctx.state.battleOver) return;
+  /* PV撮影スタジオのカカシ化＆敵攻撃OFF（Ver.-79）：カウント減算
+     停止（onCoinInserted側）と合わせた二重ガードで攻撃を開始
+     させない。通常プレイでは pvKakashi は常に false */
+  if (ctx.state.pvStudio && ctx.state.pvKakashi) return;
   e.isAttacking = true;
   e.turn = 0;
   var el = document.getElementById("enemy" + idx);
@@ -4818,9 +5317,17 @@ ctx.battle.startEnemyAttack = function startEnemyAttack(idx, stagger) {
                       : { left: 0, top: window.innerHeight - 40, width: window.innerWidth };
   var fromX = rect.left + rect.width / 2;
   var fromY = rect.top + rect.height / 2;
+  var hitAt = ctx.battle.ENEMY_ATK_HIT_SEC + (stagger || 0) * 0.25;
   var atk = {
     t: 0, startClock: ctx.state.enemyAtkClock, pattern: ctx.battle.enemyAttackPattern(e),
-    hitAt: ctx.battle.ENEMY_ATK_HIT_SEC + (stagger || 0) * 0.25,
+    hitAt: hitAt,
+    /* Ver.-79：強襲は全員0.46秒固定。着弾時刻から逆算して
+       launchAt を決めるため、複数同時攻撃でも強襲速度は同じで
+       着弾タイミングだけ0.25秒ずつずれる。holdAt は頂点
+       ホールド開始（溜め終了）時刻 */
+    launchAt: hitAt - ctx.battle.ENEMY_ATK_RUSH_SEC,
+    holdAt: hitAt - ctx.battle.ENEMY_ATK_RUSH_SEC -
+      ctx.battle.ENEMY_ATK_HOLD_SEC,
     launched: false, impacted: false, extraTurn: 0,
     aura: null, label: null, clone: null, proj: null,
     ghosts: [], trails: [], ghostAt: 0, trailAt: 0,
@@ -5191,7 +5698,7 @@ ctx.battle.updateEnemyAttacks = function updateEnemyAttacks(dt) {
     var atk = e.attack;
     var el = document.getElementById("enemy" + idx);
     /* 実時間クロックとの差で進行（dt＝固定ステップ加算はしない。
-       フレームが間引かれても・低fpsでも約3.0秒で着弾し、ポーズ中の
+       フレームが間引かれても・低fpsでも約2.60秒で着弾し、ポーズ中の
        経過時間はクロックが止まるため含まれない）。フレーム停滞で
        一気に着弾時刻を過ぎた場合も下の着弾処理で即着弾させる */
     atk.t = Math.max(0, ctx.state.enemyAtkClock - (atk.startClock || 0));
@@ -5199,15 +5706,26 @@ ctx.battle.updateEnemyAttacks = function updateEnemyAttacks(dt) {
         atk.t > atk.hitAt + ctx.battle.ENEMY_ATK_RETURN_SEC + 0.8) {
       ctx.battle.finishEnemyAttack(idx); continue;
     }
-    if (atk.t < ctx.battle.ENEMY_ATK_CHARGE_SEC) {
-      /* ①予兆・タメ：後ろへ引いて身を縮め、小刻みに震える。
-         オーラが集まり、ATTACK!が点滅する。HPはまだ減らない */
-      var p = atk.t / ctx.battle.ENEMY_ATK_CHARGE_SEC;
+    /* Ver.-79：フェーズは t と hitAt から導出する（スリープ保存
+       形式不変・旧保存互換）。launchAt/holdAt が無い旧状態は
+       hitAt から逆算して補う */
+    if (typeof atk.launchAt !== "number") {
+      atk.launchAt = atk.hitAt - ctx.battle.ENEMY_ATK_RUSH_SEC;
+      atk.holdAt = atk.launchAt - ctx.battle.ENEMY_ATK_HOLD_SEC;
+    }
+    if (atk.t < atk.launchAt) {
+      /* ①溜め（0〜holdAt）：smoothstepでジワッと引き込み・振り上げ
+         （translateY 0→-24px・scale 1→0.92）。
+         ②頂点ホールド（holdAt〜launchAt）：振り上げ頂点で静止。
+         オーラが集まり、ATTACK!が点滅する。HPはまだ減らない。
+         省エネ（prefersReduced）では震えを出さない */
+      var rawP = Math.min(1, atk.t / Math.max(0.1, atk.holdAt));
+      var p = rawP * rawP * (3 - 2 * rawP); // smoothstep
       if (el) {
         var jitter = ctx.state.prefersReduced ? 0
-          : Math.sin(atk.t * 64 + idx * 2.1) * (0.8 + 2.6 * p);
+          : Math.sin(atk.t * 64 + idx * 2.1) * (0.5 + 1.6 * p);
         el.style.transform = "translate(" + jitter.toFixed(1) + "px," +
-          (-9 * p).toFixed(1) + "px) scale(" + (1 - 0.09 * p).toFixed(3) + ")";
+          (-24 * p).toFixed(1) + "px) scale(" + (1 - 0.08 * p).toFixed(3) + ")";
       }
       if (atk.aura) {
         atk.aura.style.opacity =
@@ -5231,8 +5749,10 @@ ctx.battle.updateEnemyAttacks = function updateEnemyAttacks(dt) {
       continue;
     }
     if (!atk.launched) ctx.battle.launchEnemyAttack(idx);
-    var span = Math.max(0.1, atk.hitAt - ctx.battle.ENEMY_ATK_CHARGE_SEC);
-    var ap = Math.min(1, (atk.t - ctx.battle.ENEMY_ATK_CHARGE_SEC) / span);
+    /* ③強襲（launchAt〜hitAt・0.46秒固定）：全員同じ尺・同じ
+       急加速で「ガッ！」と突っ込む（着弾だけ stagger 分ずれる） */
+    var span = Math.max(0.1, atk.hitAt - atk.launchAt);
+    var ap = Math.min(1, (atk.t - atk.launchAt) / span);
     if (atk.aura) {
       atk.aura.style.opacity = Math.max(0, 0.92 - ap * 1.5).toFixed(3);
     }
@@ -5240,11 +5760,11 @@ ctx.battle.updateEnemyAttacks = function updateEnemyAttacks(dt) {
       /* ②攻撃アクション：突進は手前へ急接近して拡大、光球は
          奥から手前HPバーへ拡大しながら飛んでくる */
       if (atk.pattern === "rush" && atk.clone) {
-        var ease = Math.pow(ap, 1.65); // 加速して叩きつける
+        var ease = Math.pow(ap, 2.8); // 急加速で一気に叩きつける（Ver.-79）
         atk.curX = atk.fromX + (atk.toX - atk.fromX) * ease;
         atk.curY = atk.fromY + (atk.toY - atk.fromY) * ease -
-          Math.sin(ap * Math.PI) * 16 - 9 * (1 - ease);
-        atk.curScale = 0.91 + ((ctx.state.prefersReduced ? 1.35 : 1.85) - 0.91) * ease;
+          Math.sin(ap * Math.PI) * 16 - 24 * (1 - ease);
+        atk.curScale = 0.92 + ((ctx.state.prefersReduced ? 1.35 : 1.85) - 0.92) * ease;
         atk.clone.style.transform = "translate(" +
           (atk.curX - atk.fromX).toFixed(1) + "px," +
           (atk.curY - atk.fromY).toFixed(1) + "px) scale(" +
@@ -5255,13 +5775,13 @@ ctx.battle.updateEnemyAttacks = function updateEnemyAttacks(dt) {
           ctx.battle.spawnAttackGhost(atk);
         }
       } else if (atk.pattern === "shot") {
-        if (el) { // 発射の反動で前へ突き出してから戻る
+        if (el) { // 振り上げ頂点（-24px・0.92）から前へ突き出して戻る
           var thrust = Math.sin(Math.min(1, ap * 3.2) * Math.PI);
-          el.style.transform = "translateY(" + (15 * thrust).toFixed(1) +
-            "px) scale(" + (1 + 0.05 * thrust).toFixed(3) + ")";
+          el.style.transform = "translateY(" + (-24 + 39 * thrust).toFixed(1) +
+            "px) scale(" + (0.92 + 0.13 * thrust).toFixed(3) + ")";
         }
         if (atk.proj) {
-          var ease2 = Math.pow(ap, 1.35);
+          var ease2 = Math.pow(ap, 2.4); // rushと同じ急加速骨格（Ver.-79）
           var startY = atk.fromY - atk.rect.height * 0.04;
           atk.curX = atk.fromX + (atk.projToX - atk.fromX) * ease2;
           atk.curY = startY + (atk.projToY - startY) * ease2 -
@@ -5277,7 +5797,7 @@ ctx.battle.updateEnemyAttacks = function updateEnemyAttacks(dt) {
         }
       }
       if (atk.t >= atk.hitAt) {
-        /* ③着弾：約3.0秒のタイミングで初めてダメージが確定する。
+        /* ③着弾：約2.60秒のタイミングで初めてダメージが確定する。
            全員の着弾が済んだ時点でコイン投入ロックを即解除する
            （敵が元の位置へ戻る間は投入してよい） */
         atk.impacted = true;
@@ -5287,9 +5807,12 @@ ctx.battle.updateEnemyAttacks = function updateEnemyAttacks(dt) {
         if (ctx.state.battleOver) return; // ゲームオーバーで全攻撃破棄済み
       }
     } else {
-      /* 着弾後：突進は元の位置へスッと戻り、射撃は姿勢を戻してから
+      /* 着弾後：約0.07秒の軽いヒットストップ（着弾ポーズで一瞬
+         静止）→0.30秒で高速戻り。射撃は姿勢を戻してから
          isAttacking を解除しカウントを初期値へリセットする */
-      var rp = Math.min(1, (atk.t - atk.hitAt) / ctx.battle.ENEMY_ATK_RETURN_SEC);
+      var rp = Math.min(1, Math.max(0,
+        (atk.t - atk.hitAt - ctx.battle.ENEMY_ATK_HITSTOP_SEC) /
+        ctx.battle.ENEMY_ATK_RETURN_SEC));
       var rq = 1 - Math.pow(1 - rp, 2);
       if (atk.pattern === "rush" && atk.clone) {
         var bx = atk.toX + (atk.fromX - atk.toX) * rq;
@@ -7787,19 +8310,26 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
           e.attack.t = ctx.battle.sleepNum(se.attack.t, 0);
           e.attack.startClock = ctx.state.enemyAtkClock - e.attack.t; // 実時間基準を逆算し巻き戻し防止
           e.attack.hitAt = ctx.battle.sleepNum(se.attack.hitAt, ctx.battle.ENEMY_ATK_HIT_SEC);
+          /* Ver.-79：フェーズは t と hitAt から導出（保存形式不変）。
+             旧保存（hitAt=3.0系）も launchAt=hitAt-0.46 で破綻しない */
+          e.attack.launchAt = e.attack.hitAt - ctx.battle.ENEMY_ATK_RUSH_SEC;
+          e.attack.holdAt = e.attack.launchAt - ctx.battle.ENEMY_ATK_HOLD_SEC;
           e.attack.extraTurn = ctx.battle.sleepNum(se.attack.extraTurn, 0);
           if (se.attack.impacted) {
             e.attack.launched = true;
             e.attack.impacted = true;
             if (e.attack.proj) { e.attack.proj.remove(); e.attack.proj = null; }
             if (e.attack.label) e.attack.label.style.opacity = "0";
-          } else if (e.attack.t >= ctx.battle.ENEMY_ATK_CHARGE_SEC) {
+          } else if (e.attack.t >= e.attack.launchAt) {
             ctx.battle.launchEnemyAttack(i); // 突進クローン／光球を再構築
           }
         }
         ctx.battle.updateEnemyUi(i);
       }
     }
+    /* Ver.-79：復元した敵構成（bossフラグ含む）で duo 配置を
+       再計算し、初期2体戦の真ん中詰めを崩さない */
+    ctx.battle.applyDuoLayout();
     ctx.state.targetEnemy = ctx.battle.sleepNum(snap.targetEnemy, -1);
     if (ctx.state.targetEnemy < 0 || !ctx.state.enemies[ctx.state.targetEnemy] || !ctx.state.enemies[ctx.state.targetEnemy].alive) {
       ctx.state.targetEnemy = ctx.battle.leftmostAlive();
@@ -7968,7 +8498,7 @@ ctx.battle.frame = function frame(now) {
     ctx.state.lastT = now;
     /* 敵攻撃の実時間クロック：固定ステップの実行回数（1フレーム
        最大2回）に引っ張られず、実経過時間をそのまま積算する。
-       省エネ描画間引き・低fpsでも攻撃は約3.0秒で着弾する。
+       省エネ描画間引き・低fpsでも攻撃は約2.60秒で着弾する。
        カットイン・編成／歯車メニュー・スリープ・WAVE移行等の
        ポーズ／演出中は進めず、その経過時間を除外する（ループ
        停止中は syncBattleLoop が lastT をリセットするため、
@@ -8064,7 +8594,7 @@ ctx.battle.battleLogicStep = function battleLogicStep(now, dt) {
       }
       ctx.battle.collectFallen();
       ctx.battle.updateBattleTimers(dt); // ヒットコンボ・バフ・デバフの残り時間
-      ctx.battle.updateEnemyAttacks(attackDt); // 敵攻撃モーションは実時間で約3.0秒（カットイン中はここへ来ず止まる）
+      ctx.battle.updateEnemyAttacks(attackDt); // 敵攻撃モーションは実時間で約2.60秒（カットイン中はここへ来ず止まる）
       /* ギミック（噴火周期・マグマ投下／冷却・ボム導火線・うねり）は
          updateGimmicks 内で enemyAtkClock 差分の実時間で進める
          （固定ステップdtだと低fps端末で周期が間延びするため） */
@@ -8543,39 +9073,57 @@ ctx.state.miniTotal = 0;
 ctx.state.prefersReduced = !!(window.matchMedia &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
-/* ===== 敵の攻撃モーション（合計約3.0秒で着弾） =====
-   カウント0 → ①予兆・タメ（0〜1.1秒：赤い警告オーラ＋頭上ATTACK!
-   点滅＋後ろへ引いて震える＋チャージSE、HPは減らない）
-   → ②攻撃アクション（1.1〜3.0秒：獣・物理系は手前へ突進
-   scale1.0→約1.85＋赤い残像・スピード線・風切りSE／ボス・ドラゴン系は
-   属性色の光球・ブレスが奥から手前HPバーへ拡大飛行＋発射SE）
-   → ③着弾（約3.0秒：強シェイク＋赤フラッシュ＋被ダメージ音＋
-   HPバー付近へ-数値ポップで初めてダメージ確定。バリア・回復は
-   着弾時点の最新状態で計算）→ 元の位置へ戻ってカウント初期値へ。
+/* ===== 敵の攻撃モーション（合計約2.60秒で着弾・Ver.-79刷新） =====
+   「ゆっくり溜め → 頂点ホールド → 一気にガッ！」の緩急へ刷新し、
+   全体テンポも少し時短した（旧3.0秒着弾・戻り0.35秒）。
+   カウント0 → ①溜め（0〜1.92秒：smoothstepでジワッと引き込み・
+   振り上げ translateY 0→-24px・scale 1→0.92＋赤い警告オーラ＋
+   頭上ATTACK!点滅＋チャージSE、HPは減らない）
+   → ②頂点ホールド（1.92〜2.14秒・0.22秒：振り上げ頂点で一瞬
+   静止し「来るぞ！」のタメを強調）
+   → ③強襲（2.14〜2.60秒・0.46秒：ease=ap^2.8の急加速で一気に
+   突進 scale0.92→約1.85＋赤い残像・スピード線・風切りSE／
+   ボス・ドラゴン系（shot）も同じ時間骨格で光球・ブレスが奥から
+   手前HPバーへ拡大飛行＋発射SE）
+   → ④着弾（2.60秒：ダメージ・被ダメSE・赤フラッシュ・画面揺れを
+   同一フレーム発火＋ロック解除。バリア・回復は着弾時点の最新
+   状態で計算）→ 約0.07秒の軽いヒットストップ → 0.30秒で高速
+   戻りしてカウント初期値へ。複数同時攻撃は launchAt = hitAt -
+   0.46秒で逆算し、全員同じ強襲速度のまま着弾だけ0.25秒ずらす。
    進行は固定ステップのフレーム数ではなく実時間クロック
    （enemyAtkClock：frame の実経過ミリ秒を積算）で駆動する。
    省エネモードや低fps端末では1フレーム内のロジック実行回数が
    上限（2回）で頭打ちになり、固定ステップ加算だと実時間より
    遅れて着弾まで12〜15秒に間延びしていたため、モーション・
    弾道・着弾・ロック解除をすべてこの実時間で判定し、eco
-   ON/OFFともカウント0から約3.0秒で着弾させる。
+   ON/OFFともカウント0から約2.60秒で着弾させる。
    カットイン（約1.0秒）・編成／歯車メニュー等の一時停止中は
    クロックを進めず、その間の経過時間を除外する
    モーション中はコイン投入と全スキル発動をロックする
    （Ver.2026-12-26-39）。
    着弾前に倒し切れば cancelEnemyAttack で即キャンセルされ、
    ロックもその場で解除される。時間凍結はカウント停止が役割で、
-   発動済みの攻撃そのものは止まらない（他の敵のカウントは止まる） */
-ctx.battle.ENEMY_ATK_CHARGE_SEC = 1.1;
- // 予兆・タメ（約1.0〜1.2秒）
-ctx.battle.ENEMY_ATK_HIT_SEC = 3.0;
-    // カウント0から着弾まで（飛来は約1.9秒）
-ctx.battle.ENEMY_ATK_RETURN_SEC = 0.35;
+   発動済みの攻撃そのものは止まらない（他の敵のカウントは止まる）。
+   スリープ保存は従来通り t と hitAt のみで、フェーズ（溜め／
+   ホールド／強襲）はこの2値から導出するため保存形式は不変
+   （旧保存の hitAt=3.0 系も launchAt=hitAt-0.46 で破綻しない） */
+ctx.battle.ENEMY_ATK_HIT_SEC = 2.60;
+    // カウント0から着弾まで（旧3.0秒から0.4秒時短）
+ctx.battle.ENEMY_ATK_RUSH_SEC = 0.46;
+    // 強襲（発射〜着弾）。launchAt = hitAt - 0.46 で逆算する
+ctx.battle.ENEMY_ATK_HOLD_SEC = 0.22;
+    // 頂点ホールド（launchAt の直前0.22秒は振り上げ頂点で静止）
+ctx.battle.ENEMY_ATK_CHARGE_SEC =
+  ctx.battle.ENEMY_ATK_HIT_SEC - ctx.battle.ENEMY_ATK_RUSH_SEC;
+    // 溜め＋ホールド終了＝強襲開始（stagger 0 の launchAt＝2.14秒）
+ctx.battle.ENEMY_ATK_HITSTOP_SEC = 0.07;
+    // 着弾後の軽いヒットストップ（戻り開始をこの分だけ遅らせる）
+ctx.battle.ENEMY_ATK_RETURN_SEC = 0.30;
  // 着弾後に元の位置へ戻る時間（ロックは着弾で解除）
 /* 敵攻撃専用の実時間クロック（秒）。frame が実経過時間を積算し、
    ポーズ中（カットイン・編成／歯車メニュー・スリープ・演出遷移）は
    進めない。各攻撃は開始時のクロック値（atk.startClock）との差で
-   進行し、フレーム間引き・低fpsでも約3.0秒で着弾する */
+   進行し、フレーム間引き・低fpsでも約2.60秒で着弾する */
 ctx.state.enemyAtkClock = 0;
 
 ctx.state.attackLockUiOn = false;

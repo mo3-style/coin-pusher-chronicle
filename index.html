@@ -24,7 +24,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-78" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-79" />
 </head>
 <body>
 <div id="app">
@@ -70,6 +70,21 @@
         <span class="attr-ico" style="background:radial-gradient(circle at 35% 28%,#ffffff88,transparent 55%),#ab47bc"><svg viewBox="0 0 24 24"><path d="M20.5 15.5A8.5 8.5 0 1 1 8.5 3.5a7 7 0 1 0 12 12z"/></svg></span>
         <span class="enemy-hp"><i id="enemyHp2"></i></span><span class="turn-badge" id="turn2">14</span>
       </div>
+    </div>
+    <!-- 一枚絵大ボス（PV撮影先行モック・Ver.2026-12-29-79）：
+         単一の固定アスペクト比コンテナ（1206x517）へ同解像度の
+         透過PNG3枚（本体／左腕／右腕）を絶対配置で重ねる。
+         内部ロジックは既存3スロット（左腕・本体・右腕）を維持し、
+         敵スロットは透明ヒットゾーンとして重なる。通常プレイでは
+         非表示で、PVスタジオ（DEV専用）でのみ表示する。
+         画像は未配置でも #err を出さないようJSがfetch確認後に付ける -->
+    <div id="raidBoss" aria-hidden="true" hidden>
+      <img draggable="false" class="raid-layer raid-body" alt="" decoding="async">
+      <img draggable="false" class="raid-layer raid-arm-l" alt="" decoding="async">
+      <img draggable="false" class="raid-layer raid-arm-r" alt="" decoding="async">
+      <div class="raid-claw raid-claw-l" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="raid-claw raid-claw-r" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="raid-fang" aria-hidden="true"><i class="fang-top"></i><i class="fang-bottom"></i></div>
     </div>
   </section>
 
@@ -857,7 +872,7 @@
       <span class="ts-sub" id="titleSub">オフライン版</span>
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span>Ver.1.1（2026-12-29-78）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span>Ver.1.1（2026-12-29-79）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1031,6 +1046,10 @@
     <span class="warn-spark s5"></span><span class="warn-spark s6"></span>
     <span class="warn-spark s7"></span><span class="warn-spark s8"></span>
   </div>
+  <!-- 緊急ミッション用（Ver.-79・PV先行）：#warnFx に .emergency が
+       付いた時だけ赤い EMERGENCY!! をエンブレム前面へ重ねる。
+       通常のボスWARNINGでは表示しない -->
+  <div class="warn-text" aria-hidden="true">EMERGENCY!!</div>
 </div>
 <!-- ボール回収時の GET!! ポップアップ：大きな「？」ボール＋SVGロゴ。
      ロゴは1文字ずつ配置（G特大・左傾き／E・T標準／!!は右へ大きく倒す）し、
@@ -1291,7 +1310,7 @@
           <p>クエストは<b>エリア一覧 → 難易度選択</b>の2階層です。エリアを選んで初級・中級・上級のカードをタップするとバトル開始。クリア後はリザルトで獲得コイン・EXP・最大コンボ・クリアタイムが表示され、ゲットした珠が自動で開きます。</p>
           <p>台をタップするとコインが一番奥へ落ちます。投入にクールダウンはなく、<b>マルチタップ連打した回数だけ</b>降ります（通常時の長押しでは連続投入されません）。投入のたびに敵のカウントが減るので、入れ続けるほど敵の攻撃が近づきます。</p>
           <p>手前に落ちたコインは、その真下のレーンのモンスターだけをチャージします。カード上部のドット（必要コイン数1〜3）が貯まるとターゲットの敵へ通常攻撃し、超過分は持ち越されます。敵をタップするとターゲットを指定できます。パーティHPは編成5体のHP合計です。</p>
-          <p>敵HPバーの横の数字は「あと何回投入したら攻撃してくるか」です。0になると<b>ATTACK!</b>が出て約3秒後に着弾します。その間コイン投入とスキル発動はどちらもロックされます（着弾後に解除）。</p>
+          <p>敵HPバーの横の数字は「あと何回投入したら攻撃してくるか」です。0になると<b>ATTACK!</b>が出て、ゆっくり溜めてから約2.6秒後に着弾します。その間コイン投入とスキル発動はどちらもロックされます（着弾後に解除）。</p>
           <p>短時間にヒットを重ねるとコンボが伸び、<b>5ヒットごとにダメージ+10%（最大2.0倍）</b>。クリティカルは1.8倍です。WAVEは全ステージ3ラウンド固定（W1前哨戦→W2中ボス→W3最終ボスのFINAL ROUND）。WAVEクリア時はHPが回復します（初級25%／中級20%／上級15%）。</p>
           <p>右上の歯車メニューを開いている間は、物理・敵カウント・演出タイマーまで<b>完全一時停止</b>します。バトル中はメニューから「最初からやり直す」「中断して戻る」も選べます。</p>
         </div>
@@ -1359,6 +1378,22 @@
         <p id="devTestNote" class="menu-note" aria-live="polite">いずれかONの間はセーブ・スリープ保存を停止し、すべてOFFで元の所持・覚醒・編成・RANKへ復元します（バトル／PTMラン／リザルト中は切替不可）</p>
         <button id="devSkillMaxBtn" class="menu-wide-btn" type="button" disabled>全員スキルゲージMAX（バトル中のみ）</button>
         <p id="devSkillStatus" class="menu-note" aria-live="polite"></p>
+      </div>
+      <div class="opt-section" aria-label="PV撮影スタジオ">
+        <h3>PV撮影スタジオ（セーブ非保存）</h3>
+        <div class="opt-row">
+          <span class="opt-label">PVスタジオ
+            <small>ON中は主セーブ・スリープ保存・報酬・実績への書き込みを完全停止し、OFFで元の状態へ復元します（バトル外で切替）</small></span>
+          <button id="devPvBtn" class="opt-toggle" type="button" aria-pressed="false" aria-label="PV撮影スタジオのオン・オフ">OFF</button>
+        </div>
+        <div class="opt-row">
+          <label class="opt-label" for="pvMissionSel">撮影ステージ
+            <small>未解放ステージも撮影用に起動できます</small></label>
+          <select id="pvMissionSel" class="opt-select"></select>
+        </div>
+        <button id="pvStartBtn" class="menu-wide-btn" type="button" disabled>PVバトル開始（通常敵）</button>
+        <button id="pvStartRaidBtn" class="menu-wide-btn" type="button" disabled>PVバトル開始（一枚絵大ボス）</button>
+        <p id="devPvStatus" class="menu-note" aria-live="polite">バトル中は右端のPV操作パネルでコイン補充・カカシ化・スキル連発・緊急ミッション演出・部位アクションを切り替えられます</p>
       </div>
       <div class="opt-section" aria-label="3色珠テスト">
         <h3>① 3色珠テスト</h3>
@@ -1450,6 +1485,26 @@
   </div>
 </div>
 
+<!-- PV撮影スタジオ操作パネル（Ver.-79・DEV専用）：メニュー外の浮動
+     HUD。PVスタジオON＋バトル中だけ表示し、HUD非表示時は画面端の
+     極小ドット（#pvDot）だけ残してタップで復帰する -->
+<div id="pvHud" aria-label="PV撮影スタジオ操作" hidden>
+  <div class="pv-hud-title">PV STUDIO</div>
+  <button id="pvCoinBtn" type="button" aria-pressed="false">コイン補充</button>
+  <button id="pvKakashiBtn" type="button" aria-pressed="false">カカシ＆敵攻撃OFF</button>
+  <button id="pvSkillBtn" type="button" aria-pressed="false">スキル連発</button>
+  <button id="pvEmergencyBtn" type="button">緊急ミッション演出</button>
+  <button id="pvRetakeBtn" type="button">撮り直し（再開始＋自動再生）</button>
+  <div class="pv-hud-row">
+    <button id="pvArmLBtn" type="button">左腕</button>
+    <button id="pvBiteBtn" type="button">噛みつき</button>
+    <button id="pvArmRBtn" type="button">右腕</button>
+  </div>
+  <button id="pvAutoBtn" type="button" aria-pressed="false">部位アクション自動デモ</button>
+  <button id="pvHideBtn" type="button">HUDを隠す</button>
+</div>
+<button id="pvDot" type="button" aria-label="PV操作パネルを表示" hidden></button>
+
 <div id="ecoTestBadge" aria-hidden="true"></div>
 <div id="err"></div>
 
@@ -1476,12 +1531,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-29-78" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-29-78" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-29-78" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-29-78" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-29-78" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-29-78" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-29-79" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-29-79" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-29-79" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-29-79" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-29-79" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-29-79" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -1544,6 +1599,9 @@ ctx.save.updateEcoTestBadge = function updateEcoTestBadge() {
   if (devOn && (ctx.state.devUnlockAll || ctx.state.devAwakenAll)) {
     parts.push("DEV仮解放中・セーブ停止");
   }
+  if (devOn && ctx.state.pvStudio) {
+    parts.push("PV撮影中・セーブ停止");
+  }
   if (devOn && ctx.state.ballForceColor) {
     parts.push(({ blue: "蒼珠100%", red: "紅珠100%", gold: "金珠100%" })
       [ctx.state.ballForceColor] || "");
@@ -1558,7 +1616,7 @@ ctx.save.updateEcoTestBadge = function updateEcoTestBadge() {
   el.classList.toggle("show", parts.length > 0);
   el.classList.toggle("test",
     !!(devOn && (ctx.state.devUnlockAll || ctx.state.devAwakenAll ||
-      ctx.state.devRank10 || ctx.state.ballForceColor ||
+      ctx.state.devRank10 || ctx.state.ballForceColor || ctx.state.pvStudio ||
       (inPtmContext && (ctx.state.ptmTest60 || ctx.state.ptmForceGimmick)))));
 };
 
@@ -1883,9 +1941,12 @@ ctx.save.syncProgressToSave = function syncProgressToSave() {
    判定・遮断・UIとも一切働かない。切替はバトル／PTMラン／
    リザルト中は不可（進行中状態との不整合防止） */
 ctx.save.devTestActive = function devTestActive() {
+  /* PV撮影スタジオ（Ver.-79）も必ずこのOR条件に含め、既存の
+     退避／復元機構へ載せる（主セーブ・スリープ保存・報酬・
+     実績への書き込みを完全遮断する最重要ガード） */
   return !!(D.ENABLE_DEV_TAB &&
     (ctx.state.devUnlockAll || ctx.state.devAwakenAll ||
-     ctx.state.devRank10));
+     ctx.state.devRank10 || ctx.state.pvStudio));
 };
 
 ctx.save.devToggleBlocked = function devToggleBlocked() {
@@ -1965,7 +2026,8 @@ ctx.save.devRestoreSaveState = function devRestoreSaveState() {
 ctx.save.setDevTestFlag = function setDevTestFlag(kind, on) {
   if (ctx.save.devToggleBlocked()) return false;
   var key = kind === "awaken" ? "devAwakenAll"
-    : kind === "rank10" ? "devRank10" : "devUnlockAll";
+    : kind === "rank10" ? "devRank10"
+    : kind === "pv" ? "pvStudio" : "devUnlockAll";
   on = !!on;
   if (!!ctx.state[key] === on) return true;
   /* 新規導入・無料10連後導線の進行中は仮RANK 10をONにしない
@@ -2005,6 +2067,22 @@ ctx.save.setDevTestFlag = function setDevTestFlag(kind, on) {
   } else {
     /* 現在編成のHP・ATK・スキル説明・ホログラム／+表記へ即反映 */
     ctx.save.applyParty(ctx.save.PARTY_IDS);
+  }
+  if (kind === "pv" && !on) {
+    /* スタジオOFF：撮影中ギミック（別フラグ）も全て畳み、HUDと
+       大ボス表示を通常へ戻す（バトル外切替のため進行中状態なし） */
+    ctx.state.pvCoinRefill = false;
+    ctx.state.pvKakashi = false;
+    ctx.state.pvSkillLoop = false;
+    ctx.state.pvAutoDemo = false;
+    ctx.state.pvHudHidden = false;
+    ctx.state.pvRaidPending = false;
+    if (ctx.battle && typeof ctx.battle.pvSyncHud === "function") {
+      ctx.battle.pvSyncHud();
+    }
+    if (ctx.battle && typeof ctx.battle.pvClearRaidVisual === "function") {
+      ctx.battle.pvClearRaidVisual();
+    }
   }
   ctx.save.updateEcoTestBadge();
   return true;
@@ -2621,6 +2699,18 @@ ctx.state.devAwakenAll = false;
 ctx.state.devRank10 = false; // 仮RANK 10（PTM解放テスト）もメモリのみ
 ctx.state.devRank10Backup = null;
 ctx.state.devSaveBackup = null;
+/* PV撮影スタジオ（Ver.-79・検証タブ専用）：スタジオON/OFFは
+   バトル外で切り替える親フラグ（devTestActive のOR条件＝セーブ
+   完全停止）。撮影中ギミックはバトル内で切り替える別フラグ群。
+   すべてメモリ保持のみ・既定OFFで再読み込み時は通常へ戻る */
+ctx.state.pvStudio = false;
+ctx.state.pvCoinRefill = false;
+ctx.state.pvKakashi = false;
+ctx.state.pvSkillLoop = false;
+ctx.state.pvAutoDemo = false;
+ctx.state.pvHudHidden = false;
+ctx.state.pvRaidPending = false; // 次のinitWaveで大ボス構成へ差し替える
+ctx.state.pvRaidActive = false;  // 一枚絵大ボス表示中
 
 /* ===== 省電力モード＆テスト検証スイッチ（localStorage保存） =====
    省電力ON：描画30fps間引き（物理・ロジックは固定1/60秒ステップで
@@ -2656,6 +2746,14 @@ if (!D.ENABLE_DEV_TAB) {
   ctx.state.devRank10 = false;
   ctx.state.devRank10Backup = null;
   ctx.state.devSaveBackup = null;
+  ctx.state.pvStudio = false;
+  ctx.state.pvCoinRefill = false;
+  ctx.state.pvKakashi = false;
+  ctx.state.pvSkillLoop = false;
+  ctx.state.pvAutoDemo = false;
+  ctx.state.pvHudHidden = false;
+  ctx.state.pvRaidPending = false;
+  ctx.state.pvRaidActive = false;
 }
 
 if (ctx.state.ecoMode) document.body.classList.add("eco-mode");
@@ -2976,7 +3074,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-29-78";
+  var VERSION = "2026-12-29-79";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は

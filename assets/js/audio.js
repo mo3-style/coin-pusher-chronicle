@@ -2216,9 +2216,47 @@ function enemyChargeSound() {
   if (nowMs - lastChargeSeAt < 160) return;
   lastChargeSeAt = nowMs;
   var t = audioCtx.currentTime;
-  sweepOsc(170, 760, t, 1.05, 0.055, "sawtooth"); // ググッと溜まる唸り
-  sweepOsc(340, 1520, t, 1.05, 0.028, "triangle");
-  noiseHit(t, 1.0, 0.020, 500, 0.7, 2600); // 空気が集まるシューッ
+  /* Ver.-79 攻撃モーション刷新：溜め約1.92秒＋頂点ホールド0.22秒
+     に合わせ、チャージ音も約1.95秒かけてジワッと上がる尺へ。
+     頂点付近で高域が張り詰め、強襲（風切り／発射音）へ繋がる */
+  sweepOsc(150, 720, t, 1.95, 0.048, "sawtooth"); // ググッと溜まる唸り
+  sweepOsc(300, 1440, t, 1.95, 0.024, "triangle");
+  noiseHit(t, 1.9, 0.017, 500, 0.7, 2600); // 空気が集まるシューッ
+}
+/* 古の戦角笛（ウォーホーン・Ver.-79 緊急ミッション用）：
+   「ブォォォォォン……!!」の重低音。咆哮ではなく角笛の響き＋
+   地響き。基音の緩やかな立ち上がり＋倍音のうなり＋低域ノイズで
+   約2.6秒鳴らし、EMERGENCY!!エンブレムの発光と重ねる */
+function warHornSound() {
+  if (!soundOn || !audioReady()) return;
+  var t = audioCtx.currentTime;
+  sweepOsc(73.4, 98, t, 2.4, 0.30, "sawtooth");   // D2→G2 角笛の基音
+  sweepOsc(110, 147, t + 0.05, 2.3, 0.20, "sawtooth");
+  sweepOsc(146.8, 196, t + 0.1, 2.2, 0.13, "triangle");
+  sweepOsc(220, 294, t + 0.16, 2.0, 0.07, "triangle");
+  partial(49, t, 2.6, 0.34, "sine");              // 地響きの芯
+  partial(98, t + 0.4, 2.0, 0.16, "sine");
+  noiseHit(t, 2.2, 0.05, 220, 0.8, 90);           // 息の轟き・地鳴り
+  noiseHit(t + 0.02, 0.5, 0.06, 900, 0.7, 300);   // 吹き始めの息
+}
+/* 大ボス部位アクション（Ver.-79・PV先行）：鋭い斬撃SE（爪）と
+   重撃SE（噛みつき）。既存SEと同じ合成方式・新規ファイルなし */
+function raidClawSound() {
+  if (!soundOn || !audioReady()) return;
+  var t = audioCtx.currentTime;
+  sweepOsc(2600, 420, t, 0.34, 0.10, "sawtooth");
+  sweepOsc(3400, 700, t + 0.05, 0.30, 0.07, "triangle");
+  noiseHit(t, 0.36, 0.10, 5200, 0.8, 900); // 爪の風切り
+  partial(1568, t + 0.03, 0.22, 0.05, "triangle");
+}
+function raidBiteSound() {
+  if (!soundOn || !audioReady()) return;
+  var t = audioCtx.currentTime;
+  partial(52, t, 0.7, 0.38, "sine");              // 顎が閉じる重撃
+  partial(104, t, 0.45, 0.22, "triangle");
+  sweepOsc(900, 180, t, 0.4, 0.09, "sawtooth");   // 迫り出しの唸り
+  noiseHit(t, 0.4, 0.13, 700, 0.8, 140);          // 牙のクラッシュ
+  noiseHit(t + 0.06, 0.25, 0.07, 2400, 0.8, 500);
 }
 function enemyAttackSound() { // 突進の風切り
   if (!soundOn || !audioReady()) return;
@@ -2552,6 +2590,9 @@ return {
     sweepOsc: sweepOsc,
     cutinSound: cutinSound,
     enemyChargeSound: enemyChargeSound,
+    warHornSound: warHornSound,
+    raidClawSound: raidClawSound,
+    raidBiteSound: raidBiteSound,
     enemyAttackSound: enemyAttackSound,
     enemyShotSound: enemyShotSound,
     enemyImpactThump: enemyImpactThump,

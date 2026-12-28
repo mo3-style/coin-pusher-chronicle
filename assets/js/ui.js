@@ -155,6 +155,37 @@ ctx.ui.syncMenuState = function syncMenuState() {
       (ptmBattle && (ctx.state.ptmRun.transitioning ||
         ctx.state.ptmRun.finished));
   }
+  /* 検証：PV撮影スタジオ（Ver.-79）。スタジオON/OFFはバトル外
+     切替（devToggleBlocked準拠）、撮影ステージ選択は全24ステージ
+     （未解放含む）を1回だけ構築する。開始ボタンはスタジオON時のみ */
+  var pvBtn = document.getElementById("devPvBtn");
+  if (pvBtn) {
+    pvBtn.textContent = ctx.state.pvStudio ? "ON" : "OFF";
+    pvBtn.classList.toggle("on", !!ctx.state.pvStudio);
+    pvBtn.setAttribute("aria-pressed", ctx.state.pvStudio ? "true" : "false");
+    pvBtn.disabled = devBlocked;
+  }
+  var pvSel = document.getElementById("pvMissionSel");
+  if (pvSel && !pvSel.options.length) {
+    ctx.save.MISSIONS.forEach(function (m, i) {
+      var opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = "エリア" + (m.area || 1) + " " + m.level + "「" +
+        m.name + "」";
+      pvSel.appendChild(opt);
+    });
+    pvSel.value = String(ctx.state.currentMissionIndex || 0);
+  }
+  ["pvStartBtn", "pvStartRaidBtn"].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.disabled = !D.ENABLE_DEV_TAB || !ctx.state.pvStudio;
+  });
+  var pvStatus = document.getElementById("devPvStatus");
+  if (pvStatus) {
+    pvStatus.textContent = ctx.state.pvStudio
+      ? "PV撮影中：主セーブ・スリープ保存・報酬・実績への書き込み停止中。バトル中は右端のPV操作パネルで切り替えられます"
+      : "バトル中は右端のPV操作パネルでコイン補充・カカシ化・スキル連発・緊急ミッション演出・部位アクションを切り替えられます";
+  }
   var dataResetBtn = document.getElementById("dataResetBtn");
   if (dataResetBtn) {
     dataResetBtn.disabled = typeof ctx.save.devTestActive === "function" &&
@@ -6243,6 +6274,74 @@ document.getElementById("devSkillMaxBtn").addEventListener("click", function () 
       "体をストック1（発動可能）にしました。メニューを閉じてカードをタップ";
   }
   ctx.ui.syncMenuState();
+});
+
+/* 検証タブ：PV撮影スタジオ（Ver.-79）。スタジオON/OFFは
+   setDevTestFlag("pv") 経由でDEV仮モード保護（退避／復元・
+   セーブ完全停止）へ載せる。開始は startMissionNow(idx) 経由で
+   未解放ステージも起動でき、大ボス開始は initWave 末尾の
+   差し替えフラグを立ててから開始する */
+document.getElementById("devPvBtn").addEventListener("click", function () {
+  if (!D.ENABLE_DEV_TAB) return;
+  ctx.audio.ensureAudio(true);
+  ctx.save.setDevTestFlag("pv", !ctx.state.pvStudio);
+  ctx.ui.refreshAfterDevToggle();
+});
+[["pvStartBtn", false], ["pvStartRaidBtn", true]].forEach(function (pair) {
+  document.getElementById(pair[0]).addEventListener("click", function () {
+    if (!D.ENABLE_DEV_TAB || !ctx.state.pvStudio) return;
+    ctx.audio.ensureAudio(true);
+    var sel = document.getElementById("pvMissionSel");
+    var idx = sel ? parseInt(sel.value, 10) : 0;
+    if (!(idx >= 0 && idx < ctx.save.MISSIONS.length)) idx = 0;
+    ctx.state.pvRaidPending = pair[1];
+    ctx.state.pvEmergencyBusy = false;
+    ctx.ui.closeMenuModal(true); // 止めたタイマーは復活させない
+    ctx.battle.clearAllBattleTimersForExit();
+    ctx.ui.startMissionNow(idx);
+    ctx.battle.pvSyncHud();
+  });
+});
+/* PV操作パネル（メニュー外の浮動HUD）：撮影中ギミックは
+   バトル内切替の別フラグ。HUD非表示は極小ドットで復帰する */
+[["pvCoinBtn", "pvCoinRefill"], ["pvKakashiBtn", "pvKakashi"],
+ ["pvSkillBtn", "pvSkillLoop"], ["pvAutoBtn", "pvAutoDemo"]]
+.forEach(function (pair) {
+  document.getElementById(pair[0]).addEventListener("click", function () {
+    if (!ctx.battle.pvStudioActive()) return;
+    ctx.audio.ensureAudio(true);
+    ctx.state[pair[1]] = !ctx.state[pair[1]];
+    if (pair[1] === "pvAutoDemo" && ctx.state.pvAutoDemo) {
+      ctx.state.pvAutoNextAt = 0; // 即デモ開始
+    }
+    ctx.battle.pvSyncHud();
+  });
+});
+document.getElementById("pvEmergencyBtn").addEventListener("click", function () {
+  if (!ctx.battle.pvStudioActive()) return;
+  ctx.audio.ensureAudio(true);
+  ctx.battle.pvEmergencySequence();
+});
+document.getElementById("pvRetakeBtn").addEventListener("click", function () {
+  if (!ctx.battle.pvStudioActive()) return;
+  ctx.audio.ensureAudio(true);
+  ctx.battle.pvRetake();
+});
+[["pvArmLBtn", 0], ["pvBiteBtn", 1], ["pvArmRBtn", 2]].forEach(function (pair) {
+  document.getElementById(pair[0]).addEventListener("click", function () {
+    if (!ctx.battle.pvStudioActive()) return;
+    ctx.audio.ensureAudio(true);
+    ctx.battle.pvRaidPartAction(pair[1]);
+  });
+});
+document.getElementById("pvHideBtn").addEventListener("click", function () {
+  if (!ctx.battle.pvStudioActive()) return;
+  ctx.state.pvHudHidden = true;
+  ctx.battle.pvSyncHud();
+});
+document.getElementById("pvDot").addEventListener("click", function () {
+  ctx.state.pvHudHidden = false;
+  ctx.battle.pvSyncHud();
 });
 
 /* 検証タブ：3色即テスト投下（通常クエスト中のみ・金珠は本番演出） */

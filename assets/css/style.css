@@ -328,6 +328,108 @@
   .enemy.absent, .enemy-ui.absent { display:none !important; }
   /* FINAL ROUNDのボス：中央ドラゴン1.25倍＋黄金オーラ */
   .enemy.e1.boss { left:29.375%; width:41.25%; bottom:28px; }
+  /* ===== 敵2体編成の「真ん中詰め・均等配置」（Ver.2026-12-29-79） =====
+     WAVE開始時の初期敵数が2体のときだけ JS（applyDuoLayout）が
+     .battle と .enemy-ui-row へ duo を付け、左の敵へ duo-l・右の
+     敵へ duo-r を付ける（生存数判定はしないため3体→2体では
+     スライドしない）。非ボス2体は中心30%/70%、ボス＋取り巻きは
+     ボス中心36%（取り巻き右78%）／ボスが右なら鏡像64%/22%。
+     HP行は duo 時に左右余白を外し、各HP枠を敵中心と厳密一致
+     させる（幅36%・中心合わせ） */
+  .battle.duo .enemy.duo-l { left:15%; width:30%; bottom:38px; }
+  .battle.duo .enemy.duo-r { left:55%; width:30%; bottom:38px; }
+  .battle.duo-boss .enemy.duo-l.boss { left:15.375%; width:41.25%; bottom:28px; }
+  .battle.duo-boss .enemy.duo-r:not(.boss) { left:64.5%; width:27%; bottom:38px; }
+  .battle.duo-boss .enemy.duo-r.boss { left:43.375%; width:41.25%; bottom:28px; }
+  .battle.duo-boss .enemy.duo-l:not(.boss) { left:8.5%; width:27%; bottom:38px; }
+  .enemy-ui-row.duo { left:0; right:0; display:block; height:25px; }
+  .enemy-ui-row.duo .enemy-ui { position:absolute; bottom:0; width:36%; }
+  .enemy-ui-row.duo .enemy-ui.duo-l { left:12%; }
+  .enemy-ui-row.duo .enemy-ui.duo-r { left:52%; }
+  .enemy-ui-row.duo-boss .enemy-ui.duo-l { left:18%; }
+  .enemy-ui-row.duo-boss .enemy-ui.duo-r { left:60%; }
+  .enemy-ui-row.duo-boss.duo-boss-r .enemy-ui.duo-l { left:4%; }
+  .enemy-ui-row.duo-boss.duo-boss-r .enemy-ui.duo-r { left:46%; }
+  /* ===== 一枚絵大ボス 3レイヤー（Ver.-79・PV撮影先行モック） =====
+     単一の固定アスペクト比コンテナ（1206x517＝約2.333）へ同解像度
+     透過PNG3枚を絶対配置で重ねるため、機種差で継ぎ目がズレない。
+     幅92%を上限とし、高さはJS（pvFitRaidBoss）が敵エリア実高から
+     逆算して上部UI／HP行と被らないよう絞る。待機は本体の呼吸＋
+     肩支点（左37% 51%／右63% 51%）の腕の揺れ（位相ずらし） */
+  #raidBoss { position:absolute; left:4%; width:92%; bottom:34px; z-index:3;
+    aspect-ratio:1206 / 517; pointer-events:none; }
+  #raidBoss[hidden] { display:none; }
+  #raidBoss .raid-layer { position:absolute; inset:0; width:100%; height:100%;
+    display:block; pointer-events:none; -webkit-user-drag:none; user-select:none;
+    filter:drop-shadow(0 10px 12px rgba(20,6,4,.55)); }
+  #raidBoss .raid-body { z-index:1; transform-origin:50% 62%;
+    animation:raidBreathe 3.4s ease-in-out infinite alternate; }
+  #raidBoss .raid-arm-l { z-index:2; transform-origin:37% 51%;
+    animation:raidArmL 2.9s ease-in-out infinite alternate; }
+  #raidBoss .raid-arm-r { z-index:2; transform-origin:63% 51%;
+    animation:raidArmR 2.9s ease-in-out -.9s infinite alternate; }
+  @keyframes raidBreathe {
+    from { transform:translateY(0) scale(1); }
+    to { transform:translateY(-3px) scale(1.014); } }
+  @keyframes raidArmL {
+    from { transform:rotate(.7deg) translateY(0); }
+    to { transform:rotate(-1.1deg) translateY(-3px); } }
+  @keyframes raidArmR {
+    from { transform:rotate(-.7deg) translateY(0); }
+    to { transform:rotate(1.1deg) translateY(-3px); } }
+  /* 大ボス表示中は既存3スロットを透明ヒットゾーン化する
+     （ターゲット指定・ダメージ数値・HP行は従来通り生きる） */
+  .battle.raid-boss .enemy img { opacity:0; }
+  .battle.raid-boss .enemy.boss::before { display:none; }
+  /* 赤い3本爪痕フラッシュ（部位アクションの着弾点へJSが再トリガー） */
+  #raidBoss .raid-claw { position:absolute; top:38%; width:34%; aspect-ratio:1;
+    z-index:4; opacity:0; pointer-events:none; }
+  #raidBoss .raid-claw-l { left:30%; transform:rotate(24deg); }
+  #raidBoss .raid-claw-r { right:30%; transform:rotate(-24deg) scaleX(-1); }
+  #raidBoss .raid-claw i { position:absolute; left:50%; top:0; width:9%; height:100%;
+    border-radius:99px; transform-origin:50% 0;
+    background:linear-gradient(180deg, rgba(255,240,220,0), #ffdfc8 18%,
+      #ff3b1f 55%, rgba(160,8,4,0));
+    filter:drop-shadow(0 0 9px rgba(255,46,20,.95)); }
+  #raidBoss .raid-claw i:nth-child(1) { transform:translateX(-190%) rotate(-13deg); }
+  #raidBoss .raid-claw i:nth-child(2) { transform:translateX(-50%); height:112%; }
+  #raidBoss .raid-claw i:nth-child(3) { transform:translateX(90%) rotate(13deg); }
+  #raidBoss .raid-claw.show { animation:raidClawFlash .42s ease-out both; }
+  @keyframes raidClawFlash {
+    0% { opacity:0; scale:.72; }
+    18% { opacity:1; scale:1.06; }
+    45% { opacity:.95; scale:1; }
+    100% { opacity:0; scale:1.12; } }
+  /* 上下の牙クラッシュ（噛みつき着弾：画面中央寄りで上下から閉じる） */
+  #raidBoss .raid-fang { position:absolute; left:50%; top:46%; width:44%;
+    aspect-ratio:1.5; z-index:4; opacity:0; pointer-events:none;
+    transform:translate(-50%,-50%); }
+  #raidBoss .raid-fang i { position:absolute; left:0; width:100%; height:52%;
+    background:
+      conic-gradient(from 160deg at 12% 0, transparent 0 24deg, #fff3d8 25deg 42deg, transparent 43deg),
+      conic-gradient(from 160deg at 37% 0, transparent 0 24deg, #fff8e6 25deg 42deg, transparent 43deg),
+      conic-gradient(from 160deg at 62% 0, transparent 0 24deg, #fff3d8 25deg 42deg, transparent 43deg),
+      conic-gradient(from 160deg at 87% 0, transparent 0 24deg, #fff8e6 25deg 42deg, transparent 43deg);
+    filter:drop-shadow(0 0 8px rgba(255,120,40,.8)); }
+  #raidBoss .raid-fang .fang-top { top:0; }
+  #raidBoss .raid-fang .fang-bottom { bottom:0; transform:scaleY(-1); }
+  #raidBoss .raid-fang.show { animation:raidFangFlash .5s ease-out both; }
+  #raidBoss .raid-fang.show .fang-top { animation:raidFangTop .5s ease-out both; }
+  #raidBoss .raid-fang.show .fang-bottom { animation:raidFangBottom .5s ease-out both; }
+  @keyframes raidFangFlash {
+    0% { opacity:0; } 16% { opacity:1; } 70% { opacity:1; } 100% { opacity:0; } }
+  @keyframes raidFangTop {
+    0% { transform:translateY(-46%); } 34% { transform:translateY(4%); }
+    52% { transform:translateY(0); } 100% { transform:translateY(-30%); } }
+  @keyframes raidFangBottom {
+    0% { transform:scaleY(-1) translateY(-46%); }
+    34% { transform:scaleY(-1) translateY(4%); }
+    52% { transform:scaleY(-1) translateY(0); }
+    100% { transform:scaleY(-1) translateY(-30%); } }
+  body.eco-mode #raidBoss .raid-layer { animation:none; }
+  @media (prefers-reduced-motion: reduce) {
+    #raidBoss .raid-layer { animation:none; }
+  }
   .enemy.boss::before { content:""; position:absolute; left:50%; top:52%; width:118%; aspect-ratio:1;
     transform:translate(-50%,-50%); border-radius:50%; z-index:-1; pointer-events:none;
     background:radial-gradient(circle, rgba(255,233,94,.85) 0%, rgba(255,180,30,.45) 42%, rgba(255,140,0,0) 70%);
@@ -1489,6 +1591,23 @@
     text-shadow:0 2px 0 rgba(70,4,4,.95); }
   /* PTM短縮クリア演出の暗転は速めに */
   #finishDark.fast { transition-duration:.24s; }
+  /* 緊急ミッション（Ver.-79・PV先行）の瞬間暗転：約0.12秒で落とし、
+     暗転の裏で敵を差し替えてから解除と同時にEMERGENCY!!を出す */
+  #finishDark.pv-instant { transition-duration:.12s; }
+  /* 緊急ミッション用バナー（赤い EMERGENCY MISSION!!） */
+  #battleBanner.bb-emergency .bb-inner {
+    position:absolute; left:50%; top:50%;
+    width:min(100%, calc(100vw - 24px));
+    transform:translate(-50%,-50%);
+    animation:bbBounceCenter .62s cubic-bezier(.2,1.6,.35,1); }
+  #battleBanner.bb-emergency .bb-title {
+    font-size:clamp(26px, 8.6vw, 50px); letter-spacing:.02em;
+    background:linear-gradient(180deg,#fff2e2 4%,#ffb199 30%,#ff3b1f 62%,#b80f08 96%);
+    -webkit-background-clip:text; background-clip:text;
+    filter:drop-shadow(0 2px 0 #fff) drop-shadow(-2px 0 0 #fff)
+      drop-shadow(2px 0 0 #fff) drop-shadow(0 -2px 0 #fff)
+      drop-shadow(0 5px 0 rgba(60,2,2,.95)) drop-shadow(0 0 22px rgba(255,46,20,.75))
+      drop-shadow(0 12px 24px rgba(0,0,0,.65)); }
   /* PTMフィナーレ（マップ上でも MISSION COMPLETE!! を前面に） */
   body.ptm-finale #battleBanner { z-index:44; }
   body.ptm-finale #finishDark { z-index:45; }
@@ -1611,6 +1730,29 @@
   #warnFx .warn-spark.s6 { --dx:118px; --dy:146px; animation-delay:.13s; }
   #warnFx .warn-spark.s7 { --dx:-42px; --dy:-186px; animation-delay:.28s; }
   #warnFx .warn-spark.s8 { --dx:56px; --dy:-178px; animation-delay:.19s; }
+  /* 緊急ミッション（Ver.-79・PV先行）：.emergency 時のみ赤い
+     EMERGENCY!! をエンブレム前面で発光＆震動させる（約2.1秒）。
+     通常WARNING（DANGERエンブレム）では文字を出さない */
+  #warnFx .warn-text { display:none; }
+  #warnFx.emergency .warn-text {
+    display:block; position:absolute; left:50%;
+    top:calc(50% - clamp(40px, 6dvh, 56px)); z-index:5;
+    transform:translate(-50%,-50%) rotate(-3deg);
+    font-size:clamp(38px, 11.5vw, 64px); font-weight:900; letter-spacing:.01em;
+    white-space:nowrap; color:#ff2e14;
+    text-shadow:0 2px 0 #fff, -2px 0 0 #fff, 2px 0 0 #fff, 0 -2px 0 #fff,
+      0 6px 0 rgba(70,2,2,.95), 0 0 26px rgba(255,46,20,.9),
+      0 14px 30px rgba(0,0,0,.75);
+    animation:warnEmergencyText 2.1s ease-out both; }
+  @keyframes warnEmergencyText {
+    0% { opacity:0; transform:translate(-50%,-50%) rotate(-3deg) scale(1.7); }
+    10% { opacity:1; transform:translate(-50%,-50%) rotate(-3deg) scale(.96); }
+    16% { transform:translate(calc(-50% + 2px),-50%) rotate(-2.4deg) scale(1.03); }
+    24% { transform:translate(calc(-50% - 2px),-50%) rotate(-3.4deg) scale(1); }
+    34% { transform:translate(calc(-50% + 1.5px),-50%) rotate(-2.7deg) scale(1.015); }
+    46% { transform:translate(calc(-50% - 1.5px),-50%) rotate(-3.2deg) scale(1); }
+    60%, 86% { opacity:1; transform:translate(-50%,-50%) rotate(-3deg) scale(1); }
+    100% { opacity:0; transform:translate(-50%,-50%) rotate(-3deg) scale(1.16); } }
   /* ボス＆取り巻き登場：奥から勢いよく着地・ズームイン */
   .enemy.spawn-boss { animation:enemySpawnBoss .62s cubic-bezier(.2,1.35,.35,1); }
   @keyframes enemySpawnBoss {
@@ -2046,6 +2188,39 @@
     background:rgba(8,32,16,.78); border:1.5px solid rgba(120,255,160,.75);
     border-radius:99px; text-shadow:0 1px 0 rgba(0,0,0,.9); }
   #ecoTestBadge.show { display:block; }
+  /* ===== PV撮影スタジオ操作パネル（Ver.-79・DEV専用） =====
+     メニュー外の浮動HUD（z-index:25）。右端中央に小さく置き、
+     盤面タップを塞がない。HUD非表示時はパネルとDEVバッジを
+     opacity:0＋pointer-events:none で完全に隠し、画面端の極小
+     復帰ドット（#pvDot）だけ残す */
+  #pvHud { position:fixed; right:calc(4px + env(safe-area-inset-right, 0px));
+    top:50%; transform:translateY(-50%); z-index:25; width:118px;
+    display:flex; flex-direction:column; gap:5px; padding:8px 7px;
+    border-radius:14px; background:rgba(10,14,34,.82);
+    border:1.5px solid rgba(242,201,76,.75);
+    box-shadow:0 8px 24px rgba(0,0,0,.55);
+    transition:opacity .18s ease; }
+  #pvHud[hidden] { display:none; }
+  #pvHud .pv-hud-title { font-size:10px; font-weight:900; letter-spacing:.18em;
+    color:#ffe9b0; text-align:center; }
+  #pvHud button { font-size:11px; font-weight:800; line-height:1.25;
+    padding:6px 4px; border-radius:9px; cursor:pointer; color:#fff;
+    background:linear-gradient(180deg,#3d4f86,#26365e);
+    border:1.5px solid rgba(255,255,255,.55); }
+  #pvHud button.on { background:linear-gradient(180deg,#ffb03a,#e8261c);
+    border-color:#ffe9b0; box-shadow:0 0 10px rgba(255,90,40,.75); }
+  #pvHud button:active { transform:scale(.96); }
+  #pvHud .pv-hud-row { display:flex; gap:4px; }
+  #pvHud .pv-hud-row button { flex:1; padding-inline:1px; }
+  body.pv-hud-hidden #pvHud, body.pv-hud-hidden #ecoTestBadge {
+    opacity:0 !important; pointer-events:none !important; }
+  #pvDot { position:fixed; z-index:25; width:18px; height:18px; border-radius:50%;
+    right:calc(3px + env(safe-area-inset-right, 0px));
+    bottom:calc(96px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    background:radial-gradient(circle at 35% 30%, #ffe9b0, #e8261c 70%);
+    border:2px solid rgba(255,255,255,.85); opacity:.55; cursor:pointer;
+    padding:0; }
+  #pvDot[hidden] { display:none; }
   #ecoTestBadge.test { color:#ffe9b0; background:rgba(48,28,4,.82);
     border-color:rgba(255,205,90,.85); }
   /* 省電力モード：常時CSSアニメーションを静止（バトル演出・警告点滅は維持） */
