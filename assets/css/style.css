@@ -2559,7 +2559,7 @@
     55% { transform:scaleY(1); transform-origin:bottom; }
     100% { transform:scaleY(0); transform-origin:bottom; }
   }
-  .quest-scroll-rail { position:absolute; right:1px; top:8px; bottom:8px; width:3px;
+  .quest-scroll-rail { position:absolute; right:2px; top:8px; bottom:8px; width:3px;
     z-index:4; border-radius:3px; pointer-events:none; opacity:0;
     transition:opacity .35s ease; background:rgba(242,201,76,.16); }
   .quest-scroll-rail.show { opacity:1; }
@@ -2585,6 +2585,10 @@
   #missionScreen:not(.quest-stages) #missionList { gap:6px; padding-left:5px; }
   #missionScreen:not(.quest-stages):has(#questScrollRail.show) #missionList {
     padding-left:31px; }
+  /* 右端レール表示時はカード右枠との間に余白を確保し接触させない
+     （Ver.-70。第1層・第2層共通、左31pxガターとscrollガイドは不変） */
+  #missionScreen:has(#questScrollRail.show) #missionList {
+    padding-right:14px; }
   .mission-card {
     position:relative; padding:0 10px 7px; border-radius:16px; color:#4a2f10;
     background:
@@ -2818,6 +2822,11 @@
   /* コンプ達成時は巻物内の上下余白・縦配分を締めて全要素を収める */
   #resultCompBanner .comp-banner-mon span { min-width:0; overflow:hidden;
     text-overflow:ellipsis; }
+  /* W報酬は2段＋お迎え文で折り返す（.showのnowrapより優先、Ver.-70） */
+  #resultCompBanner.show.w-reward { flex-wrap:wrap; row-gap:2px;
+    justify-content:center; }
+  #resultCompBanner.show.w-reward .comp-banner-mon { flex-wrap:wrap;
+    justify-content:center; }
   .result-content.comp-complete { top:14.0%; bottom:8.0%; gap:4px; }
   .result-content.comp-complete .result-balls { gap:4px; padding-top:4px; }
   .result-content.comp-complete #resultBoxRow { gap:2px; }
@@ -3650,8 +3659,8 @@
     font-size:12.5px; line-height:1.3; }
   #partyRecommendModal .recommend-group > button { padding:6px 8px;
     min-width:0; }
-  #partyRecommendModal .recommend-group > button b { font-size:13.5px;
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #partyRecommendModal .recommend-group > button b { font-size:12.5px;
+    line-height:1.3; white-space:normal; word-break:keep-all; }
   #partyRecommendModal .recommend-group > button small { font-size:10.5px;
     line-height:1.3; white-space:nowrap; overflow:hidden;
     text-overflow:ellipsis; }
@@ -3886,8 +3895,8 @@
   .gacha-wallet .gw-rainbow {
     background:linear-gradient(90deg,rgba(120,30,60,.95),rgba(30,60,130,.95) 55%,rgba(20,90,70,.95));
     border-color:rgba(255,233,176,.9); }
-  .gacha-banner { position:relative; flex:none; text-align:center; padding:9px 34px 8px;
-    margin-top:6px; /* リボンの張り出し分を確保し上部ヘッダーへ近づけない */
+  .gacha-banner { position:relative; flex:none; text-align:center; padding:20px 34px 8px;
+    margin-top:10px; /* リボンの張り出し分を確保し上部ヘッダーへ近づけない */
     border-radius:16px; overflow:visible;
     background:linear-gradient(180deg,#3a2410,#241407 55%,#180d03);
     border:3px solid #d9a83c;
@@ -3906,14 +3915,15 @@
     filter:drop-shadow(0 2px 0 rgba(70,38,0,.95)) drop-shadow(0 4px 9px rgba(0,0,0,.65)); }
   .gacha-banner .gb-jp { margin-top:1px; font-size:15.5px; font-weight:800; letter-spacing:.3em;
     text-indent:.3em; color:#ffe9b0; text-shadow:0 2px 0 rgba(40,20,0,.95); white-space:nowrap; }
-  .gacha-ribbon { position:absolute; right:6px; top:-9px; z-index:3; padding:3px 15px 4px;
+  .gacha-ribbon { position:absolute; right:6px; top:-12px; z-index:3; padding:3px 15px 4px;
     font-size:14.5px; font-weight:800; letter-spacing:.06em; color:#fff; white-space:nowrap;
     background:linear-gradient(180deg,#ff8a75,#e53935 48%,#b71c1c);
     border:2px solid #ffd75e; border-radius:5px; transform:rotate(7deg);
     text-shadow:0 2px 0 rgba(90,10,0,.9);
     box-shadow:0 6px 14px rgba(0,0,0,.55), inset 0 2px 3px rgba(255,255,255,.75); }
   .gacha-ribbon.claimed { background:linear-gradient(180deg,#90a4c4,#546e9e 50%,#33486e);
-    border-color:#c9d4e2; font-size:12px; padding:3px 10px 4px; }
+    border-color:#c9d4e2; font-size:11.5px; padding:3px 9px 4px;
+    right:2px; transform:rotate(4deg); }
   .gacha-ribbon.rainbow {
     background:linear-gradient(90deg,#e53935,#fb8c00 28%,#43a047 55%,#1e88e5 80%,#8e24aa);
     border-color:#ffe9b0; }
@@ -3978,13 +3988,14 @@
     color:#dbe7ff; font-variant-numeric:tabular-nums; text-shadow:0 2px 0 rgba(10,16,36,.9); }
   .gacha-rates-line b { color:#ffd75e; }
   /* 通常ガチャ準備中（Ver.-59）：消化後の案内と二重ロック表示 */
-  .gacha-locked-notice { flex:none; text-align:center; font-size:13px; font-weight:800;
-    line-height:1.55; color:#ffe9b0; padding:9px 12px; border-radius:13px;
+  .gacha-locked-notice { flex:none; text-align:center; font-size:12.5px; font-weight:800;
+    line-height:1.5; color:#ffe9b0; padding:8px 10px; border-radius:13px;
     background:linear-gradient(180deg,rgba(38,52,92,.94),rgba(18,28,58,.96));
     border:1.5px solid rgba(201,212,226,.72);
     box-shadow:inset 0 1px 0 rgba(255,255,255,.28), 0 6px 14px rgba(0,0,0,.42);
     text-shadow:0 1px 0 rgba(5,10,28,.9); }
   .gacha-locked-notice[hidden] { display:none; }
+  .gacha-locked-notice .nb { white-space:nowrap; }
   #gachaPullBtn { flex:none; width:100%; font-size:22px; min-height:64px; letter-spacing:.05em;
     animation:gachaPulse 1.6s ease-in-out infinite; }
   #gachaPullBtn.claimed { font-size:17.5px; letter-spacing:0; }
@@ -4018,6 +4029,9 @@
   .gacha-test-row button.rainbow-single:disabled {
     filter:grayscale(.82) brightness(.72); cursor:not-allowed; opacity:.78;
     text-decoration:none; }
+  @media (max-width:430px) {
+    .gacha-test-row button.rainbow-single, #gachaExchangeBtn {
+      font-size:13px; padding:6px 4px; } }
   @media (max-width:380px) {
     .gacha-test-row button.rainbow-single, #gachaExchangeBtn {
       font-size:12.5px; padding:6px 4px; }
@@ -4500,7 +4514,7 @@
     box-shadow:0 3px 0 #5c0a31, 0 7px 14px rgba(0,0,0,.4),
       inset 0 2px 3px rgba(255,255,255,.9); }
   .lu-exchange-btn:active { transform:translateY(2px) scale(.97); filter:brightness(1.1); }
-  #gachaExchangeList .lu-sub { word-break:keep-all; }
+  #gachaExchangeList .lu-sub { overflow-wrap:anywhere; }
   .lu-exchange-btn { min-width:96px; }
   .lu-exchange-btn:disabled { filter:grayscale(.85) brightness(.78);
     cursor:not-allowed; opacity:.75; }

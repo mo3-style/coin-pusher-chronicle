@@ -3725,14 +3725,16 @@ ctx.ui.renderGachaScreen = function renderGachaScreen() {
       lockedNotice.hidden = false;
       lockedNotice.innerHTML =
         "🔒 エリア4上級「満月の狼王座」クリアで解放！<br>" +
-        "虹のコインはPTM初回到達実績（B1F〜B20F・各300枚）で集めよう";
+        "虹のコインは<span class=\"nb\">エリア5〜8コンプ報酬（各500枚）</span>と<br>" +
+        "<span class=\"nb\">PTM初回到達実績（B1F〜B20F・各300枚）</span>で集めよう";
     } else if (claimed && unlocked &&
         rainbowCoins < ctx.ui.RAINBOW_GACHA_COST_SINGLE) {
       lockedNotice.hidden = false;
       lockedNotice.innerHTML =
         "虹のコインが不足しています（所持 " +
         ctx.battle.fmtNum(rainbowCoins) + "枚）。<br>" +
-        "PTM初回到達実績（B1F〜B20F・各300枚）で集めよう！";
+        "<span class=\"nb\">エリア5〜8コンプ報酬（各500枚）</span>と<br>" +
+        "<span class=\"nb\">PTM初回到達実績（B1F〜B20F・各300枚）</span>で集めよう！";
     } else {
       lockedNotice.hidden = true;
       lockedNotice.innerHTML = "";
@@ -3745,7 +3747,7 @@ ctx.ui.renderGachaScreen = function renderGachaScreen() {
   if (ratesLine) ratesLine.innerHTML = !claimed
     ? "初回無料10連は <b>SR三大ドラゴン必ず1体</b>（上限1体）＋R最低1体保証"
     : unlocked
-    ? "SR5体を含む全15体・通常枠 <b>SR4%／R31%／N65%</b>・10枠目 SR5%／R95%＋引換券GET"
+    ? "全15体・通常枠 <b>SR4%／R31%／N65%</b>・10枠目 SR5%／R95%"
     : "SR5体を含む全15体排出・<b>エリア4クリアで解放</b>";
   var ribbon = document.getElementById("gachaRibbon");
   ribbon.textContent = !claimed ? "初回無料！"
@@ -5163,7 +5165,9 @@ document.getElementById("titleScreen").addEventListener("keydown", function (e) 
 /* ニュースティッカー（同じ内容を2回並べて途切れなく流す） */
 (function buildHomeTicker() {
   var messages = [
-    "エリア7「雷鳴の天空城」・エリア8「終焉の暗黒城」が登場！第一章最終決戦、エリア8上級コンプはW報酬だよ",
+    "エリア5〜8が登場し第一章が完結！翠緑の古代樹海から終焉の暗黒城まで、最終決戦へ進もう",
+    "エリア4クリアで虹コインガチャ解放！単発300枚／10連3,000枚、引換券交換も使えるよ",
+    "PTM B1F〜B20F初回到達実績で虹のコイン各300枚！エリア5〜8コンプ報酬は各500枚だよ",
     "エリア4「月夜の雪原」はエリア3上級クリアで解放！凍結中は6枚投入で氷結クラッシュ、満月中の撃破はコイン1.3倍",
     "エリア3「灼熱の溶岩神殿」はエリア2上級クリアで解放！マグマ玉は熱いうちに落として解除しよう",
     "所持モンスターを編成して強敵に挑もう",
