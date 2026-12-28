@@ -23,7 +23,15 @@ var COIN_R = 0.5, COIN_MASS = 2.0, MAX_COINS = 160, GRAV = -24; // コインの�
 var BALL_R = 0.62; // コイン直径1.0より一回り大きい直径1.24
 var SKILL_BOX_SIZE = 0.92, SKILL_BOX_HALF = SKILL_BOX_SIZE / 2;
 var BALL_DEFAULTS = { chance: 100, redRate: 10, goldRate: 2 }; // 3色珠本番：各WAVE全滅時100%出現・蒼珠88%/紅珠10%/金珠2%
-var CHARGE_NEED_BY_RARITY = { N: 20, R: 28, SR: 40, SSR: 50 };
+/* スキルチャージ必要枚数（案B・Ver.-73で軽減）。バランス調整は
+   ここ1箇所だけを変更する。通常攻撃用 need（1〜3枚）とは別物。
+   未覚醒 N12／R16／SR24／SSR30、覚醒後 N10／R14／SR21／SSR27 */
+var SKILL_CHARGE_NEED = {
+  normal:   { N: 12, R: 16, SR: 24, SSR: 30 },
+  awakened: { N: 10, R: 14, SR: 21, SSR: 27 }
+};
+var CHARGE_NEED_BY_RARITY = SKILL_CHARGE_NEED.normal;
+var AWAKEN_CHARGE_NEED = SKILL_CHARGE_NEED.awakened;
 var STOCK_MAX = 1;
 
 /* ===== 音声マップ ===== */
@@ -190,7 +198,7 @@ var AWAKEN_COST = {           // 結晶（PTM専用）＋所持銀コイン
   SSR: { crystals: 90, coins: 8000 }
 };
 var AWAKEN_STAT_MULT = { N: 1.50, R: 1.40, SR: 1.35, SSR: 1.30 }; // HP・ATK
-var AWAKEN_CHARGE_NEED = { N: 18, R: 25, SR: 36, SSR: 45 }; // ゲージ約10%軽減
+/* AWAKEN_CHARGE_NEED は冒頭 SKILL_CHARGE_NEED.awakened が正本（Ver.-73） */
 /* 持続+1.5秒の汎用覚醒が付く効果（Ver.2026-12-26-31の左壁・右壁・
    幻影壁・スリップ・フロストブレイクと、Ver.2026-12-26-32の
    クリ率UP・コンボブースト・ダブルカウント・全レーン連動・
@@ -222,64 +230,64 @@ var INITIAL_MISSIONS = [
     gimmick: "ギミック：時限ボム（手前に落として解除！）・波のうねり" },
   { name: "荒波の艦隊戦", level: "中級", difficulty: "sea_middle", area: 2, exp: 240,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "ギミック：時限ボム・波のうねり（4ラウンド）" },
+    gimmick: "ギミック：時限ボム・波のうねり（3ラウンド）" },
   { name: "深海の海賊王", level: "上級", difficulty: "sea_upper", area: 2, exp: 340,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "ギミック：時限ボム・ボス怒りENRAGED!!・波のうねり（5ラウンド）" },
+    gimmick: "ギミック：時限ボム・ボス怒りENRAGED!!・波のうねり（3ラウンド）" },
   { name: "溶岩の回廊", level: "初級", difficulty: "volcano_beginner", area: 3, exp: 200,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
     gimmick: "推奨属性：水・光／ギミック：マグマ玉（熱いうちに落として解除！）・噴火揺れ" },
   { name: "黒曜石の祭壇", level: "中級", difficulty: "volcano_middle", area: 3, exp: 300,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：水・光／ギミック：マグマ玉・噴火揺れ（4ラウンド）" },
+    gimmick: "推奨属性：水・光／ギミック：マグマ玉・噴火揺れ（3ラウンド）" },
   { name: "灼熱の古龍殿", level: "上級", difficulty: "volcano_upper", area: 3, exp: 420,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：水・光／ギミック：マグマ玉・噴火揺れ・ボス灼熱覚醒OVERHEAT!!（5ラウンド）" },
+    gimmick: "推奨属性：水・光／ギミック：マグマ玉・噴火揺れ・ボス灼熱覚醒OVERHEAT!!（3ラウンド）" },
   { name: "月明かりの雪道", level: "初級", difficulty: "snow_beginner", area: 4, exp: 240,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
     gimmick: "推奨属性：火・光／ギミック：凍結（6枚投入で氷結クラッシュ！）・満月（最終WAVE）" },
   { name: "オーロラの石柱群", level: "中級", difficulty: "snow_middle", area: 4, exp: 360,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：火・光／ギミック：凍結・満月・雪崩（4ラウンド）" },
+    gimmick: "推奨属性：火・光／ギミック：凍結・満月・雪崩（3ラウンド）" },
   { name: "満月の狼王座", level: "上級", difficulty: "snow_upper", area: 4, exp: 500,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：火・光／ギミック：凍結・満月・雪崩・ボス永続満月（5ラウンド）" },
+    gimmick: "推奨属性：火・光／ギミック：凍結・満月・雪崩・ボス永続満月（3ラウンド）" },
   { name: "木漏れ日の獣道", level: "初級", difficulty: "forest_beginner", area: 5, exp: 280,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
     gimmick: "推奨属性：火・光／ギミック：ツタの絡みつき・胞子ポッド（手前に落として弾けさせよう！）" },
   { name: "大樹の迷宮", level: "中級", difficulty: "forest_middle", area: 5, exp: 420,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：火・光／ギミック：ツタの絡みつき・胞子ポッド（4ラウンド）" },
+    gimmick: "推奨属性：火・光／ギミック：ツタの絡みつき・胞子ポッド（3ラウンド）" },
   { name: "世界樹の玉座", level: "上級", difficulty: "forest_upper", area: 5, exp: 580,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：火・光／ギミック：ツタ・胞子ポッド・ボスOVERGROWTH!!（5ラウンド）" },
+    gimmick: "推奨属性：火・光／ギミック：ツタ・胞子ポッド・ボスOVERGROWTH!!（3ラウンド）" },
   { name: "砂塵の参道", level: "初級", difficulty: "desert_beginner", area: 6, exp: 320,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
     gimmick: "推奨属性：水・闇／ギミック：砂嵐（横風に注意！）・呪いのスカラベ玉" },
   { name: "黄金のピラミッド", level: "中級", difficulty: "desert_middle", area: 6, exp: 480,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：水・闇／ギミック：砂嵐・呪いのスカラベ玉（4ラウンド）" },
+    gimmick: "推奨属性：水・闇／ギミック：砂嵐・呪いのスカラベ玉（3ラウンド）" },
   { name: "太陽王の玄室", level: "上級", difficulty: "desert_upper", area: 6, exp: 660,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：水・闇／ギミック：砂嵐・スカラベ玉・ボスSANDSTORM!!（5ラウンド）" },
+    gimmick: "推奨属性：水・闇／ギミック：砂嵐・スカラベ玉・ボスSANDSTORM!!（3ラウンド）" },
   { name: "雲海の回廊", level: "初級", difficulty: "sky_beginner", area: 7, exp: 360,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
     gimmick: "推奨属性：闇・水／ギミック：落雷（予告レーンから逃げよう！）・帯電タイム" },
   { name: "雷雲の闘技場", level: "中級", difficulty: "sky_middle", area: 7, exp: 540,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：闇・水／ギミック：落雷・帯電タイム（4ラウンド）" },
+    gimmick: "推奨属性：闇・水／ギミック：落雷・帯電タイム（3ラウンド）" },
   { name: "蒼穹の雷神殿", level: "上級", difficulty: "sky_upper", area: 7, exp: 740,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：闇・水／ギミック：落雷・帯電タイム・ボスOVERDRIVE!!（5ラウンド）" },
+    gimmick: "推奨属性：闇・水／ギミック：落雷・帯電タイム・ボスOVERDRIVE!!（3ラウンド）" },
   { name: "暗黒の城門", level: "初級", difficulty: "castle_beginner", area: 8, exp: 400,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
     gimmick: "推奨属性：光／ギミック：重力異変・暗黒オーブ（手前に落として浄化！）" },
   { name: "虚無の玉座前", level: "中級", difficulty: "castle_middle", area: 8, exp: 600,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：光／ギミック：重力異変・暗黒オーブ（4ラウンド）" },
+    gimmick: "推奨属性：光／ギミック：重力異変・暗黒オーブ（3ラウンド）" },
   { name: "終焉の祭壇", level: "上級", difficulty: "castle_upper", area: 8, exp: 820,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：光／ギミック：重力異変・暗黒オーブ・ラスボスECLIPSE!!（5ラウンド）" }
+    gimmick: "推奨属性：光／ギミック：重力異変・暗黒オーブ・ラスボスECLIPSE!!（3ラウンド）" }
 ];
 /* 3色珠ドロップ（全12ステージ、Ver.2026-12-25-22）。
    枠の中身はすべてN。蒼枠＝そのエリアの既存N、紅枠・金枠＝箱専用N4体。
@@ -322,6 +330,11 @@ var STAGE_BOXES = {
   castle_middle:    { boxes: [ { color:"blue", id:"shadbit" },    { color:"blue", id:"gargoim" },    { color:"red", id:"n_coinie" },      { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
   castle_upper:     { boxes: [ { color:"blue", id:"shadbit" },    { color:"blue", id:"gargoim" },    { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], comp: "eclipti", compRainbow: 500 }
 };
+/* 全24ステージ3WAVE固定（Ver.-73）：W1前哨戦→W2中盤／中ボス
+   （midboss＝スキルBOX確定ドロップ）→W3最終ボス。エリア2〜8の
+   中級（旧4WAVE）・上級（旧5WAVE）は圧縮し、削除WAVE固有の敵は
+   W1／W2へ組み込み済み（図鑑登録漏れなし）。珠補填は battle.js
+   waveBallDropCount（中級W2で2個・上級W2／W3で2個ずつ＝旧総数維持） */
 var STAGE_DIFFICULTY = {
   beginner: {
     label: "初級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.25,
@@ -395,10 +408,8 @@ var STAGE_DIFFICULTY = {
         { slot: 1, id: "yadobarrel", hp: 1900, atk: 325, turn: 20 },
         { slot: 2, id: "penguid",  hp: 2100, atk: 345, turn: 14 } ],
       [ { slot: 0, id: "cocogani", hp: 2600, atk: 395, turn: 17 },
-        { slot: 1, id: "penguid",  hp: 2100, atk: 345, turn: 20 },
-        { slot: 2, id: "cocogani", hp: 2600, atk: 395, turn: 14 } ],
-      [ { slot: 0, id: "penguid",  hp: 2100, atk: 345, turn: 15 },
-        { slot: 1, id: "krakes",   hp: 3600, atk: 500, turn: 18, bomb: 2 } ],
+        { slot: 1, id: "krakes",   hp: 3600, atk: 500, turn: 18, bomb: 2, midboss: true },
+        { slot: 2, id: "penguid",  hp: 2100, atk: 345, turn: 14 } ],
       [ { slot: 1, id: "leviard",  hp: 5800, atk: 605, turn: 18, boss: true },
         { slot: 2, id: "cocogani", hp: 2600, atk: 395, turn: 15 } ]
     ]
@@ -410,12 +421,8 @@ var STAGE_DIFFICULTY = {
         { slot: 1, id: "cocogani", hp: 3200, atk: 580, turn: 19 },
         { slot: 2, id: "penguid",  hp: 2400, atk: 500, turn: 17 } ],
       [ { slot: 0, id: "cocogani", hp: 3200, atk: 580, turn: 16 },
-        { slot: 1, id: "penguid",  hp: 2400, atk: 500, turn: 20 },
-        { slot: 2, id: "cocogani", hp: 3200, atk: 580, turn: 14 } ],
-      [ { slot: 1, id: "krakes",   hp: 5200, atk: 700, turn: 18, bomb: 3 },
-        { slot: 2, id: "penguid",  hp: 2400, atk: 500, turn: 15 } ],
-      [ { slot: 0, id: "penguid",  hp: 2400, atk: 500, turn: 14 },
-        { slot: 2, id: "cocogani", hp: 3200, atk: 580, turn: 17 } ],
+        { slot: 1, id: "krakes",   hp: 5200, atk: 700, turn: 18, bomb: 3, midboss: true },
+        { slot: 2, id: "penguid",  hp: 2400, atk: 500, turn: 14 } ],
       [ { slot: 0, id: "penguid",  hp: 2400, atk: 500, turn: 15 },
         { slot: 1, id: "leviard",  hp: 7680, atk: 840, turn: 18, boss: true, bomb: 2, enrage: true },
         { slot: 2, id: "cocogani", hp: 3200, atk: 580, turn: 14 } ]
@@ -447,10 +454,8 @@ var STAGE_DIFFICULTY = {
         { slot: 1, id: "sumibozu",   hp: 2000, atk: 295, turn: 19 },
         { slot: 2, id: "magmadon",   hp: 2300, atk: 320, turn: 16 } ],
       [ { slot: 0, id: "obsiknight", hp: 2600, atk: 365, turn: 17 },
-        { slot: 1, id: "magmadon",   hp: 2300, atk: 320, turn: 20 },
-        { slot: 2, id: "obsiknight", hp: 2600, atk: 365, turn: 14 } ],
-      [ { slot: 0, id: "magmadon",   hp: 2300, atk: 320, turn: 15 },
-        { slot: 1, id: "helberos",   hp: 3300, atk: 460, turn: 18, bomb: 3 } ],
+        { slot: 1, id: "helberos",   hp: 3300, atk: 460, turn: 18, bomb: 3, midboss: true },
+        { slot: 2, id: "magmadon",   hp: 2300, atk: 320, turn: 14 } ],
       [ { slot: 1, id: "volgadra",   hp: 5550, atk: 560, turn: 18, boss: true, bomb: 3 },
         { slot: 2, id: "obsiknight", hp: 2600, atk: 365, turn: 15 } ]
     ]
@@ -462,12 +467,8 @@ var STAGE_DIFFICULTY = {
         { slot: 1, id: "obsiknight", hp: 3500, atk: 580, turn: 19 },
         { slot: 2, id: "magmadon",   hp: 2600, atk: 495, turn: 17 } ],
       [ { slot: 0, id: "obsiknight", hp: 3500, atk: 580, turn: 16 },
-        { slot: 1, id: "magmadon",   hp: 2600, atk: 495, turn: 20 },
-        { slot: 2, id: "obsiknight", hp: 3500, atk: 580, turn: 14 } ],
-      [ { slot: 1, id: "helberos",   hp: 4800, atk: 700, turn: 18, bomb: 4 },
-        { slot: 2, id: "magmadon",   hp: 2600, atk: 495, turn: 15 } ],
-      [ { slot: 0, id: "magmadon",   hp: 2600, atk: 495, turn: 14 },
-        { slot: 2, id: "obsiknight", hp: 3500, atk: 580, turn: 18 } ],
+        { slot: 1, id: "helberos",   hp: 4800, atk: 700, turn: 18, bomb: 4, midboss: true },
+        { slot: 2, id: "magmadon",   hp: 2600, atk: 495, turn: 14 } ],
       [ { slot: 0, id: "magmadon",   hp: 2600, atk: 495, turn: 15 },
         { slot: 1, id: "volgadra",   hp: 8000, atk: 840, turn: 18, boss: true, bomb: 4, overheat: true },
         { slot: 2, id: "obsiknight", hp: 3500, atk: 580, turn: 14 } ]
@@ -495,10 +496,8 @@ var STAGE_DIFFICULTY = {
         { slot: 1, id: "tsurarako",  hp: 2200,  atk: 275, turn: 19 },
         { slot: 2, id: "snowhammer", hp: 3200, atk: 310, turn: 14 } ],
       [ { slot: 0, id: "lunaowl",    hp: 3800, atk: 300, turn: 17 },
-        { slot: 1, id: "snowhammer", hp: 3200, atk: 310, turn: 20 },
-        { slot: 2, id: "tsurarako",  hp: 3800,  atk: 275, turn: 14 } ],
-      [ { slot: 0, id: "snowhammer", hp: 3200, atk: 310, turn: 15 },
-        { slot: 1, id: "frostia",    hp: 4200, atk: 435, turn: 18 } ],
+        { slot: 1, id: "frostia",    hp: 4200, atk: 435, turn: 18, midboss: true },
+        { slot: 2, id: "snowhammer", hp: 3200, atk: 310, turn: 14 } ],
       [ { slot: 1, id: "lunafenrir", hp: 7000, atk: 530, turn: 18, boss: true },
         { slot: 2, id: "lunaowl",    hp: 3800, atk: 300, turn: 15 } ]
     ]
@@ -509,14 +508,9 @@ var STAGE_DIFFICULTY = {
       [ { slot: 0, id: "snowhammer", hp: 3600, atk: 460, turn: 15 },
         { slot: 1, id: "lunaowl",    hp: 4400, atk: 445, turn: 19 },
         { slot: 2, id: "snowhammer", hp: 3600, atk: 460, turn: 17 } ],
-      [ { slot: 0, id: "lunaowl",    hp: 4400, atk: 445, turn: 16 },
-        { slot: 1, id: "frostia",    hp: 5600, atk: 590, turn: 20 },
-        { slot: 2, id: "tsurarako",  hp: 2800, atk: 480, turn: 14 } ],
-      [ { slot: 0, id: "frostia",    hp: 6200, atk: 630, turn: 18 },
+      [ { slot: 0, id: "tsurarako",  hp: 2800, atk: 480, turn: 14 },
+        { slot: 1, id: "frostia",    hp: 6200, atk: 630, turn: 18, midboss: true },
         { slot: 2, id: "snowhammer", hp: 3600, atk: 460, turn: 15 } ],
-      [ { slot: 0, id: "snowhammer", hp: 3600, atk: 460, turn: 14 },
-        { slot: 1, id: "lunaowl",    hp: 4400, atk: 445, turn: 17 },
-        { slot: 2, id: "frostia",    hp: 5600, atk: 590, turn: 19 } ],
       [ { slot: 0, id: "lunaowl",    hp: 4400, atk: 445, turn: 15 },
         { slot: 1, id: "lunafenrir", hp: 8200, atk: 780, turn: 18, boss: true, moonrage: true },
         { slot: 2, id: "snowhammer", hp: 3600, atk: 460, turn: 14 } ]
@@ -543,9 +537,8 @@ var STAGE_DIFFICULTY = {
         { slot: 1, id: "tsutamaru",  hp: 2300, atk: 320, turn: 20 },
         { slot: 2, id: "kinoking",   hp: 2500, atk: 340, turn: 14 } ],
       [ { slot: 0, id: "dryad",      hp: 3000, atk: 380, turn: 17 },
-        { slot: 2, id: "kinoking",   hp: 3200, atk: 400, turn: 20 } ],
-      [ { slot: 0, id: "treantlord", hp: 4600, atk: 520, turn: 18, bomb: 2 },
-        { slot: 2, id: "dryad",      hp: 3000, atk: 380, turn: 15 } ],
+        { slot: 1, id: "treantlord", hp: 4600, atk: 520, turn: 18, bomb: 2, midboss: true },
+        { slot: 2, id: "kinoking",   hp: 3200, atk: 400, turn: 14 } ],
       [ { slot: 1, id: "yggdrasiln", hp: 8200, atk: 620, turn: 18, boss: true, bomb: 3 },
         { slot: 2, id: "kinoking",   hp: 3200, atk: 400, turn: 15 } ]
     ]
@@ -556,13 +549,9 @@ var STAGE_DIFFICULTY = {
       [ { slot: 0, id: "kinoking",   hp: 3400, atk: 500, turn: 15 },
         { slot: 1, id: "dryad",      hp: 3600, atk: 520, turn: 19 },
         { slot: 2, id: "treantlord", hp: 3800, atk: 540, turn: 17 } ],
-      [ { slot: 0, id: "dryad",      hp: 3600, atk: 520, turn: 16 },
-        { slot: 1, id: "kinoking",   hp: 3400, atk: 500, turn: 20 },
-        { slot: 2, id: "mosslin",    hp: 3000, atk: 470, turn: 14 } ],
-      [ { slot: 0, id: "treantlord", hp: 5600, atk: 680, turn: 18, bomb: 3 },
+      [ { slot: 0, id: "mosslin",    hp: 3000, atk: 470, turn: 14 },
+        { slot: 1, id: "treantlord", hp: 5600, atk: 680, turn: 18, bomb: 3, midboss: true },
         { slot: 2, id: "tsutamaru",  hp: 3000, atk: 480, turn: 15 } ],
-      [ { slot: 0, id: "yggdrasiln", hp: 6200, atk: 760, turn: 18, bomb: 2 },
-        { slot: 2, id: "dryad",      hp: 3600, atk: 520, turn: 15 } ],
       [ { slot: 0, id: "treantlord", hp: 3800, atk: 540, turn: 15 },
         { slot: 1, id: "yggdrasiln", hp: 9800, atk: 840, turn: 18, boss: true, bomb: 4, overgrowth: true },
         { slot: 2, id: "kinoking",   hp: 3400, atk: 500, turn: 14 } ]
@@ -588,10 +577,9 @@ var STAGE_DIFFICULTY = {
       [ { slot: 0, id: "snatch",     hp: 2200, atk: 320, turn: 16 },
         { slot: 1, id: "sabotenda",  hp: 2400, atk: 335, turn: 20 },
         { slot: 2, id: "scarabeus",  hp: 2600, atk: 355, turn: 14 } ],
-      [ { slot: 0, id: "anubion",    hp: 3100, atk: 400, turn: 17 },
-        { slot: 2, id: "scarabeus",  hp: 3000, atk: 390, turn: 20 } ],
-      [ { slot: 0, id: "sphinxa",    hp: 4800, atk: 545, turn: 18, bomb: 2 },
-        { slot: 2, id: "anubion",    hp: 3100, atk: 400, turn: 15 } ],
+      [ { slot: 0, id: "anubion",   hp: 3100, atk: 400, turn: 17 },
+        { slot: 1, id: "sphinxa",   hp: 4800, atk: 545, turn: 18, bomb: 2, midboss: true },
+        { slot: 2, id: "scarabeus", hp: 3000, atk: 390, turn: 14 } ],
       [ { slot: 1, id: "pharaohdra", hp: 9400, atk: 680, turn: 18, boss: true, bomb: 3 },
         { slot: 2, id: "scarabeus",  hp: 3000, atk: 390, turn: 15 } ]
     ]
@@ -602,13 +590,9 @@ var STAGE_DIFFICULTY = {
       [ { slot: 0, id: "scarabeus",  hp: 3500, atk: 525, turn: 15 },
         { slot: 1, id: "anubion",    hp: 3700, atk: 545, turn: 19 },
         { slot: 2, id: "sphinxa",    hp: 3900, atk: 565, turn: 17 } ],
-      [ { slot: 0, id: "anubion",    hp: 3700, atk: 545, turn: 16 },
-        { slot: 1, id: "scarabeus",  hp: 3500, atk: 525, turn: 20 },
-        { slot: 2, id: "snatch",     hp: 3100, atk: 490, turn: 14 } ],
-      [ { slot: 0, id: "sphinxa",    hp: 5800, atk: 705, turn: 18, bomb: 3 },
-        { slot: 2, id: "sabotenda",  hp: 3100, atk: 500, turn: 15 } ],
-      [ { slot: 0, id: "pharaohdra", hp: 6400, atk: 785, turn: 18, bomb: 2 },
-        { slot: 2, id: "anubion",    hp: 3700, atk: 545, turn: 15 } ],
+      [ { slot: 0, id: "snatch",    hp: 3100, atk: 490, turn: 14 },
+        { slot: 1, id: "sphinxa",   hp: 5800, atk: 705, turn: 18, bomb: 3, midboss: true },
+        { slot: 2, id: "sabotenda", hp: 3100, atk: 500, turn: 15 } ],
       [ { slot: 0, id: "sphinxa",    hp: 3900, atk: 565, turn: 15 },
         { slot: 1, id: "pharaohdra", hp: 11200, atk: 900, turn: 18, boss: true, bomb: 4, sandstorm: true },
         { slot: 2, id: "scarabeus",  hp: 3500, atk: 525, turn: 14 } ]
@@ -634,9 +618,8 @@ var STAGE_DIFFICULTY = {
         { slot: 1, id: "kumoppi",      hp: 2550, atk: 355, turn: 20 },
         { slot: 2, id: "valkyria",     hp: 2750, atk: 375, turn: 14 } ],
       [ { slot: 0, id: "thunderdrake", hp: 3250, atk: 425, turn: 17 },
-        { slot: 2, id: "valkyria",     hp: 3350, atk: 420, turn: 20 } ],
-      [ { slot: 0, id: "raijinger",    hp: 5200, atk: 580, turn: 18 },
-        { slot: 2, id: "thunderdrake", hp: 3250, atk: 425, turn: 15 } ],
+        { slot: 1, id: "raijinger",    hp: 5200, atk: 580, turn: 18, midboss: true },
+        { slot: 2, id: "valkyria",     hp: 3350, atk: 420, turn: 14 } ],
       [ { slot: 1, id: "zeusdrag",     hp: 10400, atk: 740, turn: 18, boss: true },
         { slot: 2, id: "valkyria",     hp: 3350, atk: 420, turn: 15 } ]
     ]
@@ -647,16 +630,12 @@ var STAGE_DIFFICULTY = {
       [ { slot: 0, id: "valkyria",     hp: 3650, atk: 555, turn: 15 },
         { slot: 1, id: "thunderdrake", hp: 3850, atk: 575, turn: 19 },
         { slot: 2, id: "raijinger",    hp: 4050, atk: 595, turn: 17 } ],
-      [ { slot: 0, id: "thunderdrake", hp: 3850, atk: 575, turn: 16 },
-        { slot: 1, id: "valkyria",     hp: 3850, atk: 575, turn: 20 },
-        { slot: 2, id: "pikabot",      hp: 3250, atk: 520, turn: 14 } ],
-      [ { slot: 0, id: "raijinger",    hp: 6100, atk: 740, turn: 18 },
-        { slot: 2, id: "kumoppi",      hp: 3250, atk: 530, turn: 15 } ],
-      [ { slot: 0, id: "zeusdrag",     hp: 6800, atk: 825, turn: 18 },
-        { slot: 2, id: "thunderdrake", hp: 3850, atk: 575, turn: 15 } ],
-      [ { slot: 0, id: "raijinger",    hp: 4050, atk: 595, turn: 15 },
-        { slot: 1, id: "zeusdrag",     hp: 12400, atk: 960, turn: 18, boss: true, overdrive: true },
-        { slot: 2, id: "valkyria",     hp: 3650, atk: 555, turn: 14 } ]
+      [ { slot: 0, id: "pikabot",   hp: 3250, atk: 520, turn: 14 },
+        { slot: 1, id: "raijinger", hp: 6100, atk: 740, turn: 18, midboss: true },
+        { slot: 2, id: "kumoppi",   hp: 3250, atk: 530, turn: 15 } ],
+      [ { slot: 0, id: "raijinger", hp: 4050, atk: 595, turn: 15 },
+        { slot: 1, id: "zeusdrag",  hp: 12400, atk: 960, turn: 18, boss: true, overdrive: true },
+        { slot: 2, id: "valkyria",  hp: 3650, atk: 555, turn: 14 } ]
     ]
   },
   /* ===== エリア8「終焉の暗黒城」（Ver.1.1 Phase3） =====
@@ -680,9 +659,8 @@ var STAGE_DIFFICULTY = {
         { slot: 1, id: "gargoim",     hp: 2700, atk: 375, turn: 20 },
         { slot: 2, id: "deathknight", hp: 2900, atk: 395, turn: 14 } ],
       [ { slot: 0, id: "chaoswitch",  hp: 3400, atk: 450, turn: 17 },
-        { slot: 2, id: "deathknight", hp: 3500, atk: 445, turn: 20 } ],
-      [ { slot: 0, id: "eclipti",     hp: 5500, atk: 615, turn: 18, bomb: 2 },
-        { slot: 2, id: "chaoswitch",  hp: 3400, atk: 450, turn: 15 } ],
+        { slot: 1, id: "eclipti",     hp: 5500, atk: 615, turn: 18, bomb: 2, midboss: true },
+        { slot: 2, id: "deathknight", hp: 3500, atk: 445, turn: 14 } ],
       [ { slot: 1, id: "eclipsedrag", hp: 11800, atk: 800, turn: 18, boss: true, bomb: 3 },
         { slot: 2, id: "deathknight", hp: 3500, atk: 445, turn: 15 } ]
     ]
@@ -693,13 +671,9 @@ var STAGE_DIFFICULTY = {
       [ { slot: 0, id: "deathknight", hp: 3800, atk: 585, turn: 15 },
         { slot: 1, id: "chaoswitch",  hp: 4000, atk: 605, turn: 19 },
         { slot: 2, id: "eclipti",     hp: 4200, atk: 625, turn: 17 } ],
-      [ { slot: 0, id: "chaoswitch",  hp: 4000, atk: 605, turn: 16 },
-        { slot: 1, id: "deathknight", hp: 4000, atk: 605, turn: 20 },
-        { slot: 2, id: "shadbit",     hp: 3400, atk: 550, turn: 14 } ],
-      [ { slot: 0, id: "eclipti",     hp: 6400, atk: 775, turn: 18, bomb: 3 },
-        { slot: 2, id: "gargoim",     hp: 3400, atk: 560, turn: 15 } ],
-      [ { slot: 0, id: "eclipsedrag", hp: 7200, atk: 865, turn: 18, bomb: 2 },
-        { slot: 2, id: "chaoswitch",  hp: 4000, atk: 605, turn: 15 } ],
+      [ { slot: 0, id: "shadbit", hp: 3400, atk: 550, turn: 14 },
+        { slot: 1, id: "eclipti", hp: 6400, atk: 775, turn: 18, bomb: 3, midboss: true },
+        { slot: 2, id: "gargoim", hp: 3400, atk: 560, turn: 15 } ],
       [ { slot: 0, id: "eclipti",     hp: 4200, atk: 625, turn: 15 },
         { slot: 1, id: "eclipsedrag", hp: 14500, atk: 1020, turn: 18, boss: true, bomb: 4, eclipse: true },
         { slot: 2, id: "deathknight", hp: 3800, atk: 585, turn: 14 } ]
@@ -745,7 +719,7 @@ var GUIDE_NAME = "コレット先生";
 var GUIDE_TIPS = [
   "コインは<b>タップ連打</b>でどんどん落とせるのよ♪ <b>時間凍結中</b>だけ<b>0.5秒長押し</b>で自動連打もできるから覚えておいてね！",
   "敵のカウントが<b>0</b>になると<b>敵の攻撃中</b>になるよ。その間はコイン投入も<b>スキル発動もロック</b>されるから、カウントが減る前にスキルを使い切っておこうね♪",
-  "スキルは<b>レア度別の枚数</b>（N20／R28／SR40／SSR50枚）でゲージが満タンになるよ！<b>スキルBOX</b>を落とせば、通常・PTMとも落ちたレーンの味方だけが発動可能で、PTMでは次の階へも持ち越せる♪ 上限は<b>1回分</b>だから、溜まったらどんどん使おうね！",
+  "スキルは<b>レア度別の枚数</b>（N12／R16／SR24／SSR30枚、覚醒後はN10／R14／SR21／SSR27枚）でゲージが満タンになるよ！<b>スキルBOX</b>を落とせば、通常・PTMとも落ちたレーンの味方だけが発動可能で、PTMでは次の階へも持ち越せる♪ 上限は<b>1回分</b>だから、溜まったらどんどん使おうね！",
   "エリア2の<b>時限ボム</b>は、手前に落とせば<b>スキルストック＋1＆敵全体ダメージ</b>の大チャンスになるのよ♪",
   "エリア3の<b>マグマ玉</b>は熱いうちに手前へ落とそう！冷えて<b>黒曜石</b>になると盤面を塞いじゃうから気をつけてね！",
   "<b>ココガニ</b>と<b>オブシナイト</b>を倒すと、普段の<b>1.5倍（8枚）</b>のコインが手に入るのよ♪ 見かけたら積極的に狙おう！",
@@ -825,6 +799,7 @@ window.CPC.DATA = {
   SKILL_BOX_SIZE: SKILL_BOX_SIZE,
   SKILL_BOX_HALF: SKILL_BOX_HALF,
   BALL_DEFAULTS: BALL_DEFAULTS,
+  SKILL_CHARGE_NEED: SKILL_CHARGE_NEED,
   CHARGE_NEED_BY_RARITY: CHARGE_NEED_BY_RARITY,
   STOCK_MAX: STOCK_MAX,
   SAMPLE_URLS: SAMPLE_URLS,

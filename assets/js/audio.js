@@ -91,7 +91,11 @@ function bindVoiceSource(entry, source) {
    バトルBGMと極端な音量差を出さない）。撤退・リザルト遷移でも
    基準は不変。SEマスターは同版で0.9→0.72（確定SEの個別
    レシピ・パラメータは不変、マスター比率だけ調整） */
-var bgmGain = null, bgmDucked = false;
+/* Ver.-73：全曲共通ゲインは廃止。bgmBus は音量1固定の合流点
+   （後段リミッターへ）で、実際の音量・フェードは曲（要素）ごとの
+   個別ゲイン el._bgmGainNode だけで決める。新曲のフェードインで
+   旧曲まで一緒に持ち上がる二重再生を構造的に起こさない */
+var bgmBus = null, bgmDucked = false;
 var BGM_DUCK_FACTOR = 0.78;
 var SE_MASTER_GAIN = 0.72;
 /* AudioContext復帰・ゾンビ検知の状態 */
@@ -359,7 +363,7 @@ function playSample(name, vol, rate, opts) {
    従来の約1.4倍（0.50〜0.67帯）へ引き上げ、SEマスター0.72と
    合わせてBGMがSEに埋もれないバランスにした。BGMピークは
    全曲0dBFS・平均約-14.5dBのため、最大ゲイン0.67でも
-   ピーク約-3.5dBで、bgmGain後段の緩いリミッター
+   ピーク約-3.5dBで、BGM合流バス後段の緩いリミッター
    （-6dB・4:1）とSE側リミッター／コンプレッサーで
    合算クリッピングを防ぐ。
    鳴らし方は軽量AAC版をaudio要素で再生する方式に統一した
@@ -374,18 +378,25 @@ var BGM_VOL = D.BGM_VOL;
    Steel Beneath the Aurora（bgm12）。常に最大1曲・鳴らす曲だけ
    取得の軽量仕様は従来通り */
 
-/* ===== BGM遷移の世代管理（Ver.2026-12-26-30） =====
+/* ===== BGM遷移の世代管理（Ver.2026-12-26-30、-73で二重再生根治） =====
    「現在ターゲット曲キー（currentBgmId：ロード待機・遅延開始・
    フェード中を含む）」と「再生要求の世代ID（bgmGen）」をここで
    一元管理する。同じ曲が再生中／ロード待機中／フェードイン中／
-   遅延開始待ちの間は再play・巻き戻しを一切しない。曲切替・停止・
-   ミュートは波形を即止めせず、GainNode（直接再生時は要素volume）で
-   150msフェードアウトしてから pause／巻き戻しし、新曲は音量0から
-   実際に鳴り始めた瞬間に180msフェードインする。遷移中に次の要求が
-   来たらターゲットだけを最新へ差し替え、古い世代のコールバックは
-   破棄する（鳴るのは常に最新の要求曲1曲だけ）。初回アンロック
-   （ensureAudioReady→onAudioRunning→startDesiredBgm）も同じ入口を
-   通るため、再生開始済み・ロード中の曲を頭からやり直さない */
+   遅延開始待ちの間は再play・巻き戻しを一切しない。
+   Ver.-73：音量は曲（再生インスタンス）ごとの個別ゲインへ分離し、
+   トラック切替・停止時は旧曲をその場で個別ゲイン0＋muted＋
+   pause＋巻き戻しで即時隔離してから新曲を開始する（旧曲の
+   フェードアウト完了待ちで新曲開始を遅らせない＝iOSの
+   ジェスチャー内開始も保つ）。世代トークン（bgmGen／inst.gen）で
+   非同期 play()・フェード・遅延タイマーの古いコールバックによる
+   旧曲復活を遮断し、2曲が同時に鳴る瞬間をゼロにする。
+   WARNING前・クリア確定の意図的フェードアウト（fadeOutBgm）と
+   ミュートは、次曲が始まっていない間だけ個別ゲインで滑らかに
+   下げ、途中で切替要求が来たら即時隔離へ切り替える。新曲は
+   音量0から実際に鳴り始めた瞬間に180msフェードインする。
+   初回アンロック（ensureAudioReady→onAudioRunning→
+   startDesiredBgm）も同じ入口を通るため、再生開始済み・
+   ロード中の曲を頭からやり直さない */
 var currentBgmId = null; // ターゲット曲キー（起動時に呼び出し側がメニュー曲／再開バトル曲を決める。つづきから再開時は空のまま）
 var bgmInstance = null;    // { id, asset, kind:"element", el, gen, playPending }
 var bgmGen = 0;            // 再生要求の世代ID（新しい要求ごとに+1）
@@ -397,7 +408,7 @@ var bgmPendingTimer = null; // 遅延開始タイマー（クリア曲を効果�
 var bgmRampTimer = null;    // 直接再生時の要素volumeランプ
 var bgmElRetryTimer = null; // 要素再生の読み込み再試行タイマー
 var bgmFadeTimer = null;    // フェード完了コールバック用タイマー
-var bgmGainFade = null;     // { from, to, startAt, ms } 進行中フェードの推定値計算用
+/* 進行中フェードの推定値は要素ごと el._bgmFade に持つ（Ver.-73） */
 var bgmFadeTarget = null, bgmFadeEndsAt = 0; // 同目標フェードの再始動防止用
 var bgmEls = {}, bgmElRetries = {};
 var audioStarted = false, audioGestureSeen = false;
@@ -414,85 +425,118 @@ function clearBgmFadeTimers() {
   if (bgmRampTimer) { clearInterval(bgmRampTimer); bgmRampTimer = null; }
   if (bgmFadeTimer) { clearTimeout(bgmFadeTimer); bgmFadeTimer = null; }
 }
+/* 旧曲の即時隔離（Ver.-73）：個別ゲインをその場で0へ落とし、
+   muted＋pause（必要なら巻き戻し）まで同期的に済ませる。
+   非同期 play() が後から解決しても、世代トークン判定と
+   playing イベント・ウォッチドッグで止め直すため復活しない */
+function silenceBgmElementGain(el) {
+  if (!el) return;
+  el._bgmFade = null;
+  if (el._bgmGainNode && audioCtx) {
+    try {
+      var now = audioCtx.currentTime;
+      el._bgmGainNode.gain.cancelScheduledValues(now);
+      el._bgmGainNode.gain.setValueAtTime(0, now);
+    } catch (e) { try { el._bgmGainNode.gain.value = 0; } catch (e2) {} }
+  }
+}
 function pauseBgmElement(el, rewind) {
+  if (!el) return;
+  silenceBgmElementGain(el);
+  try { el.muted = true; } catch (e) {}
   try { el.pause(); } catch (e) {}
   if (rewind) { try { el.currentTime = 0; } catch (e) {} }
   /* Web Audio経由（iPhoneで音量を効かせる経路）の要素は volume を
-     1に保ち、音量は bgmGain だけで決める。直接再生の要素だけ
+     1に保ち、音量は個別ゲインだけで決める。直接再生の要素だけ
      補助として volume=0 にする（iPhoneでは効かないため停止が本命） */
   try { el.volume = el._bgmRouted ? 1 : 0; } catch (e) {}
 }
-/* BGM要素を Web Audio の bgmGain 経由にする。iPhone（iOS Safari／
-   PWA）は audio要素の volume 指定が効かないため、フェードと
-   メニュー中の音量ダウン（ダッキング）を実機で効かせるには
-   この経路が必要。同一オリジンの素材なので MediaElementSource で
-   取得できる。失敗した環境では従来の直接再生＋volume指定へ
-   自動で戻る。要素は1回だけ接続でき、Context再構築時は要素ごと
-   作り直す */
+/* BGM要素を Web Audio 経由にする。iPhone（iOS Safari／PWA）は
+   audio要素の volume 指定が効かないため、フェードとメニュー中の
+   音量ダウン（ダッキング）を実機で効かせるにはこの経路が必要。
+   Ver.-73：要素ごとに個別ゲイン（初期値0）を作り、音量1固定の
+   bgmBus→リミッターへ合流させる。同一オリジンの素材なので
+   MediaElementSource で取得できる。失敗した環境では従来の
+   直接再生＋volume指定へ自動で戻る。要素は1回だけ接続でき、
+   Context再構築時は要素ごと作り直す */
 function routeBgmElement(el) {
   if (!el) return false;
   if (el._bgmRouted) return true;
-  if (!audioCtx || !bgmGain ||
+  if (!audioCtx || !bgmBus ||
       typeof audioCtx.createMediaElementSource !== "function") return false;
   try {
     var src = audioCtx.createMediaElementSource(el);
-    src.connect(bgmGain);
+    var gain = audioCtx.createGain();
+    gain.gain.value = 0; // 個別ゲインは無音から。フェードインで上げる
+    src.connect(gain);
+    gain.connect(bgmBus);
     el._bgmRouted = true;
     el._bgmSource = src;
+    el._bgmGainNode = gain;
     try { el.volume = 1; } catch (e) {}
     return true;
   } catch (e) { return false; }
 }
-/* 進行中フェードの現在値推定。cancelScheduledValues 後は
+/* 進行中フェードの現在値推定（要素ごと）。cancelScheduledValues 後は
    gain.value が自動化前の値へ戻る環境があるため、フェード開始時に
    記録した from/to/開始時刻から線形補間で現在値を求め、逆向き
    フェードでも音量が跳ねないようにする */
-function currentBgmGainValue() {
-  if (!bgmGain) return 0;
-  if (bgmGainFade && audioCtx) {
-    var p = (audioCtx.currentTime - bgmGainFade.startAt) * 1000 /
-      Math.max(1, bgmGainFade.ms);
-    if (p >= 1) return bgmGainFade.to;
-    if (p > 0) return bgmGainFade.from +
-      (bgmGainFade.to - bgmGainFade.from) * p;
-    return bgmGainFade.from;
+function currentBgmGainValue(inst) {
+  inst = inst || bgmInstance;
+  if (!inst || !inst.el || !inst.el._bgmGainNode) return 0;
+  var fade = inst.el._bgmFade;
+  if (fade && audioCtx) {
+    var p = (audioCtx.currentTime - fade.startAt) * 1000 /
+      Math.max(1, fade.ms);
+    if (p >= 1) return fade.to;
+    if (p > 0) return fade.from + (fade.to - fade.from) * p;
+    return fade.from;
   }
-  return bgmGain.gain.value;
+  return inst.el._bgmGainNode.gain.value;
 }
-/* 現在のBGM音量を value へ ms かけて線形フェードし、完了後に
-   done() を1回だけ呼ぶ。Web Audio経由なら bgmGain の自動化を
-   cancelScheduledValues で掃除して現在値から滑らかに動かし、
-   直接再生なら要素volumeを細かく刻む。新しいフェードを始めると
+/* 指定インスタンス（既定は現在）の個別ゲインを value へ ms かけて
+   線形フェードし、完了後に done() を1回だけ呼ぶ。世代が進んで
+   いたら（切替・停止済み）done は呼ばない＝旧曲復活の遮断。
+   直接再生時は要素volumeを細かく刻む。新しいフェードを始めると
    前のフェードの完了コールバックは破棄される（タイマー差し替え） */
-function fadeBgmTo(value, ms, done) {
-  var inst = bgmInstance;
+function fadeBgmTo(value, ms, done, instOverride) {
+  var inst = instOverride || bgmInstance;
   clearBgmFadeTimers();
   var dur = Math.max(30, ms || BGM_FADE_OUT_MS);
   bgmFadeTarget = value; bgmFadeEndsAt = performance.now() + dur;
-  if (inst && inst.el && bgmGain && routeBgmElement(inst.el)) {
+  if (!inst || !inst.el) { if (done) done(); return; }
+  var gen = inst.gen;
+  var stillValid = function () {
+    return bgmInstance === inst && inst.gen === gen &&
+      (value === 0 || inst.id === currentBgmId);
+  };
+  if (bgmBus && routeBgmElement(inst.el)) {
     try { inst.el.volume = 1; } catch (e) {}
     var now = audioCtx.currentTime;
-    var from = currentBgmGainValue();
+    var from = currentBgmGainValue(inst);
     try {
-      bgmGain.gain.cancelScheduledValues(now);
-      bgmGain.gain.setValueAtTime(from, now);
-      bgmGain.gain.linearRampToValueAtTime(value, now + dur / 1000);
-    } catch (e) { try { bgmGain.gain.value = value; } catch (e2) {} }
-    bgmGainFade = { from: from, to: value, startAt: now, ms: dur };
+      inst.el._bgmGainNode.gain.cancelScheduledValues(now);
+      inst.el._bgmGainNode.gain.setValueAtTime(from, now);
+      inst.el._bgmGainNode.gain.linearRampToValueAtTime(value, now + dur / 1000);
+    } catch (e) { try { inst.el._bgmGainNode.gain.value = value; } catch (e2) {} }
+    inst.el._bgmFade = { from: from, to: value, startAt: now, ms: dur };
     if (done) {
       bgmFadeTimer = setTimeout(function () {
         bgmFadeTimer = null;
-        done();
+        if (stillValid()) done();
       }, dur + 25);
     }
     return;
   }
-  bgmGainFade = null;
-  if (!inst || !inst.el) { if (done) done(); return; }
+  inst.el._bgmFade = null;
   var el = inst.el;
   var startVol = el.volume;
   var steps = Math.max(2, Math.round(dur / 15)), step = 0;
   bgmRampTimer = setInterval(function () {
+    if (!stillValid()) {
+      clearInterval(bgmRampTimer); bgmRampTimer = null;
+      return;
+    }
     step++;
     try {
       el.volume = Math.max(0, Math.min(1,
@@ -500,26 +544,38 @@ function fadeBgmTo(value, ms, done) {
     } catch (e) {}
     if (step >= steps) {
       clearInterval(bgmRampTimer); bgmRampTimer = null;
-      if (done) done();
+      if (done && stillValid()) done();
     }
   }, 15);
 }
-/* 音量を即座に value へ置く（新曲開始前の0化など、まだ鳴って
-   いない／止まっている時だけ使う。鳴っている音には使わない） */
-function setBgmGainImmediate(value) {
+/* 指定インスタンスの個別ゲインを即座に value へ置く（新曲開始前の
+   0化など、まだ鳴っていない／止まっている時だけ使う） */
+function setBgmGainImmediate(value, instOverride) {
+  var inst = instOverride || bgmInstance;
   clearBgmFadeTimers();
-  bgmGainFade = null;
-  if (bgmGain && audioCtx) {
+  if (!inst || !inst.el) return;
+  inst.el._bgmFade = null;
+  if (inst.el._bgmGainNode && audioCtx) {
     try {
       var now = audioCtx.currentTime;
-      bgmGain.gain.cancelScheduledValues(now);
-      bgmGain.gain.setValueAtTime(value, now);
-    } catch (e) { try { bgmGain.gain.value = value; } catch (e2) {} }
+      inst.el._bgmGainNode.gain.cancelScheduledValues(now);
+      inst.el._bgmGainNode.gain.setValueAtTime(value, now);
+    } catch (e) { try { inst.el._bgmGainNode.gain.value = value; } catch (e2) {} }
   }
-  var inst = bgmInstance;
-  if (inst && inst.el && !inst.el._bgmRouted) {
+  if (!inst.el._bgmRouted) {
     try { inst.el.volume = Math.max(0, Math.min(1, value)); } catch (e) {}
   }
+}
+/* 現在インスタンスを即時隔離して所有権を手放す（Ver.-73）。
+   切替・停止・想定外の旧インスタンス処理はすべてここを通り、
+   フェード完了待ちを挟まない */
+function isolateCurrentBgmInstance(rewind) {
+  var inst = bgmInstance;
+  clearBgmFadeTimers();
+  bgmMuteFading = false;
+  bgmInstance = null;
+  if (inst && inst.el) pauseBgmElement(inst.el, rewind !== false);
+  return inst;
 }
 /* 現在のBGM音量を目標（基準×ダッキング係数、OFF時は0）へ滑らかに
    合わせる。遷移フェード中・遅延開始待ち・ミュートフェード中は
@@ -547,8 +603,8 @@ function bgmVolumeNeedsApply() {
   if (bgmFadeTarget === target && performance.now() < bgmFadeEndsAt) {
     return false; // 同じ目標へフェード中は再始動しない
   }
-  var current = (inst.el._bgmRouted && bgmGain)
-    ? currentBgmGainValue() : inst.el.volume;
+  var current = inst.el._bgmRouted
+    ? currentBgmGainValue(inst) : inst.el.volume;
   return Math.abs(current - target) > 0.005;
 }
 /* 安全弁（Ver.2026-12-27-61）：bgmPhase が "loading" のままなのに
@@ -575,8 +631,9 @@ function setBgmDucked(v) {
    止める。iPhoneでは play() の開始が非同期にずれ、切り替え時に
    pause() しても後から旧曲が鳴り始めて重なることがあるため、
    「止めたはず」では終わらせず、鳴り始めた瞬間（playingイベント）
-   と定期確認（ウォッチドッグ）の両方で旧曲を止め直す。遷移中の
-   フェードアウト要素はインスタンスのままなので対象外 */
+   と定期確認（ウォッチドッグ）の両方で旧曲を止め直す。
+   WARNING前の意図的フェードアウト要素は現在のインスタンスの
+   ままなので対象外（次曲開始時に即時隔離される） */
 function enforceBgmExclusivity() {
   if (document.hidden) return; // 非表示中はBGM停止済み。確認も止める
   var inst = bgmInstance;
@@ -588,21 +645,18 @@ function enforceBgmExclusivity() {
       }
       return;
     }
-    // 現在の曲でない要素は、再生中でも開始待ちでも止めて巻き戻す
-    if (!el.paused || el.currentTime > 0) pauseBgmElement(el, true);
-    else { try { el.pause(); } catch (e) {} }
+    // 現在の曲でない要素は即時隔離（個別ゲイン0＋muted＋pause＋巻き戻し）
+    pauseBgmElement(el, true);
   });
   recoverLoadingBgmFadeIn(inst); // loading固まり安全弁（定期監視）
 }
 /* 旧曲が遅れて鳴り始めても0.4秒以内に止める定期確認。
    要素を見るだけの軽い処理 */
 setInterval(enforceBgmExclusivity, 400);
-/* 現在の再生インスタンスを完全に停止・リセットする（即時版。
-   非表示移行・再構築・既に止まっている場合など、フェード不要な
-   経路専用。通常の切替・停止・ミュートはフェード経路を通る） */
+/* 現在の再生インスタンスを完全に停止・リセットする（即時版）。
+   全要素を個別ゲイン0＋muted＋pause＋巻き戻しで隔離する */
 function stopBgmInstance() {
   clearBgmFadeTimers();
-  bgmGainFade = null;
   bgmMuteFading = false;
   bgmInstance = null;
   if (bgmPhase !== "pending") bgmPhase = "idle";
@@ -619,14 +673,14 @@ function finishBgmFadeOut(oldInst) {
     pauseBgmElement(oldInst.el, true);
     bgmInstance = null;
   }
-  bgmGainFade = null;
   if (bgmPendingTimer) { bgmPhase = "pending"; return; } // 遅延開始待ち
   bgmPhase = "idle";
   if (currentBgmId) startDesiredBgm(); // 最新ターゲットを開始
 }
-/* 鳴っている／ロード中の旧曲をフェードアウトしてから最新
-   ターゲットへ進む。既にフェードアウト中なら二重に始めず、
-   ターゲット差し替えだけで済ませる */
+/* 意図的フェードアウト（WARNING前・クリア確定）専用：次曲が
+   まだ始まっていない間だけ、現在の曲の個別ゲインを滑らかに
+   下げてからpauseする。途中で切替要求が来たら requestBgm が
+   即時隔離へ切り替えるため、二重再生にはならない */
 function beginBgmFadeOut(ms) {
   var inst = bgmInstance;
   if (!inst) { bgmPhase = bgmPhase === "pending" ? "pending" : "idle"; return; }
@@ -643,23 +697,22 @@ function beginBgmFadeOut(ms) {
     finishBgmFadeOut(inst);
   });
 }
-/* BGMを完全に止める（クリア確定の瞬間など）。遅延開始の予約も消し、
-   鳴っている曲は150msフェードアウトしてから止めて巻き戻す */
+/* BGMを完全に止める。遅延開始の予約も消し、鳴っている曲は
+   即時隔離（個別ゲイン0＋muted＋pause＋巻き戻し）する。
+   世代を進めるため、遅延コールバックで旧曲は復活しない */
 function stopBgm() {
-  if (!currentBgmId && (bgmPhase === "idle" || bgmPhase === "fading-out")) {
-    return; // 既に停止／停止フェード中はやり直さない
-  }
+  if (!currentBgmId && !bgmInstance && bgmPhase === "idle") return;
   bgmGen++;
   currentBgmId = null;
   if (bgmPendingTimer) { clearTimeout(bgmPendingTimer); bgmPendingTimer = null; }
-  if (bgmPhase === "pending") bgmPhase = "idle";
-  beginBgmFadeOut(BGM_FADE_OUT_MS);
+  isolateCurrentBgmInstance(true);
+  bgmPhase = "idle";
 }
 /* BGMをフェードアウトして無音にする（ボス突入WARNING前の緊張感。
    呼び出し側指定の200〜250ms）。currentBgmId を先に null にする
    ので、無音中にタップしても通常曲は再開せず、次に setBgm した
    時点で新曲が頭から始まる。フェード中に新曲要求が来たら、
-   フェード完了後にその曲が始まる */
+   旧曲を即時隔離してその曲をすぐ始める（二重再生なし） */
 function fadeOutBgm(ms) {
   if (!currentBgmId && bgmPhase === "fading-out") return;
   bgmGen++;
@@ -697,19 +750,20 @@ function requestBgm(id, delayMs) {
     });
     return;
   }
+  /* Ver.-73：切替の瞬間に旧曲を即時隔離する（個別ゲイン0＋
+     muted＋pause＋巻き戻し）。世代トークンで旧曲の非同期
+     play()／フェード／遅延コールバックをすべて無効化し、
+     新曲は同じ呼び出し（ジェスチャー）の中で開始する */
   bgmGen++;
   var gen = bgmGen;
   currentBgmId = id;
   if (bgmPendingTimer) { clearTimeout(bgmPendingTimer); bgmPendingTimer = null; }
+  isolateCurrentBgmInstance(true);
   if (!soundOn || document.hidden || hooks.sleepOverlayOpen ||
       (typeof hooks.ptmRun !== "undefined" && hooks.ptmRun &&
        hooks.ptmRun.sleepHold)) {
-    /* 鳴らさない状態では即時切替だけ行い、再開条件が揃った時に
-       startDesiredBgm が最新ターゲットを開始する */
-    clearBgmFadeTimers();
-    bgmGainFade = null;
-    bgmMuteFading = false;
-    if (inst) { pauseBgmElement(inst.el, true); bgmInstance = null; }
+    /* 鳴らさない状態ではターゲット差し替えだけ行い、再開条件が
+       揃った時に startDesiredBgm が最新ターゲットを開始する */
     bgmPhase = soundOn ? "idle" : "muted";
     return;
   }
@@ -721,18 +775,7 @@ function requestBgm(id, delayMs) {
       bgmPhase = "idle";
       startDesiredBgm();
     }, delayMs);
-    beginBgmFadeOut(BGM_FADE_OUT_MS); // 旧曲は先に静かに消す
-    if (bgmPhase === "idle") bgmPhase = "pending";
     return;
-  }
-  if (inst && inst.id !== id &&
-      (!inst.el.paused || inst.playPending)) {
-    beginBgmFadeOut(BGM_FADE_OUT_MS); // 完了後に最新ターゲット開始
-    return;
-  }
-  if (inst && inst.id !== id) {
-    pauseBgmElement(inst.el, true);
-    bgmInstance = null;
   }
   bgmPhase = "idle";
   startDesiredBgm();
@@ -830,6 +873,7 @@ function playBgmElement(el) {
   if (document.hidden || !soundOn) return false;
   if (routeBgmElement(el)) { try { el.volume = 1; } catch (e) {} }
   if (!el.paused || inst.playPending) return false; // 再生中・開始待ちは再playしない
+  try { el.muted = false; } catch (e) {} // 隔離時のmutedを解除してから開始
   inst.playPending = true;
   var gen = inst.gen;
   try {
@@ -839,7 +883,11 @@ function playBgmElement(el) {
         inst.playPending = false;
         if (bgmInstance !== inst || inst.id !== currentBgmId ||
             gen !== inst.gen) {
-          pauseBgmElement(el, true); // 遅れて始まった旧曲を止める
+          /* 遅れて始まった旧曲を止める。ただし同じ要素を新世代が
+             再利用して再生中の場合は止めない（A→B→A高速切替） */
+          if (!bgmInstance || bgmInstance.el !== el) {
+            pauseBgmElement(el, true);
+          }
           return;
         }
         if (!soundOn && !bgmMuteFading) { pauseBgmElement(el, false); return; }
@@ -890,7 +938,7 @@ function startDesiredBgm() {
   if (hooks.sleepOverlayOpen) return; // スリープ再開待ち中は再開ボタン押下まで鳴らさない
   if (typeof hooks.ptmRun !== "undefined" && hooks.ptmRun && hooks.ptmRun.sleepHold) return; // PTM再開待ちも同様
   if (!currentBgmId) return;
-  if (bgmPhase === "pending" || bgmPhase === "fading-out") return; // 遷移完了後に開始
+  if (bgmPhase === "pending" || bgmPhase === "fading-out") return; // 遅延開始待ち／意図的フェード中は割り込まない
   if (!soundOn) return;
   /* 最初のタップ前は鳴らしたい曲を覚えるだけにする。タップ前に
      再生を試みてもiPhoneに拒否されるため */
@@ -917,16 +965,15 @@ function startDesiredBgm() {
     recoverLoadingBgmFadeIn(inst);
     return;
   }
-  if (inst) { // 想定外の旧インスタンスはフェードアウトしてから開始
-    beginBgmFadeOut(BGM_FADE_OUT_MS);
-    return;
-  }
+  if (inst) isolateCurrentBgmInstance(true); // 想定外の旧曲は即時隔離
+
   enforceBgmExclusivity(); // 旧曲の残り鳴りを止め直してから開始
   startBgmInstance(currentBgmId);
 }
-/* 歯車メニューの音ON/OFFをBGM側へ反映する。OFF時は150ms
-   フェードアウトしてから要素を止め（位置は保ち、ONで続きから
-   フェードイン再開）、ON時はフェード中ならそのまま音量を戻す */
+/* 歯車メニューの音ON/OFFをBGM側へ反映する。OFF時は個別ゲインで
+   150msフェードアウトしてから要素を止め（位置は保ち、ONで続きから
+   フェードイン再開）、ON時はフェード中ならそのまま音量を戻す。
+   OFF中に曲切替が来たら即時隔離され、ON復帰時は最新曲だけ鳴る */
 function applyBgmMute() {
   var inst = bgmInstance;
   if (!soundOn) {
@@ -940,7 +987,6 @@ function applyBgmMute() {
         if (!soundOn && bgmInstance === inst) {
           pauseBgmElement(inst.el, false); // 位置は保つ
           bgmPhase = "muted";
-          bgmGainFade = null;
         }
       });
     } else if (bgmPhase !== "fading-out" && bgmPhase !== "pending") {
@@ -1085,17 +1131,17 @@ function buildAudioGraph() {
   limiter.release.value = 0.14;
   limiter.connect(masterGain);
   seBus = limiter;
-  // BGM専用ゲイン（フェード／ダッキング用。SEのコンプレッサーは
-  // 通さない）。初期値は0で、鳴り始めた瞬間のフェードインで上げる
-  bgmGain = audioCtx.createGain();
-  bgmGain.gain.value = 0;
+  // BGM合流バス（Ver.-73）：音量1固定。曲ごとの個別ゲインが
+  // ここへ合流する（SEのコンプレッサーは通さない）
+  bgmBus = audioCtx.createGain();
+  bgmBus.gain.value = 1;
   // BGM後段の緩いリミッター：ピークだけを抑え、SEとの合算でも
   // クリッピングしないようにする（平均音量にはほぼ影響しない）
   var bgmLimiter = audioCtx.createDynamicsCompressor();
   bgmLimiter.threshold.value = -6; bgmLimiter.knee.value = 12;
   bgmLimiter.ratio.value = 4; bgmLimiter.attack.value = 0.003;
   bgmLimiter.release.value = 0.25;
-  bgmGain.connect(bgmLimiter);
+  bgmBus.connect(bgmLimiter);
   bgmLimiter.connect(audioCtx.destination);
   // 短い残響（生成したインパルス応答）
   var len = Math.floor(audioCtx.sampleRate * 0.55);
@@ -1147,7 +1193,6 @@ function rebuildAudioContext() {
   }
   bgmGen++; // 旧Context向けのフェード／遅延コールバックを破棄
   clearBgmTimers();
-  bgmGainFade = null;
   bgmMuteFading = false;
   Object.keys(bgmEls).forEach(function (name) {
     var el = bgmEls[name];
@@ -1156,7 +1201,7 @@ function rebuildAudioContext() {
   });
   bgmEls = {}; bgmInstance = null;
   audioCtx = null; masterGain = null; seBus = null;
-  reverbSend = null; noiseBuf = null; bgmGain = null;
+  reverbSend = null; noiseBuf = null; bgmBus = null;
   sampleBuffers = {}; sampleRaw = {}; sampleFetching = {};
   sampleDecoding = {}; sampleDecodeTries = {};
   if (oldCtx) { try { oldCtx.close(); } catch (e) {} }
@@ -1288,7 +1333,6 @@ function pauseBgmForHide() {
      （切替途中だった旧曲は巻き戻して破棄）再開する */
   if (bgmPendingTimer) { clearTimeout(bgmPendingTimer); bgmPendingTimer = null; }
   clearBgmFadeTimers();
-  bgmGainFade = null;
   var inst = bgmInstance;
   if (bgmPhase === "fading-out" && inst) {
     pauseBgmElement(inst.el, true);
@@ -2323,7 +2367,7 @@ return {
         maxVoices: MAX_VOICES,
         zombieSuspect: audioZombieSuspect,
         bgmDucked: bgmDucked,
-        bgmGain: bgmGain ? bgmGain.gain.value : null,
+        bgmGain: bgmInstance ? currentBgmGainValue(bgmInstance) : null,
         bgmRouted: !!(bgmInstance && bgmInstance.el && bgmInstance.el._bgmRouted),
         bgmTarget: currentBgmId ? bgmTargetVol(currentBgmId) : null,
         bgmTargetId: currentBgmId,

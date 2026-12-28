@@ -1019,7 +1019,7 @@
   .lane .gauge-fill { display:block; height:100%; width:0%; border-radius:99px; position:relative;
     background:linear-gradient(180deg,#ffffffcc 0%, var(--c) 45%, var(--c2) 100%);
     box-shadow:0 0 10px var(--c); transition:width .4s ease; }
-  /* ゲージはスキル発動までのチャージ量（レア度別 N20／R28／SR40／SSR50枚で
+  /* ゲージはスキル発動までのチャージ量（レア度別 N12／R16／SR24／SSR30枚（覚醒後N10／R14／SR21／SSR27）で
      満タン→ストック1回分）。ストック上限は1で、×2バッジは置かない
      （左下バッジと再使用カウントダウンの重なりも解消）。幅はJSが設定する */
   /* 必要コイン進捗ドット（●●○）：カード上縁にまたがるピルで大きく表示し、

@@ -67,18 +67,42 @@ ctx.battle.showGoldBallFlash = function showGoldBallFlash() {
    最終WAVEの抽選はクリア確定前に行い（allowDuringFinish）、ボールは
    盤面一掃中に落として両壁＋高速一掃で手前へ回収されればゲットになる。
    クリア確定後（finishPhase>0）は新規の出現判定を一切行わない */
-ctx.battle.scheduleMonsterBall = function scheduleMonsterBall(delayMs, allowDuringFinish) {
+ctx.battle.scheduleMonsterBall = function scheduleMonsterBall(delayMs, allowDuringFinish, dropX) {
   if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) return; // PTM中はボールなし（宝箱が報酬）
   if (typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0) return;
   var color = ctx.battle.rollMonsterBall();
   if (!color) return;
   ctx.state.pendingBallColors.push(color); // 落下待ちとして記録（スリープ復元で降らせ直す）
-  ctx.battle.battleLater(function () { ctx.battle.dropMonsterBall(color, allowDuringFinish); }, delayMs);
+  ctx.battle.battleLater(function () { ctx.battle.dropMonsterBall(color, allowDuringFinish, dropX); }, delayMs);
 };
 
-ctx.battle.dropMonsterBall = function dropMonsterBall(color, allowDuringFinish) {
+/* 3WAVE固定化の珠補填（Ver.-73）：エリア2〜8の中級（旧4WAVE→3）と
+   上級（旧5WAVE→3）は、WAVE短縮で珠抽選機会が減らないよう
+   中級はW2クリアで2個（計4個）、上級はW2・W3クリアで2個ずつ
+   （計5個）と旧総数を維持する。色抽選（蒼88/紅10/金2）は1個ずつ
+   独立。初級・エリア1（元々3WAVE）・PTM・チュートリアルは従来通り
+   各WAVE1個（PTMは0個） */
+ctx.battle.waveBallDropCount = function waveBallDropCount() {
+  if (ctx.state.tutorial) return 1;
+  var mission = ctx.save.MISSIONS[ctx.state.currentMissionIndex];
+  if (!mission || !(mission.area >= 2)) return 1;
+  var key = String(mission.difficulty || "");
+  if (/_middle$/.test(key)) return ctx.state.wave === 2 ? 2 : 1;
+  if (/_upper$/.test(key)) return ctx.state.wave >= 2 ? 2 : 1;
+  return 1;
+};
+/* WAVEクリア時の珠ドロップ一式（補填分は少し遅らせて横へずらす） */
+ctx.battle.scheduleWaveBalls = function scheduleWaveBalls(delayMs, allowDuringFinish) {
+  var count = ctx.battle.waveBallDropCount();
+  for (var i = 0; i < count; i++) {
+    ctx.battle.scheduleMonsterBall(delayMs + i * 650, allowDuringFinish,
+      i === 0 ? 0 : (ctx.state.wave % 2 ? -0.9 : 0.9));
+  }
+};
+
+ctx.battle.dropMonsterBall = function dropMonsterBall(color, allowDuringFinish, dropX) {
   if (ctx.state.openingActive || ctx.state.cutinActive) { // 一時停止中は終了後に落とす
-    ctx.battle.battleLater(function () { ctx.battle.dropMonsterBall(color, allowDuringFinish); }, 350);
+    ctx.battle.battleLater(function () { ctx.battle.dropMonsterBall(color, allowDuringFinish, dropX); }, 350);
     return;
   }
   var pendingIdx = ctx.state.pendingBallColors.indexOf(color);
@@ -94,10 +118,11 @@ ctx.battle.dropMonsterBall = function dropMonsterBall(color, allowDuringFinish) 
   // コインの山に着地して転がり始め、コインやプッシャーに押され
   // ながら手前か左右かへ落ちるのを待つ。最終WAVEの全回収中も同じ
   // 位置から落とし、両壁＋盤面一掃で手前へ回収されればゲットになる
-  var b = ctx.phys.spawnBall(color, 0, 3.25, ctx.phys.DROP_Z);
+  var bx = (typeof dropX === "number" && isFinite(dropX)) ? dropX : 0;
+  var b = ctx.phys.spawnBall(color, bx, 3.25, ctx.phys.DROP_Z);
   b.v = [0, -1.0, 0];
   b.w = [0, 0, 0];
-  b.dropping = true; b.dropX = 0; b.dropZ = ctx.phys.DROP_Z; b.dropQ = b.q.slice();
+  b.dropping = true; b.dropX = bx; b.dropZ = ctx.phys.DROP_Z; b.dropQ = b.q.slice();
   // クリア確定後（一掃中）は出現通知バナーを出さない（GET!!のみ表示）
   if (!(typeof ctx.state.finishPhase !== "undefined" && ctx.state.finishPhase > 0)) {
     ctx.battle.showBallToast(color === "gold" ? "✦ 金珠 出現!! ✦"
@@ -856,7 +881,12 @@ ctx.battle.maybeDropSkillBoxOnKill = function maybeDropSkillBoxOnKill(enemy, all
      （Ver.-50。WAVE2から教材BOX＋通常ドロップ） */
   if (ctx.state.tutorial && ctx.state.wave < 2) return;
   if (ctx.battle.skillBoxCount() >= ctx.battle.SKILL_BOX_MAX) return;
-  var chance = enemy && enemy.boss ? 0.50 : 0.25;
+  /* 3WAVE固定化のBOX補填（Ver.-73）：エリア2〜8中級・上級の
+     W2中ボス（midboss）撃破ではスキルBOX確定ドロップ（同時上限2・
+     最終ボス非ドロップは維持）。上級は初期BOXも0→1個へ補填済み
+     （physics.js initialLayoutContext） */
+  var chance = enemy && enemy.midboss ? 1
+    : enemy && enemy.boss ? 0.50 : 0.25;
   if (ctx.state.skillBoxDryKills < 4 && Math.random() >= chance) {
     ctx.state.skillBoxDryKills++;
     return;
@@ -2773,7 +2803,7 @@ ctx.battle.chargeNeedForLane = function chargeNeedForLane(lane) {
   var mon = (typeof ctx.save.partyMonster === "function") ? ctx.save.partyMonster(lane) : null;
   if (!mon || mon.noSkill) return 20; // スキルなしはゲージ計算の分母用ダミー
   return (typeof ctx.save.effChargeNeed === "function")
-    ? ctx.save.effChargeNeed(mon) : (ctx.battle.CHARGE_NEED_BY_RARITY[mon.rarity] || 20);
+    ? ctx.save.effChargeNeed(mon) : (ctx.battle.CHARGE_NEED_BY_RARITY[mon.rarity] || 12);
 };
 
 ctx.battle.elementMultiplier = function elementMultiplier(atkElement, defElement) {
@@ -3340,7 +3370,8 @@ ctx.battle.initWave = function initWave(w, spawnAnim, keepBgm, holdTransition) {
              id: entry.id, name: mon.name, rarity: mon.rarity,
              element: mon.element,
              atk: Math.round(entry.atk * diff.atkScale), alive: true,
-             boss: !!entry.boss, absent: false, isAttacking: false, attack: null,
+             boss: !!entry.boss, midboss: !!entry.midboss,
+             absent: false, isAttacking: false, attack: null,
              pattern: mon.attackPattern || null,
              bombLeft: entry.bomb || 0,
              bombTimer: entry.bombTimer || ((entry.bomb &&
@@ -4119,10 +4150,10 @@ ctx.battle.beginWaveClear = function beginWaveClear(lastIdx) {
     // （撃破から約2.4秒）に台へ落ち、両壁＋高速一掃で手前へ
     // 回収されればゲットになる。確定後の新規出現判定・出現通知
     // バナーは出さない
-    ctx.battle.scheduleMonsterBall(2400, true);
+    ctx.battle.scheduleWaveBalls(2400, true); // 上級は補填で2個（Ver.-73）
     ctx.battle.startStageClearFinish(lastIdx); // トドメ→特大ロゴ→一掃→余韻→フェード→リザルト
   } else {
-    ctx.battle.scheduleMonsterBall(1350); // WAVE CLEAR表示の頃に台の上へ落とす
+    ctx.battle.scheduleWaveBalls(1350); // WAVE CLEAR表示の頃に台の上へ落とす（中・上級W2は補填2個）
     ctx.battle.startWaveTransition(ctx.state.wave + 1);
   }
 };
@@ -6885,7 +6916,7 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
       if (!e || e.absent) return { absent: true };
       return {
         id: e.id, hp: e.hp, maxHp: e.maxHp, turn: e.turn, turnMax: e.turnMax,
-        atk: e.atk, alive: !!e.alive, boss: !!e.boss,
+        atk: e.atk, alive: !!e.alive, boss: !!e.boss, midboss: !!e.midboss,
         bombLeft: e.bombLeft || 0, bombTimer: ctx.battle.sleepRound(e.bombTimer || 0),
         enrageCapable: !!e.enrageCapable, enraged: !!e.enraged,
         attack: (e.isAttacking && e.attack) ? {
@@ -7070,9 +7101,16 @@ ctx.battle.sanitizeSleepSnapshot = function sanitizeSleepSnapshot(raw) {
   if (mi < 0 || mi >= ctx.save.MISSIONS.length) return null;
   var total = ctx.save.STAGE_DIFFICULTY[ctx.save.MISSIONS[mi].difficulty].waves.length;
   var w = Math.floor(ctx.battle.sleepNum(raw.wave, 0));
-  if (w < 1 || w > total) return null;
+  if (w < 1 || w > 5) return null; // 旧版の最大5WAVEまで許容
   var pending = Math.floor(ctx.battle.sleepNum(raw.pendingNextWave, 0));
-  if (pending !== 0 && (pending !== w + 1 || pending > total)) pending = 0;
+  if (pending !== 0 && pending !== w + 1) pending = 0;
+  /* 3WAVE固定化の安全移行（Ver.-73）：旧版でW4／W5（wave>=4）や
+     次WAVE待ち（pendingNextWave>=4）で保存された途中保存は、
+     破棄せずW3（最終WAVE）へ丸めて復元する。戦闘中保存は
+     保存時の敵構成・HPをそのままW3として引き継ぎ、遷移待ち
+     保存はW3開始時点（敵は新構成で出現）へ正規化する */
+  if (pending > total) { pending = total; if (w >= total) w = total - 1; }
+  else if (w > total) { w = total; pending = 0; }
   if (!Array.isArray(raw.party) || raw.party.length !== 5) return null;
   for (var i = 0; i < 5; i++) if (!ctx.save.MONSTERS[raw.party[i]]) return null;
   if (!(ctx.battle.sleepNum(raw.playerHp, 0) > 0)) return null;
@@ -7586,6 +7624,20 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
       e.hp = ctx.battle.sleepNum(se.hp, e.hp); e.maxHp = ctx.battle.sleepNum(se.maxHp, e.maxHp);
       e.turn = ctx.battle.sleepNum(se.turn, e.turn); e.turnMax = ctx.battle.sleepNum(se.turnMax, e.turnMax);
       e.atk = ctx.battle.sleepNum(se.atk, e.atk); e.alive = !!se.alive;
+      /* 旧W4／W5保存をW3へ丸めた場合も保存時の敵をそのまま出す */
+      if (se.id && ctx.save.MONSTERS[se.id]) {
+        var smon = ctx.save.MONSTERS[se.id];
+        e.id = se.id; e.name = smon.name; e.rarity = smon.rarity;
+        e.element = smon.element; e.boss = !!se.boss;
+        e.midboss = !!se.midboss;
+        if (typeof se.enrageCapable === "boolean") {
+          e.enrageCapable = se.enrageCapable;
+        }
+        var eimg = document.querySelector("#enemy" + i + " img");
+        if (eimg) { eimg.src = smon.battleSprite; eimg.alt = se.id; }
+        var ename = document.querySelector("#enemy" + i + " .enemy-name");
+        if (ename) ename.textContent = smon.name + "・" + smon.rarity;
+      }
       e.bombLeft = ctx.battle.sleepNum(se.bombLeft, 0);
       e.bombTimer = ctx.battle.sleepNum(se.bombTimer, 7);
       e.enraged = !!se.enraged;
@@ -8143,7 +8195,8 @@ ctx.state.laneBoxCounts = [0,0,0,0,0];
 ctx.state.laneStock = [0,0,0,0,0];
 
 /* スキル再チャージ（バランス調整パッケージ）：ストック上限は1回分。
-   ゲージはレア度別の必要落下枚数（N20／R28／SR40／SSR50）で満タンになり、
+   ゲージはレア度別の必要落下枚数（案B：N12／R16／SR24／SSR30、
+   覚醒後N10／R14／SR21／SSR27。定数はdata.js SKILL_CHARGE_NEED）で満タンになり、
    ストック1回分が貯まる。スキル効果時間中に落ちたコインも例外なく
    そのレーンのゲージへ加算する（効果中はストック消費済みのため次回分が
    貯まる）。すでにストック1回分がある間は上乗せせず満タン表示にする。

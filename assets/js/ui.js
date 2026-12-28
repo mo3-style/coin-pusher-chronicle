@@ -678,13 +678,17 @@ ctx.ui.goMissionSelect = function goMissionSelect() {
   ctx.ui.updateQuestScrollGuide();
   ctx.audio.enterMenuBgm(); // 表示完了時点でもメニュー曲であることを保証（継続中は止め直さない）
   ctx.battle.syncBattleLoop(); // 非バトル画面：描画ループ完全停止
-  /* エリア4初クリア紙芝居（リザルトからクエスト復帰時）。
-     出なければ第一章エンディングを続けて判定する */
+  /* エリア4上級クリア報酬（虹コイン3,000枚）を1回だけ付与し、
+     エリア4初クリア紙芝居（リザルトからクエスト復帰時）を出す。
+     出なければ第一章エンディングを続けて判定し、どちらも
+     出なければトーストで受け取りを通知する */
+  var giftGranted = ctx.ui.grantArea4RainbowGift();
   var storyShown = typeof ctx.ui.maybeStartArea4Story === "function" &&
     ctx.ui.maybeStartArea4Story();
   if (!storyShown && typeof ctx.ui.maybeStartCh1Ending === "function") {
-    ctx.ui.maybeStartCh1Ending();
+    storyShown = ctx.ui.maybeStartCh1Ending();
   }
+  if (giftGranted && !storyShown) ctx.ui.notifyArea4RainbowGift();
 };
 
 ctx.ui.setBottomNav = function setBottomNav(visible, active) {
@@ -930,13 +934,17 @@ ctx.ui.showHomeScreen = function showHomeScreen() {
   ctx.ui.renderHome();
   ctx.ui.setBottomNav(true, "home");
   ctx.battle.syncBattleLoop();
-  /* エリア4初クリア紙芝居→第一章エンディングの順で優先し、
-     出た場合はPTM案内を次回へ */
+  /* エリア4上級クリア報酬（虹コイン3,000枚）を1回だけ付与し、
+     エリア4初クリア紙芝居→第一章エンディングの順で優先する。
+     紙芝居が出た場合は紙芝居内で案内し、出なければトースト通知 */
+  var area4GiftGranted = ctx.ui.grantArea4RainbowGift();
   var area4Story = typeof ctx.ui.maybeStartArea4Story === "function" &&
     ctx.ui.maybeStartArea4Story();
   if (!area4Story && typeof ctx.ui.maybeStartCh1Ending === "function") {
     area4Story = ctx.ui.maybeStartCh1Ending();
   }
+  if (area4GiftGranted && !area4Story) ctx.ui.notifyArea4RainbowGift();
+  if (area4GiftGranted) ctx.ui.renderHome(); // 虹コイン表示へ即反映
   /* RANK 10到達PTMチュートリアル自動発火（Ver.-54） */
   if (!area4Story &&
       typeof ctx.ui.maybeStartPtmTutorialOnHome === "function") {
@@ -1121,8 +1129,23 @@ ctx.ui.startIntroFlow = function startIntroFlow() {
    を保存する（DEV中は再生自体をしないため保存も発生しない） */
 ctx.ui.AREA4_STORY_LINES = [
   "お見事やで☆ {name}、月狼ルナフェンリルまで倒すなんて、ほんまに本物のコインマスターになってきたわね♪ ……でも、異変はまだ終わってないんよ。調査したら、古龍の銀貨の力を狙う黒幕が『終焉の暗黒城』に潜んでることが分かったねん……！",
-  "ここから先、エリア5〜8のコンプ報酬や地下迷宮（PTM）の到達報酬で『虹のコイン』が手に入るようになるわよ☆ 待望の『虹コインガチャ』も今すぐ解放やで！ 新たな仲間と一緒に、第一章の最終決戦へ突き進むんよ☆"
+  "ここから先、エリア5〜8のコンプ報酬や地下迷宮（PTM）の到達報酬で『虹のコイン』が手に入るようになるわよ☆ 待望の『虹コインガチャ』も今すぐ解放やで！ 解放祝いに虹のコイン3,000枚（ちょうど10連1回分）をプレゼントしといたから、さっそく引いてみてな♪ 新たな仲間と一緒に、第一章の最終決戦へ突き進むんよ☆"
 ];
+/* エリア4上級クリア報酬の付与（Ver.-73）：初回クリア・既存
+   クリア済み救済ともホーム／クエスト復帰時に1回だけ付与する。
+   紙芝居が出る場合は紙芝居内で案内し、出ない場合（視聴済み
+   既存セーブ等）はトーストで受け取りを通知する */
+ctx.ui.grantArea4RainbowGift = function grantArea4RainbowGift() {
+  return typeof ctx.save.grantArea4RainbowGiftIfNeeded === "function" &&
+    ctx.save.grantArea4RainbowGiftIfNeeded();
+};
+ctx.ui.notifyArea4RainbowGift = function notifyArea4RainbowGift() {
+  if (typeof ctx.ui.showPartyToast === "function") {
+    ctx.ui.showPartyToast(
+      "🌈 エリア4上級クリア報酬：虹のコイン3,000枚を受け取りました！（10連1回分）",
+      5200);
+  }
+};
 ctx.ui.maybeStartArea4Story = function maybeStartArea4Story() {
   if (ctx.state.prologue || ctx.state.tutorial || ctx.state.ptmTutorial ||
       ctx.state.postGachaGuide || ctx.state.loadingDone ||
@@ -3727,7 +3750,8 @@ ctx.ui.renderGachaScreen = function renderGachaScreen() {
       lockedNotice.hidden = false;
       lockedNotice.innerHTML =
         "🔒 エリア4上級「満月の狼王座」クリアで解放！<br>" +
-        "虹のコインは<span class=\"nb\">エリア5〜8コンプ報酬（各500枚）</span>と<br>" +
+        "クリア報酬で<span class=\"nb\">虹のコイン3,000枚</span>（10連1回分）プレゼント！<br>" +
+        "ほか<span class=\"nb\">エリア5〜8コンプ報酬（各500枚）</span>と<br>" +
         "<span class=\"nb\">PTM初回到達実績（B1F〜B20F・各300枚）</span>で集めよう";
     } else if (claimed && unlocked &&
         rainbowCoins < ctx.ui.RAINBOW_GACHA_COST_SINGLE) {
