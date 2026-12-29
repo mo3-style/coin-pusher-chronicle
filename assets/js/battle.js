@@ -583,13 +583,14 @@ ctx.battle.startOpeningSetup = function startOpeningSetup() {
     }
   } else if (ctx.state.pvRaidActive || ctx.state.pvRaidPending) {
     /* Ver.-88：大ボス戦は1ラウンド専用表記（通常・PTM不変）。
-       Ver.-89直前演出中は黄色EMERGENCY!!を先に出すため開幕
-       バナーは暗転解除時（FIGHT!!）まで出さない */
+       Ver.-90直前演出中（pvIntroPending）は黄色円形EMERGENCY!!を
+       先に出すため開幕バナーは暗転解除時（FIGHT!!）まで出さない */
     if (!ctx.state.pvIntroPending) {
       ctx.battle.showBattleBanner("EMERGENCY!!",
         "紅蓮の古龍が立ちはだかる！", false, "bb-emergency");
     }
-  } else {
+  } else if (!ctx.state.pvIntroPending) {
+    /* Ver.-90二重防御：直前演出中はROUND 1を絶対に出さない */
     ctx.battle.showBattleBanner("ROUND 1", "FIGHT!!", false, "bb-round");
   }
   ctx.battle.scheduleOpeningTimer(function () {
@@ -611,7 +612,10 @@ ctx.battle.startOpeningSetup = function startOpeningSetup() {
       if (isPtmBattle && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) {
         ctx.ptm.ptmOnOpeningDone();
       }
+      /* Ver.-90：PVスタジオ中は操作ガイドを出さない（通常・PTM不変、
+         guideHidden は書き換えない） */
       if (typeof ctx.state.guideHidden !== "undefined" && !ctx.state.guideHidden &&
+          !ctx.battle.pvStudioActive() &&
           typeof ctx.state.toastEl !== "undefined" && ctx.state.toastEl) {
         ctx.state.toastEl.classList.add("show");
         setTimeout(ctx.ui.hideGuide, 1800);
@@ -4219,12 +4223,15 @@ ctx.battle.pvRaidPartAction = function pvRaidPartAction(part) {
   }, 2600);
 };
 
-/* Ver.-89 PV直前演出（pvStudioActive配下のみ）：「PVバトル開始
-   （一枚絵大ボス）」押下直後に瞬間暗転＋古の戦角笛＋黄色
-   EMERGENCY!!（#warnFx.emergency-yellow・z39で暗転z38より前面）
-   を出し、暗転裏で deferBgm 付き pvApplyRaidBoss、暗転解除で
-   地響き＋bgm_13開始＋FIGHT!!バナーへ繋ぐ。開幕配置は暗転の
-   裏で並行進行し、総尺約2.6秒で入力ロック解除・正式開始。
+/* Ver.-90 PV直前演出（pvStudioActive配下のみ）：「PVバトル開始
+   （一枚絵大ボス）」押下と同一タスク内（resetBattle の暗転掃除を
+   通過した直後＝initWave末尾）で暗転＋黄色円形EMERGENCY!!
+   （#warnFx.emergency-yellow・z39で暗転z38より前面）＋古の戦角笛
+   （warHornSound約2.6秒）を同期開始し、通常敵・ROUND 1 が
+   1フレームも描画されないようにする（250ms遅延は廃止。
+   DEV_RULES 5.22）。暗転裏で deferBgm 付き pvApplyRaidBoss、
+   2100msで暗転解除＋地響き＋bgm_13開始＋FIGHT!!バナー、
+   約3050msで正式開始（戦角笛の余韻が着地へ自然に乗る）。
    通常・PTM・既存緊急ミッション・セーブへは一切影響しない
    （devTestActive() 遮断維持）。二重起動ガード＋battleGeneration
    遮断、resetBattle で全フラグ・クラスを掃除する */
@@ -4233,6 +4240,9 @@ ctx.battle.pvRaidIntroSequence = function pvRaidIntroSequence() {
   ctx.state.pvIntroBusy = true;
   ctx.state.pvIntroPending = true;
   ctx.state.pvIntroPlayed = false;
+  /* 開幕完了タイマー（約2.2秒）に正式開始・バナー消去を先取り
+     させない。FIGHT!!保持と beginRound は本演出終端へ委ねる */
+  ctx.state.pvIntroBannerHold = true;
   var gen = ctx.state.battleGeneration;
   var alive = function () {
     return gen === ctx.state.battleGeneration &&
@@ -4240,18 +4250,17 @@ ctx.battle.pvRaidIntroSequence = function pvRaidIntroSequence() {
   };
   ctx.state.warnSeqActive = true; // 投入・スキルをロックして演出に集中
   if (ctx.state.comboEl) ctx.state.comboEl.classList.add("warn-hidden");
-  ctx.battle.battleLater(function () { // 約250ms：瞬間暗転＋戦角笛＋黄色警告
-    if (!alive()) return;
-    var fd = document.getElementById("finishDark");
-    if (fd) fd.classList.add("pv-instant", "show");
-    ctx.audio.warHornSound();
-    var warn = document.getElementById("warnFx");
-    if (warn) warn.classList.add("emergency-yellow");
-    ctx.battle.showWarningFx();
-    /* 暗転の裏で大ボス差し替え（bgm_13は暗転解除まで鳴らさない） */
-    ctx.battle.pvApplyRaidBoss({ deferBgm: true });
-  }, 250, true);
-  ctx.battle.battleLater(function () { // 約1.65秒：暗転解除＋登場
+  /* 同期実行：タイマー遅延なし（押下〜initWaveは同一タスク内で
+     途中描画されないため通常敵2体は1フレームも映らない） */
+  var fd = document.getElementById("finishDark");
+  if (fd) fd.classList.add("pv-instant", "show");
+  ctx.audio.warHornSound();
+  var warn = document.getElementById("warnFx");
+  if (warn) warn.classList.add("emergency-yellow");
+  ctx.battle.showWarningFx();
+  /* 暗転の裏で大ボス差し替え（bgm_13は暗転解除まで鳴らさない） */
+  ctx.battle.pvApplyRaidBoss({ deferBgm: true });
+  ctx.battle.battleLater(function () { // 2100ms：暗転解除＋登場
     if (!alive()) return;
     var fd = document.getElementById("finishDark");
     if (fd) fd.classList.remove("show");
@@ -4272,8 +4281,8 @@ ctx.battle.pvRaidIntroSequence = function pvRaidIntroSequence() {
       var fd2 = document.getElementById("finishDark");
       if (fd2) fd2.classList.remove("pv-instant");
     }, 200, true);
-  }, 1650, true);
-  ctx.battle.battleLater(function () { // 約2.6秒：ロック解除・正式開始
+  }, 2100, true);
+  ctx.battle.battleLater(function () { // 約3050ms：ロック解除・正式開始
     if (!alive()) return;
     ctx.battle.hideBattleBanner();
     ctx.state.warnSeqActive = false;
@@ -4288,7 +4297,7 @@ ctx.battle.pvRaidIntroSequence = function pvRaidIntroSequence() {
     ctx.battle.updateHitComboDisplay(false);
     ctx.battle.flushBallToastQueue();
     ctx.battle.pvSyncHud();
-  }, 2600, true);
+  }, 3050, true);
 };
 
 /* 緊急ミッション演出（DEV先行）：擬似クリア（報酬・クリア記録

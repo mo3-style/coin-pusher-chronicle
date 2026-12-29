@@ -6359,10 +6359,15 @@ document.getElementById("devPvBtn").addEventListener("click", function () {
        通常開始（pair[1]=false）では一切行わない */
     ctx.state.pvIntroArmed = !!pair[1];
     if (pair[1]) {
+      /* Ver.-90：円形ドラゴン画像の読み込み漏れ防止＋PV STUDIO
+         パネル自動収納（復帰ドットのみ）。通常開始・他ボタンでは
+         pvHudHidden を立てない */
+      ctx.battle.preloadBossWarning();
       ctx.battle.pvLoadRaidImages();
       ctx.audio.unlockClearBgm();
       ctx.state.pvIntroDeferBgm = true;
       ctx.audio.fadeOutBgm(200);
+      ctx.state.pvHudHidden = true;
     }
     var sel = document.getElementById("pvMissionSel");
     var idx = sel ? parseInt(sel.value, 10) : 0;

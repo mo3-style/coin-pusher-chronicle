@@ -1957,34 +1957,53 @@
     46% { transform:translate(calc(-50% - 1.5px),-50%) rotate(-3.2deg) scale(1); }
     60%, 86% { opacity:1; transform:translate(-50%,-50%) rotate(-3deg) scale(1); }
     100% { opacity:0; transform:translate(-50%,-50%) rotate(-3deg) scale(1.16); } }
-  /* Ver.-89 PV直前演出：暗転（#finishDark z38）と同時に前面表示
-     するため z39 必須。エンブレム／dim／flash／火の粉は出さず、
-     黄色 EMERGENCY!! 文字だけを約1.4秒発光させる（filterなし・
-     新規DOMなし。DEV_RULES 5.17／5.20） */
+  /* Ver.-90 PV直前演出：通常ボス円形エンブレムの黄色置換。
+     暗転（#finishDark z38）と同時に前面表示するため z39 必須。
+     dim／flash／横長.warn-text／.warn-back（焼き込みDANGER帯）は
+     非表示とし、中央ドラゴン顔（.warn-core）＋SVGリング
+     （.warn-emergency-ring）＋放射光・火の粉を黄〜ゴールドで出す。
+     アニメーション要素への filter は禁止（DEV_RULES 5.17）のため
+     既存 filter はこのクラス時のみ none へ上書きし、発光は
+     box-shadow／金ストローク複製で表現する。通常ボス・赤
+     .emergency ではリングは完全非表示で一切影響しない */
+  #warnFx .warn-emergency-ring { display:none; }
   #warnFx.emergency-yellow { z-index:39; }
   #warnFx.emergency-yellow .warn-dim,
   #warnFx.emergency-yellow .warn-flash,
-  #warnFx.emergency-yellow .warn-emblem { display:none; }
-  #warnFx.emergency-yellow .warn-text {
-    display:block; position:absolute; left:50%;
-    top:calc(50% - clamp(40px, 6dvh, 56px)); z-index:5;
-    transform:translate(-50%,-50%) rotate(-3deg);
-    font-size:clamp(38px, 11.5vw, 64px); font-weight:900; letter-spacing:.01em;
-    white-space:nowrap; color:#ffe95e;
-    text-shadow:0 2px 0 #7a4a00, -2px 0 0 #7a4a00, 2px 0 0 #7a4a00,
-      0 -2px 0 #7a4a00, 0 6px 0 rgba(90,45,0,.95),
-      0 0 26px rgba(255,214,64,.95), 0 0 52px rgba(255,170,0,.65),
-      0 14px 30px rgba(0,0,0,.75);
-    animation:warnEmergencyYellow 1.4s ease-out both; }
-  @keyframes warnEmergencyYellow {
-    0% { opacity:0; transform:translate(-50%,-50%) rotate(-3deg) scale(1.7); }
-    10% { opacity:1; transform:translate(-50%,-50%) rotate(-3deg) scale(.96); }
-    16% { transform:translate(calc(-50% + 2px),-50%) rotate(-2.4deg) scale(1.03); }
-    24% { transform:translate(calc(-50% - 2px),-50%) rotate(-3.4deg) scale(1); }
-    34% { transform:translate(calc(-50% + 1.5px),-50%) rotate(-2.7deg) scale(1.015); }
-    46% { transform:translate(calc(-50% - 1.5px),-50%) rotate(-3.2deg) scale(1); }
-    60%, 82% { opacity:1; transform:translate(-50%,-50%) rotate(-3deg) scale(1); }
-    100% { opacity:0; transform:translate(-50%,-50%) rotate(-3deg) scale(1.16); } }
+  #warnFx.emergency-yellow .warn-text,
+  #warnFx.emergency-yellow .warn-back { display:none; }
+  #warnFx.emergency-yellow .warn-emblem { filter:none; }
+  #warnFx.emergency-yellow .warn-rays {
+    background:repeating-conic-gradient(from 0deg,
+      rgba(255,214,64,.26) 0deg 6deg, rgba(255,214,64,0) 6deg 18deg); }
+  #warnFx.emergency-yellow .warn-disc {
+    background:radial-gradient(circle at 50% 50%, #4a2c05 0%, #2a1a03 58%, #170d01 100%);
+    box-shadow:0 0 0 3px rgba(255,217,77,.75),
+      0 0 44px rgba(255,196,0,.80), 0 0 96px rgba(255,170,0,.45); }
+  #warnFx.emergency-yellow .warn-core { filter:none; }
+  #warnFx.emergency-yellow .warn-emergency-ring {
+    display:block; position:absolute; inset:0; z-index:1;
+    width:100%; height:100%; transform-origin:50% 50%;
+    will-change:transform; }
+  #warnFx.show.emergency-yellow .warn-emergency-ring {
+    animation:warnEmergencySpin 2.1s cubic-bezier(.14,.82,.26,1) both; }
+  /* warnSpin と同一2.1秒・同一回転角。scale(1.05)は付けない
+     （内半径104が中央顔clip circle(32%)=半径102.4相当と重なり、
+     境目の隙間・焼き込み文字チラ見えを出さないため） */
+  @keyframes warnEmergencySpin {
+    from { transform:rotate(0deg); }
+    to { transform:rotate(168deg); } }
+  #warnFx .warn-emergency-ring text {
+    font-family:inherit; font-size:34px; font-weight:900;
+    letter-spacing:1.5px; }
+  #warnFx .warn-emergency-glow {
+    fill:none; stroke:rgba(255,190,40,.85); stroke-width:7;
+    stroke-linejoin:round; opacity:.55; }
+  #warnFx .warn-emergency-word {
+    fill:#ffe95e; stroke:#402000; stroke-width:2.2;
+    stroke-linejoin:round; paint-order:stroke; }
+  #warnFx.emergency-yellow .warn-spark {
+    background:radial-gradient(circle, #fffbe0 0%, #ffd94d 55%, rgba(255,190,0,0) 78%); }
   /* ボス＆取り巻き登場：奥から勢いよく着地・ズームイン */
   .enemy.spawn-boss { animation:enemySpawnBoss .62s cubic-bezier(.2,1.35,.35,1); }
   @keyframes enemySpawnBoss {
@@ -5737,6 +5756,7 @@
     #warnFx.show .warn-dim, #warnFx.show .warn-rays,
     #warnFx.show .warn-back, #warnFx.show .warn-core img,
     #warnFx.show .warn-spark,
+    #warnFx.show.emergency-yellow .warn-emergency-ring,
     .enemy.spawn-boss, .enemy.spawn-zoom, .enemy-ui.spawn-ui,
     #ballGetPop.show .bgp-inner, #ballGetPop.show .bgp-ball,
     #ballGetPop.show .bgp-txt, #ballGetPop.show .bgp-burst,

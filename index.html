@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-89" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-90" />
 </head>
 <body>
 <div id="app">
@@ -961,7 +961,7 @@
       <span class="ts-sub" id="titleSub">オフライン版</span>
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.1（2026-12-29-89）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.1（2026-12-29-90）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1128,6 +1128,28 @@
     <div class="warn-rays"></div>
     <div class="warn-disc">
       <img draggable="false" class="warn-back" data-src="assets/ui/boss_warning.webp" alt="" decoding="async">
+      <!-- Ver.-90 黄色円形EMERGENCY!!（PV直前演出専用）：通常ボス・
+           赤.emergencyでは完全非表示（CSS）。焼き込みDANGER!!!!!帯を
+           不透明アニュラス（外半径158／内半径104）で覆い、二重リング＋
+           半径130のtextPathにEMERGENCY!!×3。発光は金ストローク複製で
+           焼き込み、filterは使わない（DEV_RULES 5.17） -->
+      <svg class="warn-emergency-ring" viewBox="0 0 320 320" aria-hidden="true" focusable="false">
+        <defs>
+          <radialGradient id="warnEmergencyBand" cx="50%" cy="50%" r="50%">
+            <stop offset="64%" stop-color="#241503"></stop>
+            <stop offset="82%" stop-color="#3a2404"></stop>
+            <stop offset="100%" stop-color="#170d01"></stop>
+          </radialGradient>
+          <path id="warnEmergencyPath" d="M47.4,95 a130,130 0 1,1 225.2,130 a130,130 0 1,1 -225.2,-130"></path>
+        </defs>
+        <circle cx="160" cy="160" r="131" fill="none" stroke="url(#warnEmergencyBand)" stroke-width="54"></circle>
+        <circle cx="160" cy="160" r="155" fill="none" stroke="#ffd94d" stroke-width="3"></circle>
+        <circle cx="160" cy="160" r="150" fill="none" stroke="rgba(255,190,40,.55)" stroke-width="1.6"></circle>
+        <circle cx="160" cy="160" r="112" fill="none" stroke="rgba(255,190,40,.55)" stroke-width="1.6"></circle>
+        <circle cx="160" cy="160" r="107" fill="none" stroke="#ffd94d" stroke-width="3"></circle>
+        <text class="warn-emergency-glow" aria-hidden="true"><textPath href="#warnEmergencyPath">EMERGENCY!! EMERGENCY!! EMERGENCY!! </textPath></text>
+        <text class="warn-emergency-word" aria-hidden="true"><textPath href="#warnEmergencyPath">EMERGENCY!! EMERGENCY!! EMERGENCY!! </textPath></text>
+      </svg>
       <div class="warn-core"><img draggable="false" data-src="assets/ui/boss_warning.webp" alt="" decoding="async"></div>
     </div>
     <span class="warn-spark s1"></span><span class="warn-spark s2"></span>
@@ -1673,12 +1695,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-29-89" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-29-89" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-29-89" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-29-89" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-29-89" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-29-89" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-29-90" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-29-90" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-29-90" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-29-90" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-29-90" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-29-90" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -3526,7 +3548,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-29-89";
+  var VERSION = "2026-12-29-90";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は
