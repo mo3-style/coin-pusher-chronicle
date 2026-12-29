@@ -9612,7 +9612,7 @@ ctx.state.skillBoxDryKills = 0;
      爆発したら周囲のコインを横へ吹き飛ばすだけで、味方HPへの
      直接ダメージはなし（確定仕様）。手前のレーンへ落とせば解除
      （そのレーンにスキルストック+1＋敵全体へ解除ダメージ
-     初級550／中級590／上級1080。指示書の1200／2500／4500を
+     初級550／中級590／上級1080。設計上の1200／2500／4500を
      敵HPと同じスケールで現行水準へ換算した値）、横へ落としても
      無効化できる（解除ダメージ・ストックなし）。
      物理はBox扱い（kind:"box"＋isBomb）で既存の接触・落下判定を
@@ -9635,7 +9635,7 @@ ctx.battle.BOMB_PARAMS = D.BOMB_PARAMS;
    噴火揺れは難易度によらず全クラス共通の30秒サイクル
    （10秒・20秒に小揺れ、30秒に大噴火。updateGimmicks参照） */
 /* burstDmg は敵強化係数（初級×1.45／中級×1.3／上級×1.2）に合わせ
-   指示書値480／580／1150から底上げし、敵HPに対する割合を保つ */
+   設計値480／580／1150から底上げし、敵HPに対する割合を保つ */
 ctx.battle.MAGMA_PARAMS = D.MAGMA_PARAMS;
 ctx.battle.SPORE_PARAMS = D.SPORE_PARAMS;
 ctx.battle.SCARAB_PARAMS = D.SCARAB_PARAMS;
@@ -10409,7 +10409,7 @@ document.addEventListener("visibilitychange", function () {
   if (!ctx.state.ptmRun || ctx.state.ptmRun.finished) { ctx.ptm.startPtmTick(); ctx.battle.syncBattleLoop(); ctx.audio.onVisible(); return; }
   if (ctx.state.ptmRun.sleepHold) {
     document.getElementById("ptmSleepText").textContent =
-      "B" + ctx.state.ptmRun.floor + "F／残り時間 " + ctx.ptm.ptmFmtTime(ctx.state.ptmRun.timeLeft) +
+      ctx.state.ptmRun.floor + "F／残り時間 " + ctx.ptm.ptmFmtTime(ctx.state.ptmRun.timeLeft) +
       " で止まっています。再開ボタンを押すまで進行しません。";
     document.getElementById("ptmSleepModal").classList.add("open");
     ctx.state.overlayScreenOpen = true; // バトル物理も止める

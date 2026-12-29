@@ -123,8 +123,8 @@ ctx.ptm.ptmRainbowProgressHtml = function ptmRainbowProgressHtml(rainbowInfo) {
     ? '<b class="pfr-rainbow-new">今回 +' +
       ctx.battle.fmtNum(rainbowInfo.coins) + '枚 GET!</b>'
     : "";
-  return '<div class="pfr-rainbow">🌈 到達実績 <b>B' + reached +
-    'F / B20F</b>・虹のコイン獲得済み ' + claimed.length +
+  return '<div class="pfr-rainbow">🌈 到達実績 <b>' + reached +
+    'F / 20F</b>・虹のコイン獲得済み ' + claimed.length +
     '/20フロア（所持 ' + ctx.battle.fmtNum(ctx.save.rainbowCoins()) +
     '枚）' + fresh + '</div>';
 };
@@ -144,10 +144,10 @@ ctx.ptm.ptmFloorRewardCardsHtml = function ptmFloorRewardCardsHtml(newFloors, ra
       var isNew = !!fresh[r.floor];
       return '<button type="button" class="pfr-card elem-' + mon.element +
         (got ? " got" : " locked") + (isNew ? " is-new" : "") +
-        '" data-mon-detail="' + mon.id + '" data-mon-detail-reveal="1" aria-label="B' + r.floor +
+        '" data-mon-detail="' + mon.id + '" data-mon-detail-reveal="1" aria-label="' + r.floor +
         'F到達報酬 ' + mon.name + "（" + mon.rarity + "）" +
         (isNew ? "初獲得" : got ? "獲得済み" : "未獲得") + '。タップで詳細">' +
-        '<span class="pfr-floor">B' + r.floor + 'F</span>' +
+        '<span class="pfr-floor">' + r.floor + 'F</span>' +
         '<span class="pfr-rarity">' + mon.rarity + '</span>' +
         '<img draggable="false" src="' + ctx.save.monsterArt(mon) + '" alt="' + mon.name +
         '" decoding="async">' +
@@ -340,7 +340,7 @@ ctx.ptm.openPtmLobby = function openPtmLobby() {
   if (!ctx.ptm.ptmUnlocked()) { // RANK 10未満は入場不可
     ctx.audio.ensureAudio(true);
     ctx.battle.showBallToast(
-      "🔒 ソロPTMはRANK 10で解放（現在 RANK " +
+      "🔒 古龍の塔はRANK 10で解放（現在 RANK " +
       ctx.save.profile.rank + "）", "blue", 2600);
     return;
   }
@@ -400,18 +400,18 @@ ctx.ptm.renderPtmLobby = function renderPtmLobby() {
   /* テスト検証スイッチの状態をロビー表示へ反映（制限時間・ギミック） */
   var rulesEl = document.getElementById("ptmRules");
   if (rulesEl) {
-    rulesEl.innerHTML = "毎回 <b>B1F</b> からスタート！ 制限時間 <b>" +
+    rulesEl.innerHTML = "毎回 <b>1F</b> からスタート！ 制限時間 <b>" +
       (ctx.state.ptmTest60 ? "1:00（60秒テスト）" : "3:00") +
-      "</b> 内にどこまで深く潜れるか挑戦しよう！<br>" +
-      "ソロPTMとして、仲間AI3チームと12マスの部屋を同時探索。門番を倒して階段を見つけよう（<b>" +
+      "</b> 内にどこまで高く登れるか挑戦しよう！<br>" +
+      "仲間AI3チームと12マスの部屋を同時探索。門番を倒して上り階段を見つけよう（<b>" +
       (ctx.state.ptmForceGimmick
-        ? "強制ギミック：" + ctx.ptm.PTM_GIMMICK_INFO[ctx.state.ptmForceGimmick].label + "（B1Fから発動）"
+        ? "強制ギミック：" + ctx.ptm.PTM_GIMMICK_INFO[ctx.state.ptmForceGimmick].label + "（1Fから発動）"
         : "3フロアごとにギミック発動") +
       "）。スタミナ消費なし・何度でも挑戦可能。<br>" +
-      "💎<b>覚醒の結晶</b>はPTM専用：敵全滅後はプッシャーが自動で押し出し、手前へ落ちれば回収（横落ちはロスト／急ぐ時は「残りを諦めて次へ」で切り上げ可）＋" +
-      "フロア確定 <b>B1-2F:2個／B3-5F:3個／B6F以降:4個</b>（3の倍数階は1.3倍・切り上げ）。<br>" +
-      "スキルBOXは全階層の部屋にランダムレーンで1個。落ちたレーンの仲間だけ溜まり、個別ストックと力の泉は次の階へも引き継ぎます。" +
-      (ctx.state.ptmTest60 ? "<br>※60秒テスト中は自己ベスト（最深記録）は更新されません。" : "");
+      "💎<b>覚醒の結晶</b>は古龍の塔専用：敵全滅後はプッシャーが自動で押し出し、手前へ落ちれば回収（横落ちはロスト／急ぐ時は「残りを諦めて次へ」で切り上げ可）＋" +
+      "フロア確定 <b>1-2F:2個／3-5F:3個／6F以降:4個</b>（3の倍数階は1.3倍・切り上げ）。<br>" +
+      "スキルBOXは全階層の部屋にランダムレーンで1個。落ちたレーンの仲間だけ溜まり、個別ストックと力の泉は上の階へも引き継ぎます。" +
+      (ctx.state.ptmTest60 ? "<br>※60秒テスト中は自己ベスト（最高到達記録）は更新されません。" : "");
     var rewardsEl = document.getElementById("ptmLobbyRewards");
     if (rewardsEl) {
       rewardsEl.innerHTML = ctx.ptm.ptmFloorRewardCardsHtml(null,
@@ -420,11 +420,11 @@ ctx.ptm.renderPtmLobby = function renderPtmLobby() {
   }
   var startBtn = document.getElementById("ptmStartBtn");
   if (startBtn) {
-    startBtn.innerHTML = "B1Fから出撃！<small>制限時間 " +
-      (ctx.state.ptmTest60 ? "1:00（テスト）" : "3:00") + " ／ ソロPTM</small>";
+    startBtn.innerHTML = "1Fから出撃！<small>制限時間 " +
+      (ctx.state.ptmTest60 ? "1:00（テスト）" : "3:00") + " ／ 古龍の塔</small>";
   }
   var best = ctx.ptm.ptmBestFloor();
-  document.getElementById("ptmLobbyBest").textContent = best ? "B" + best + "F" : "--F";
+  document.getElementById("ptmLobbyBest").textContent = best ? best + "F" : "--F";
   var wallet = document.getElementById("ptmLobbyWallet");
   if (wallet) wallet.innerHTML =
     "<span>🪙 銀コイン <b>" + ctx.battle.fmtNum(ctx.save.profile.coins) + "</b></span>" +
@@ -659,7 +659,7 @@ ctx.ptm.ptmSortieShowMap = function ptmSortieShowMap(wave) {
 ctx.ptm.ptmSortieLogs = function ptmSortieLogs() {
   if (ctx.state.ptmSortieLogged || !ctx.state.ptmRun) return;
   ctx.state.ptmSortieLogged = true;
-  ctx.ptm.ptmLog("🚩全隊突入！散開して階段を探せ！");
+  ctx.ptm.ptmLog("🚩全隊突入！散開して上り階段を探せ！");
   /* AI3隊それぞれ別の掛け声に書き分ける（作戦別＋同作戦が重なっても
      隊ごとに違うセリフになるよう順番でずらす） */
   var lines = {
@@ -941,7 +941,7 @@ ctx.ptm.ptmCellHtml = function ptmCellHtml(cell, idx) {
       : cell.special === "power" ? "力の泉 スキルMAX" : "癒しの泉 HP全快";
   } else if (cell.state === "stairs") {
     cls += " stairs"; bg = ctx.ptm.PTM_BOX_IMG.stairs;
-    label = "B" + (ctx.state.ptmRun.floor + 1) + "Fへ ▼";
+    label = (ctx.state.ptmRun.floor + 1) + "Fへ ▲";
     labelCls += " gold";
   } else {
     /* クリア済み：下部ラベル帯なし・薄い CLEAR ✓ スタンプのみ */
@@ -1003,8 +1003,8 @@ ctx.ptm.renderPtmMap = function renderPtmMap() {
   if (!ctx.state.ptmRun) return;
   var run = ctx.state.ptmRun;
   var badge = document.getElementById("ptmFloorBadge");
-  badge.innerHTML = '<span class="pf-floor">B' + run.floor + "F</span><small>" +
-    (run.gimmick ? "⚠️ ギミック発動" : "PTM探索中") + "</small>";
+  badge.innerHTML = '<span class="pf-floor">' + run.floor + "F</span><small>" +
+    (run.gimmick ? "⚠️ ギミック発動" : "塔を探索中") + "</small>";
   badge.classList.toggle("gimmick", !!run.gimmick);
   var gline = document.getElementById("ptmGimmickLine");
   if (run.gimmick) {
@@ -1303,9 +1303,9 @@ ctx.ptm.ptmConfirmStairs = function ptmConfirmStairs() {
   var warn = "";
   if (chests) warn += "<br>※未回収の宝箱が" + chests + "個あります！";
   if (specials) warn += "<br>※未使用の特殊マスが" + specials + "個あります！";
-  ctx.ptm.openPtmConfirm("下り階段",
-    "B" + (run.floor + 1) + "Fへ降りますか？<br>（前のフロアへは戻れません）" + warn,
-    "降りる", function () { ctx.ptm.ptmDescend(); });
+  ctx.ptm.openPtmConfirm("上り階段",
+    (run.floor + 1) + "Fへ登りますか？<br>（前のフロアへは戻れません）" + warn,
+    "登る", function () { ctx.ptm.ptmDescend(); });
 };
 
 ctx.ptm.ptmDescend = function ptmDescend() {
@@ -1318,7 +1318,7 @@ ctx.ptm.ptmDescend = function ptmDescend() {
   run.coins += bonusCoins;
   /* フロア確定の結晶は門番撃破（FLOOR CLEAR）時に付与済み。ここでは出さない */
   ctx.ptm.ptmGenFloor(clearedFloor + 1);
-  ctx.ptm.ptmLog("B" + run.floor + "Fへ到達！階層ボーナス コイン+" + bonusCoins +
+  ctx.ptm.ptmLog(run.floor + "Fへ到達！階層ボーナス コイン+" + bonusCoins +
     (run.gimmick ? "／⚠️ギミック発動：" + ctx.ptm.PTM_GIMMICK_INFO[run.gimmick].label + "！" : ""));
   if (typeof ctx.audio.waveClearSound === "function") ctx.audio.waveClearSound(false);
   ctx.ptm.renderPtmMap();
@@ -1444,11 +1444,11 @@ ctx.ptm.ptmStartBattle = function ptmStartBattle(cellIdx) {
   run.crystalLayout = ctx.ptm.ptmRollCrystalLayout(cell); // 盤面結晶を開幕配置
   cell.state = "player"; // AIが同じ部屋を拾わない（クリア/立て直しで上書き）
   ctx.ptm.preloadPtmBg();
-  ctx.state.ptmMissionDef = { name: "PTM B" + run.floor + "F " + (cellIdx + 1) + "番",
-                    level: "PTM", difficulty: "ptm", area: 0, exp: 0,
+  ctx.state.ptmMissionDef = { name: "古龍の塔 " + run.floor + "F " + (cellIdx + 1) + "番",
+                    level: "古龍の塔", difficulty: "ptm", area: 0, exp: 0,
                     cleared: false, recordCoins: 0, recordTimeMs: 0,
                     slots: [null, null, null] };
-  ctx.state.ptmDiffDef = { label: "PTM", hpScale: 1, atkScale: 1, waveClearHealRate: 0.05,
+  ctx.state.ptmDiffDef = { label: "古龍の塔", hpScale: 1, atkScale: 1, waveClearHealRate: 0.05,
                  waves: ctx.ptm.ptmBuildWaves(cell) };
   ctx.state.screen = "battle";
   document.getElementById("ptmMapScreen").classList.remove("show");
@@ -1569,7 +1569,7 @@ ctx.ptm.ptmAfterInitWave = function ptmAfterInitWave() {
   if (!ctx.state.ptmRun || !ctx.state.ptmRun.inBattle) return;
   var badge = document.getElementById("waveBadge");
   if (badge) {
-    badge.innerHTML = "B" + ctx.state.ptmRun.floor + "F&nbsp;" + (ctx.state.ptmRun.currentRoom + 1) + "番" +
+    badge.innerHTML = ctx.state.ptmRun.floor + "F&nbsp;" + (ctx.state.ptmRun.currentRoom + 1) + "番" +
       (ctx.save.totalWaves() > 1 ? "&nbsp;W" + ctx.state.wave + "/" + ctx.save.totalWaves() : "");
   }
 };
@@ -1822,7 +1822,7 @@ ctx.ptm.ptmRoomClear = function ptmRoomClear() {
     cell.state = "stairs";
     cell.bossFrac = 0;
     spawned = "stairs";
-    ctx.ptm.ptmLog("【" + run.teams[0].name + "】門番を撃破！下り階段が現れた！");
+    ctx.ptm.ptmLog("【" + run.teams[0].name + "】門番を撃破！上り階段が現れた！");
   } else {
     spawned = ctx.ptm.ptmSpawnChestOrSpecial(cell, null);
     if (spawned === "chest") {
@@ -1855,7 +1855,7 @@ ctx.ptm.ptmRoomClear = function ptmRoomClear() {
     kind: cell.type === "boss" ? "floor" : "room",
     title: cell.type === "boss" ? "FLOOR CLEAR!!" : "ROOM CLEAR!!",
     sub: cell.type === "boss"
-      ? "階段が出現!!／💎覚醒の結晶+" + floorCrystals
+      ? "上り階段が出現!!／💎覚醒の結晶+" + floorCrystals
       : "銀コイン+" + coins +
         (spawned === "chest" ? "／宝箱発見！"
           : spawned === "special" ? "／特殊マス出現！" : "／HP5%回復"),
@@ -2145,14 +2145,14 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
   ctx.audio.setBgm("clear"); // リザルトはクリア曲
   ctx.ptm.preloadPtmBg();
   document.getElementById("ptmResultBest").textContent =
-    "B" + ctx.ptm.ptmBestFloor() + "F";
+    ctx.ptm.ptmBestFloor() + "F";
   document.getElementById("ptmResultFloor").innerHTML =
-    "<b>B" + run.maxFloor + "F</b> 到達！";
+    "<b>" + run.maxFloor + "F</b> 到達！";
   document.getElementById("ptmNewRecord").classList.toggle("show", newRecord);
   document.getElementById("ptmTestNote").style.display =
     run.test60 ? "block" : "none";
   document.getElementById("ptmRetryBtn").innerHTML =
-    "もう一度B1Fから挑戦<small>制限時間 " +
+    "もう一度1Fから挑戦<small>制限時間 " +
     (ctx.state.ptmTest60 ? "1:00（テスト）" : "3:00") + "</small>";
   ctx.battle.syncBattleLoop(); // リザルト表示中は描画ループ完全停止
   document.getElementById("ptmRewardRows").innerHTML =
@@ -2163,8 +2163,8 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
     (run.crystalsAi || 0) + "</b></div>" +
     '<div class="ptm-reward-row"><span>開けた宝箱</span><b>' + run.chestsOpened + "個</b></div>" +
     ((run.newRainbowRewards && run.newRainbowRewards.coins)
-      ? '<div class="ptm-reward-row"><span>🌈 虹コイン到達実績（B' +
-        run.newRainbowRewards.floors[0] + 'F〜B' +
+      ? '<div class="ptm-reward-row"><span>🌈 虹コイン到達実績（' +
+        run.newRainbowRewards.floors[0] + 'F〜' +
         run.newRainbowRewards.floors[run.newRainbowRewards.floors.length - 1] +
         'F初回到達）</span><b>+' +
         ctx.battle.fmtNum(run.newRainbowRewards.coins) + '枚</b></div>'
@@ -2328,7 +2328,7 @@ ctx.ptm.init = function () {
    4) 通常バトル中に生存敵0が0.5秒以上続き、クリア・遷移が
       走っていなければ WAVE CLEAR!（最終はMISSION COMPLETE!!）
       を発動し、進行不能を防ぐ */
-/* ================= ソロPTM（パーティーミッション） =================
+/* ================= 古龍の塔（内部ptm.js） =================
    オフライン完結・スタミナなし。毎回B1Fスタート、制限時間3:00。
    1P=メイン編成でコイン落としバトル（既存バトル流用・PTM専用背景
    bg_ptm_dungeon.webp 全階層共通）、2P〜4P=AI仲間3チームが裏で
@@ -2613,8 +2613,8 @@ document.getElementById("ptmCollectSkipBtn").addEventListener("click", function 
 document.getElementById("ptmQuitBtn").addEventListener("click", function () {
   if (!ctx.state.ptmRun || ctx.state.ptmRun.finished || ctx.state.ptmRun.finale) return;
   ctx.audio.ensureAudio(true);
-  ctx.ptm.openPtmConfirm("PTMを中断しますか？",
-    "現在のB" + ctx.state.ptmRun.floor + "F到達までの報酬を持ってリザルトへ進みます。",
+  ctx.ptm.openPtmConfirm("古龍の塔を中断しますか？",
+    "現在の" + ctx.state.ptmRun.floor + "F到達までの報酬を持ってリザルトへ進みます。",
     "中断してリザルトへ", function () { ctx.ptm.ptmFinishRun("interrupt"); });
 });
 

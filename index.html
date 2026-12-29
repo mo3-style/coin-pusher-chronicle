@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-92" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-93" />
 </head>
 <body>
 <div id="app">
@@ -127,7 +127,7 @@
     <div class="topbar" id="topbar">
       <div class="topbar-row main">
         <span class="wave outline" id="waveBadge">1/3&nbsp;ショート</span>
-        <span id="ptmBattleHud" aria-label="PTM残り時間"></span>
+        <span id="ptmBattleHud" aria-label="古龍の塔の残り時間"></span>
         <span class="coins outline"><span class="coin-ico">◎</span><b id="fallen">0</b></span>
         <button id="gearBtn" type="button" aria-label="メニューを開く">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.7 7.7 0 0 0-1.7-1L14.9 3h-4l-.4 2.6a7.7 7.7 0 0 0-1.7 1l-2.4-1-2 3.4L6.4 11a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.7 7.7 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.7 7.7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
@@ -283,7 +283,7 @@
             <span class="g-bar"><i id="homeClearFill"></i></span>
           </div>
           <div class="hm-gauge">
-            <span class="g-label"><span>PTM最深</span><b id="homePtmDeep">--F</b></span>
+            <span class="g-label"><span>古龍の塔</span><b id="homePtmDeep">--F</b></span>
             <span class="g-bar"><i id="homePtmFill"></i></span>
           </div>
         </div>
@@ -314,8 +314,8 @@
         </button>
         <button class="hm-main-btn" id="homePtmBtn" type="button">
           <span class="mb-badge"><img draggable="false" src="assets/home/icon_nav_ptm.webp" alt="" decoding="async"></span>
-          <span class="mb-title">パーティーミッション（PTM）</span>
-          <span class="mb-sub" id="homePtmSub">ソロPTM・制限時間3:00で12マス探索</span>
+          <span class="mb-title">古龍の塔</span>
+          <span class="mb-sub" id="homePtmSub">制限時間3:00で12マス探索</span>
           <span class="mb-chev" aria-hidden="true">›</span>
         </button>
         <button class="hm-main-btn" id="homePartyBtn" type="button">
@@ -504,30 +504,30 @@
   </section>
 
   <!-- ソロPTM ロビー（出撃準備。B1F固定・制限時間3:00） -->
-  <section id="ptmLobbyScreen" aria-label="パーティーミッション ロビー">
+  <section id="ptmLobbyScreen" aria-label="古龍の塔 ロビー">
     <img draggable="false" class="ptm-bg" id="ptmLobbyBg" alt="" decoding="async">
     <div class="ptm-inner">
       <div class="ptm-head">
-        <div class="ptm-title"><small>PARTY MISSION</small>パーティーミッション（PTM）</div>
-        <span class="ptm-best">最深記録 <b id="ptmLobbyBest">--F</b></span>
+        <div class="ptm-title"><small>ANCIENT DRAGON TOWER</small>古龍の塔</div>
+        <span class="ptm-best">最高到達 <b id="ptmLobbyBest">--F</b></span>
       </div>
-      <div class="ptm-rules" id="ptmRules">毎回 <b>B1F</b> からスタート！ 制限時間 <b>3:00</b> 内にどこまで深く潜れるか挑戦しよう！<br>
-        ソロPTMとして、仲間AI3チームと12マスの部屋を同時探索。門番を倒して階段を見つけよう（<b>3フロアごとにギミック発動</b>）。スタミナ消費なし・何度でも挑戦可能。</div>
+      <div class="ptm-rules" id="ptmRules">毎回 <b>1F</b> からスタート！ 制限時間 <b>3:00</b> 内にどこまで高く登れるか挑戦しよう！<br>
+        仲間AI3チームと12マスの部屋を同時探索。門番を倒して上り階段を見つけよう（<b>3フロアごとにギミック発動</b>）。スタミナ消費なし・何度でも挑戦可能。</div>
       <div id="ptmLobbyRewards"></div>
       <button class="ptm-lobby-wallet" id="ptmLobbyWallet" type="button"
         aria-label="所持コインと覚醒の結晶。タップで＋覚醒画面へ"></button>
       <div id="ptmLobbyTeams"></div>
-      <button class="ptm-start-btn" id="ptmStartBtn" type="button">B1Fから出撃！<small>制限時間 3:00 ／ ソロPTM</small></button>
+      <button class="ptm-start-btn" id="ptmStartBtn" type="button">1Fから出撃！<small>制限時間 3:00 ／ 古龍の塔</small></button>
       <div class="ptm-lobby-note">2P〜4PはNPCチームのままでも即出撃できます。チーム名は名前の✎をタップで変更可能。手持ちが増えたら「控え編成」に切り替えて育成の見返りを狙おう。</div>
     </div>
   </section>
 
   <!-- ソロPTM 12マス探索マップ（PTM中は下部ナビ非表示） -->
-  <section id="ptmMapScreen" aria-label="パーティーミッション 探索マップ">
+  <section id="ptmMapScreen" aria-label="古龍の塔 探索マップ">
     <img draggable="false" class="ptm-bg" id="ptmMapBg" alt="" decoding="async">
     <div class="ptm-inner">
       <div class="ptm-map-hud">
-        <div class="ptm-floor-badge" id="ptmFloorBadge"><span class="pf-floor">B1F</span><small>PTM探索中</small></div>
+        <div class="ptm-floor-badge" id="ptmFloorBadge"><span class="pf-floor">1F</span><small>塔を探索中</small></div>
         <div class="ptm-timer" id="ptmMapTimer">03:00<small>⏳ TIME</small></div>
         <div class="ptm-map-right">
           <span class="ptm-loot" id="ptmLoot"></span>
@@ -542,17 +542,17 @@
   </section>
 
   <!-- ソロPTM 総合リザルト -->
-  <section id="ptmResultScreen" aria-label="パーティーミッション リザルト">
+  <section id="ptmResultScreen" aria-label="古龍の塔 リザルト">
     <img draggable="false" class="ptm-bg" id="ptmResultBg" alt="" decoding="async">
     <div class="ptm-inner">
       <div class="ptm-head">
-        <div class="ptm-title"><small>PARTY MISSION RESULT</small>PTM総合リザルト</div>
-        <span class="ptm-best">最深記録 <b id="ptmResultBest">--F</b></span>
+        <div class="ptm-title"><small>ANCIENT DRAGON TOWER</small>古龍の塔 総合リザルト</div>
+        <span class="ptm-best">最高到達 <b id="ptmResultBest">--F</b></span>
       </div>
       <div class="ptm-result-card">
-        <div class="ptm-result-floor" id="ptmResultFloor">B1F 到達！</div>
+        <div class="ptm-result-floor" id="ptmResultFloor">1F 到達！</div>
         <div class="ptm-new-record" id="ptmNewRecord">NEW RECORD!!</div>
-        <div id="ptmTestNote" style="display:none;margin-top:4px;font-size:11.5px;font-weight:800;color:#7c2d12">60秒テストモードのため、自己ベスト（最深記録）は更新されません</div>
+        <div id="ptmTestNote" style="display:none;margin-top:4px;font-size:11.5px;font-weight:800;color:#7c2d12">60秒テストモードのため、自己ベスト（最高到達記録）は更新されません</div>
         <div class="ptm-reward-rows" id="ptmRewardRows"></div>
       </div>
       <div class="ptm-contrib">
@@ -560,7 +560,7 @@
         <div id="ptmContribRows"></div>
       </div>
       <div class="ptm-result-btns">
-        <button class="ptm-start-btn" id="ptmRetryBtn" type="button">もう一度B1Fから挑戦<small>制限時間 3:00</small></button>
+        <button class="ptm-start-btn" id="ptmRetryBtn" type="button">もう一度1Fから挑戦<small>制限時間 3:00</small></button>
         <button class="ptm-sub-btn" id="ptmResultHomeBtn" type="button">ホームへ戻る</button>
       </div>
     </div>
@@ -608,10 +608,10 @@
   </div>
 
   <!-- PTMスリープ再開（タイマー停止・再開ボタン優先） -->
-  <div class="hm-modal ptm-modal" id="ptmSleepModal" role="dialog" aria-modal="true" aria-label="PTM再開">
+  <div class="hm-modal ptm-modal" id="ptmSleepModal" role="dialog" aria-modal="true" aria-label="古龍の塔 再開">
     <div class="hm-modal-card">
       <img draggable="false" class="hm-modal-icon" src="assets/home/icon_nav_ptm.webp" alt="" decoding="async">
-      <h2>PTM一時停止中</h2>
+      <h2>古龍の塔 一時停止中</h2>
       <p id="ptmSleepText">残り時間は止まっています。再開ボタンを押すまで進行しません。</p>
       <div class="hm-modal-btns">
         <button type="button" id="ptmSleepResumeBtn">再開する</button>
@@ -627,7 +627,7 @@
     <div class="ps-teams" id="ptmSortieTeams"></div>
     <div class="ps-logo">
       <span class="ps-main">MISSION START!!</span>
-      <span class="ps-sub">B1F 地下迷宮 突入!!</span>
+      <span class="ps-sub">1F 古龍の塔 突入!!</span>
     </div>
     <div class="ps-ready" id="ptmSortieReady">READY...</div>
     <div class="ps-skip">タップでスキップ</div>
@@ -702,7 +702,7 @@
           <button type="button" data-recommend-area="7"><b>エリア7｜雷鳴の天空城</b><small>落雷・帯電対策</small></button>
           <button type="button" data-recommend-area="8"><b>エリア8｜終焉の暗黒城</b><small>重力・暗黒オーブ対策</small></button>
         </div>
-        <button type="button" data-recommend="firepower"><b>⚔️ 火力・PTM速攻</b><small>押し出し・干渉・バフ／デバフ×実効ATK重視</small></button>
+        <button type="button" data-recommend="firepower"><b>⚔️ 火力・古龍の塔速攻</b><small>押し出し・干渉・バフ／デバフ×実効ATK重視</small></button>
       </div>
       <div class="hm-modal-btns">
         <button type="button" class="sub" id="partyRecommendClose">閉じる</button>
@@ -784,7 +784,7 @@
       <div class="inv-panel awk-grid-wrap">
         <div class="inv-head">
           <span class="dex-panel-title">所持モンスター</span>
-          <span class="inv-count">結晶はソロPTM専用素材</span>
+          <span class="inv-count">結晶は古龍の塔専用素材</span>
         </div>
         <div class="awk-grid" id="awakenGrid"></div>
       </div>
@@ -943,7 +943,7 @@
     <button type="button" data-nav="quest"><img draggable="false" src="assets/home/icon_nav_quest.webp" alt="" decoding="async">クエスト</button>
     <button type="button" data-nav="party"><img draggable="false" src="assets/home/icon_nav_party.webp" alt="" decoding="async">編成</button>
     <button type="button" data-nav="gacha"><img draggable="false" src="assets/home/icon_nav_gacha.webp" alt="" decoding="async">ガチャ<span class="nav-free-badge" id="navFreeBadge" hidden>無料!</span></button>
-    <button type="button" data-nav="ptm"><img draggable="false" src="assets/home/icon_nav_ptm.webp" alt="" decoding="async">PTM</button>
+    <button type="button" data-nav="ptm"><img draggable="false" src="assets/home/icon_nav_ptm.webp" alt="" decoding="async">古龍の塔</button>
     <button type="button" data-nav="book"><img draggable="false" src="assets/home/icon_nav_book.webp" alt="" decoding="async">図鑑</button>
   </nav>
 
@@ -961,7 +961,7 @@
       <span class="ts-sub" id="titleSub">オフライン版</span>
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.1（2026-12-29-92）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.1（2026-12-29-93）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1393,7 +1393,7 @@
           <button id="menuNameChangeBtn" class="opt-toggle" type="button">変更</button>
         </div>
         <button id="menuTutorialReplayBtn" class="menu-wide-btn" type="button">チュートリアルをもう一度遊ぶ</button>
-        <button id="menuPtmTutorialReplayBtn" class="menu-wide-btn" type="button">PTMの遊び方（チュートリアル）を見る</button>
+        <button id="menuPtmTutorialReplayBtn" class="menu-wide-btn" type="button">古龍の塔の遊び方（チュートリアル）を見る</button>
         <p class="menu-note">再体験はセーブデータ・手持ち・進行に影響しません（バトル中は表示されません）</p>
       </div>
       <div class="menu-btns menu-update-row">
@@ -1439,17 +1439,17 @@
         <div class="help-body">
           <p>属性相性は<b>火→木・水→火・木→水・光⇔闇</b>が有利でダメージ<b>1.5倍（WEAK!）</b>、不利は0.75倍です。敵の属性を見て編成を変えると有利に戦えます。</p>
           <p>各レーンにコインが落ちるごとにスキルゲージが貯まり、レア度別に<b>N12枚／R16枚／SR24枚／SSR30枚</b>（覚醒後はN10／R14／SR21／SSR27枚）で満タンになってストックが1回分貯まります（上限1、効果中もゲージは貯まります）。<b>光ったカードをタップで発動</b>し、約1秒のカットイン（画面タップで即スキップ可）のあと効果が出ます。</p>
-          <p><b>スキルBOX</b>（三日月マーク）を手前に落とすと、通常・PTMとも<b>落ちたレーンのモンスターだけ</b>が発動可能になります。BOXは開始時に初級2個／中級1個／上級1個、PTMは全階層の部屋にランダムレーンで1個が置かれ、その後は敵撃破時のみドロップします（通常25%／門番・ボス50%／エリア2〜8中級・上級のW2中ボスは確定、盤面上は最大2個、4体連続未出現で次は確定）。</p>
+          <p><b>スキルBOX</b>（三日月マーク）を手前に落とすと、通常・古龍の塔とも<b>落ちたレーンのモンスターだけ</b>が発動可能になります。BOXは開始時に初級2個／中級1個／上級1個、古龍の塔は全階層の部屋にランダムレーンで1個が置かれ、その後は敵撃破時のみドロップします（通常25%／門番・ボス50%／エリア2〜8中級・上級のW2中ボスは確定、盤面上は最大2個、4体連続未出現で次は確定）。</p>
           <p>代表的なスキル：<b>両壁</b>（10秒、横落ち防止）・<b>終焉衝</b>（シャドウドラゴン。奥まで引き込んで大押し出し×2往復）・<b>神威衝</b>（ゴッドドラゴン。10秒、高速＋手前まで押し出す）・<b>台パン</b>（一撃の衝撃で落ちかけを跳ねさせる）・<b>時間凍結</b>（アクアドラゴン。5秒、敵の攻撃カウント停止。プッシャーは通常通りで、0.5秒長押しの自動連打が解禁。盤面ギミックの凍結とは別）。盤面系では<b>左壁／右壁</b>（リーフホーン／オブシナイト。片側だけ12秒）・<b>幻影壁</b>（10秒、横落ちしたコイン・珠・BOX・結晶を上段へワープ還元。ボム・マグマは対象外）・<b>お宝ポン！</b>（珠・BOX・結晶を手前へ跳ね上げ）・<b>大海震</b>（クラーケス。ボムを即解除してコイン化し、プッシャーを止めて大波でタメてから引き潮で手前へゴッソリ回収する単発スキル）・<b>獄炎引力</b>（ヘルベロス。マグマ玉を一掃し、炎のコアに最大20個（覚醒時30個）を球状に集め、塊ごと転がして押し出す）・<b>スリップ</b>（摩擦低下で滑りやすく）。連動系では<b>クリ率UP</b>・<b>コンボブースト</b>（維持約2.5秒・落下でコンボ+2）・<b>ダブルカウント</b>（落下1枚が攻撃・ゲージ・コンボ2倍。獲得コインは等倍）・<b>全レーン連動</b>（どのレーンに落ちても全5レーンの攻撃チャージが進行。ゲージは落ちたレーン分のみ）などがあります。コイニー等の珠専用N4体は「スキル：なし」で通常攻撃のみです。</p>
         </div>
       </details>
       <details class="help-cat">
         <summary>3. 3色珠とコンプ報酬</summary>
         <div class="help-body">
-          <p>各WAVEの敵を全滅させると「？」珠が<b>必ず落ちてきます</b>（全難易度とも1WAVEにつき1個、1ステージ計3個）。色は<b>蒼珠88%・紅珠10%・金珠2%</b>。金珠は出現時に黄金フラッシュと専用SEで知らせます。<b>手前へ落とせばゲット、横に落ちたらロスト</b>です（ソロPTMでは珠は出ません）。</p>
+          <p>各WAVEの敵を全滅させると「？」珠が<b>必ず落ちてきます</b>（全難易度とも1WAVEにつき1個、1ステージ計3個）。色は<b>蒼珠88%・紅珠10%・金珠2%</b>。金珠は出現時に黄金フラッシュと専用SEで知らせます。<b>手前へ落とせばゲット、横に落ちたらロスト</b>です（古龍の塔では珠は出ません）。</p>
           <p>ステージの枠は初級が<b>蒼1・紅1・金1</b>、中級・上級が<b>蒼2・紅1・金1</b>。リザルト開封では、蒼珠は中・上級のみ左75%・右25%の抽選、それ以外は該当枠100%確定で開きます。枠の中身はすべてNで、蒼珠はそのエリアの既存N、紅珠・金珠はコイニー／パカボック／ジュエルン／きんぴか竜（スキル：なし）です。</p>
           <p>既に開放済みの枠を引いてもモンスターは獲得できます。<b>全枠を開放すると初回だけコンプ報酬</b>（初級N・エリア1初級のみRのリーフホーン／中級R／上級SR）がもらえます。クエストカードでは未入手枠に？ボールと色名、開放済み枠にはモンスターと枠色が表示されます。</p>
-          <p>初回無料10連ガチャは下部タブのガチャ（未受取時は「無料!」バッジ）から1回だけ引けます。獲得後は<b>虹コインガチャ</b>（エリア4上級クリアで解放。単発＝虹のコイン300枚／10連＝3,000枚、SR5体を含む全15体排出）が使えます。引くたびに<b>ガチャ引換券</b>（単発+1枚／10連+10枚）が貯まり、交換所でSR（30枚）・R（10枚）と交換できます。虹のコインはエリア5〜8コンプ報酬（各500枚）とソロPTMの初回到達実績（B1F〜B20F・各300枚）で集められます。珠やガチャで得たモンスターは所持に加わり、被った分は所持数が増えます。</p>
+          <p>初回無料10連ガチャは下部タブのガチャ（未受取時は「無料!」バッジ）から1回だけ引けます。獲得後は<b>虹コインガチャ</b>（エリア4上級クリアで解放。単発＝虹のコイン300枚／10連＝3,000枚、SR5体を含む全15体排出）が使えます。引くたびに<b>ガチャ引換券</b>（単発+1枚／10連+10枚）が貯まり、交換所でSR（30枚）・R（10枚）と交換できます。虹のコインはエリア5〜8コンプ報酬（各500枚）と古龍の塔の初回到達実績（1F〜20F・各300枚）で集められます。珠やガチャで得たモンスターは所持に加わり、被った分は所持数が増えます。</p>
         </div>
       </details>
       <details class="help-cat">
@@ -1462,10 +1462,10 @@
         </div>
       </details>
       <details class="help-cat">
-        <summary>5. PTM（パーティタイムモード）と覚醒</summary>
+        <summary>5. 古龍の塔と覚醒</summary>
         <div class="help-body">
-          <p><b>ソロPTM</b>は<b>RANK 10</b>で解放される制限時間3分・12マス探索のオフライン完結モードです。AI仲間3チームと一緒にフロアを進み、門番を倒すと階段が現れて下の階へ進めます。スタミナはありません。初回到達報酬として<b>B3F：ココガニ／B6F：オブシナイト／B9F：ルナオウル</b>が仲間になります。あわせて<b>B1F〜B20Fの各フロア初回到達で虹のコイン300枚</b>（1回きり・計6,000枚）がもらえます。</p>
-          <p>💎<b>覚醒の結晶</b>はソロPTM専用の育成素材です。戦闘部屋の盤面に開幕配置される結晶（通常部屋35%で1個、稀に2個、門番部屋は確定1個）は、<b>敵全滅後はプッシャーが自動で押し出し、手前へ落ちれば獲得、横落ちはロスト</b>です（急ぐ時は「残りを諦めて次へ」で切り上げ可能）。スキルストックと力の泉は階段を降りても次の階へ引き継ぎます。門番撃破のフロア確定（B1-2F:2個／B3-5F:3個／B6F以降:4個、3の倍数階は1.3倍切り上げ）と、仲間AIの部屋クリア時3%発見でも増えます。宝箱からは結晶は出ません。</p>
+          <p><b>古龍の塔</b>は<b>RANK 10</b>で解放される制限時間3分・12マス探索のオフライン完結モードです。AI仲間3チームと一緒にフロアを進み、門番を倒すと上り階段が現れて上の階へ進めます。スタミナはありません。初回到達報酬として<b>3F：ココガニ／6F：オブシナイト／9F：ルナオウル</b>が仲間になります。あわせて<b>1F〜20Fの各フロア初回到達で虹のコイン300枚</b>（1回きり・計6,000枚）がもらえます。</p>
+          <p>💎<b>覚醒の結晶</b>は古龍の塔専用の育成素材です。戦闘部屋の盤面に開幕配置される結晶（通常部屋35%で1個、稀に2個、門番部屋は確定1個）は、<b>敵全滅後はプッシャーが自動で押し出し、手前へ落ちれば獲得、横落ちはロスト</b>です（急ぐ時は「残りを諦めて次へ」で切り上げ可能）。スキルストックと力の泉は階段を登っても上の階へ引き継ぎます。門番撃破のフロア確定（1-2F:2個／3-5F:3個／6F以降:4個、3の倍数階は1.3倍切り上げ）と、仲間AIの部屋クリア時3%発見でも増えます。宝箱からは結晶は出ません。</p>
           <p>集めた結晶と所持銀コインで、ホームの結晶プレート／編成／図鑑の<b>＋覚醒</b>から全モンスターを1段階覚醒（N+／R+／SR+／SSR+）できます。コストは結晶10/24/50/90＋コイン500/1500/4000/8000。HP・ATKアップ（×1.50/1.40/1.35/1.30）、スキルゲージ軽減（N10／R14／SR21／SSR27枚）、スキル性能アップが付き、覚醒済みは金〜虹ホログラム枠になります。</p>
         </div>
       </details>
@@ -1474,7 +1474,7 @@
         <div class="help-body">
           <p>通常クエストのバトル中に画面を消したりアプリを切り替えると、その時点の状態（盤面・敵・HP・スキルストック・保持中の珠など）が<b>自動で保存</b>されます。戻ってきた時に出る「つづきから再開」で<b>再開する</b>を押すまで、敵もタイマーも一切進みません。「最初から」「破棄して戻る」も選べます。</p>
           <p>クリア・ゲームオーバー・ミッション選択へ戻る・メニューから「中断して戻る」を選ぶと途中保存は消去され、古い続きは出ません。</p>
-          <p>ソロPTMは途中保存の対象外で、代わりに制限時間とAI探索が止まり、復帰時に再開画面が出ます。再開ボタンを押すまで進行しません。</p>
+          <p>古龍の塔は途中保存の対象外で、代わりに制限時間とAI探索が止まり、復帰時に再開画面が出ます。再開ボタンを押すまで進行しません。</p>
           <p>音楽が鳴らない場合はiPhoneのマナーモード（消音）を解除し、音量を上げてから画面をもう一度タップしてください。</p>
         </div>
       </details>
@@ -1486,7 +1486,7 @@
         <h3>スキル検証（セーブ非保存）</h3>
         <div class="opt-row">
           <span class="opt-label">全61体 一時仮解放
-            <small>未所持R・SSR含め編成・図鑑・バトル・PTMで使用可。実セーブは書き換えません</small></span>
+            <small>未所持R・SSR含め編成・図鑑・バトル・古龍の塔で使用可。実セーブは書き換えません</small></span>
           <button id="devUnlockBtn" class="opt-toggle" type="button" aria-pressed="false" aria-label="全61体一時仮解放のオン・オフ">OFF</button>
         </div>
         <div class="opt-row">
@@ -1494,7 +1494,7 @@
             <small>倍率・ゲージ10/14/21/27・強化・ホログラム反映。実セーブは書き換えません</small></span>
           <button id="devAwakenBtn" class="opt-toggle" type="button" aria-pressed="false" aria-label="全キャラ一時覚醒のオン・オフ">OFF</button>
         </div>
-        <p id="devTestNote" class="menu-note" aria-live="polite">いずれかONの間はセーブ・スリープ保存を停止し、すべてOFFで元の所持・覚醒・編成・RANKへ復元します（バトル／PTMラン／リザルト中は切替不可）</p>
+        <p id="devTestNote" class="menu-note" aria-live="polite">いずれかONの間はセーブ・スリープ保存を停止し、すべてOFFで元の所持・覚醒・編成・RANKへ復元します（バトル／古龍の塔ラン／リザルト中は切替不可）</p>
         <button id="devSkillMaxBtn" class="menu-wide-btn" type="button" disabled>全員スキルゲージMAX（バトル中のみ）</button>
         <p id="devSkillStatus" class="menu-note" aria-live="polite"></p>
       </div>
@@ -1544,28 +1544,28 @@
         <button id="devStageResetBtn" class="menu-wide-btn warn" type="button" disabled>現ステージの珠進捗だけリセット</button>
         <p id="devBallStatus" class="menu-note" aria-live="polite"></p>
       </div>
-      <div class="opt-section" aria-label="PTMテスト">
-        <h3>② PTMテスト</h3>
-        <p>PTMの動作確認を短時間で行うための設定です。ONの間は画面左端にバッジが出ます。</p>
+      <div class="opt-section" aria-label="古龍の塔テスト">
+        <h3>② 古龍の塔テスト</h3>
+        <p>古龍の塔の動作確認を短時間で行うための設定です。ONの間は画面左端にバッジが出ます。</p>
         <div class="opt-row">
-          <span class="opt-label">仮RANK 10（PTM解放テスト）
-            <small>メモリ上のみRANK 10＋PTM未視聴にしてホームから解放チュートリアルを通し確認。ON中は本セーブ・到達報酬を一切書き換えず、OFF／再読み込みで元のRANK・視聴状態へ復元します</small></span>
-          <button id="devRank10Btn" class="opt-toggle" type="button" aria-pressed="false" aria-label="仮RANK 10（PTM解放テスト）のオン・オフ">OFF</button>
+          <span class="opt-label">仮RANK 10（古龍の塔解放テスト）
+            <small>メモリ上のみRANK 10＋古龍の塔未視聴にしてホームから解放チュートリアルを通し確認。ON中は本セーブ・到達報酬を一切書き換えず、OFF／再読み込みで元のRANK・視聴状態へ復元します</small></span>
+          <button id="devRank10Btn" class="opt-toggle" type="button" aria-pressed="false" aria-label="仮RANK 10（古龍の塔解放テスト）のオン・オフ">OFF</button>
         </div>
         <div class="opt-row">
-          <span class="opt-label">PTM 60秒テスト
+          <span class="opt-label">古龍の塔 60秒テスト
             <small>制限時間1:00／仲間AI高速化／敵HP約50%。自己ベストは更新されません</small></span>
-          <button id="ptmTest60Btn" class="opt-toggle" type="button" aria-pressed="false" aria-label="PTM 60秒テストのオン・オフ">OFF</button>
+          <button id="ptmTest60Btn" class="opt-toggle" type="button" aria-pressed="false" aria-label="古龍の塔 60秒テストのオン・オフ">OFF</button>
         </div>
         <div class="opt-row">
-          <label class="opt-label" for="ptmForceGimmickSel" style="white-space:nowrap">PTM 強制ギミック
-            <small>B1Fの最初のバトルから即発動（検証用）</small></label>
+          <label class="opt-label" for="ptmForceGimmickSel" style="white-space:nowrap">古龍の塔 強制ギミック
+            <small>1Fの最初のバトルから即発動（検証用）</small></label>
           <select id="ptmForceGimmickSel" class="opt-select">
             <option value="">通常（3フロアごと）</option>
-            <option value="bomb">B1Fから時限ボム</option>
-            <option value="magma">B1Fからマグマ玉＆噴火揺れ</option>
-            <option value="wave">B1Fから波のうねり＋ボム</option>
-            <option value="snow">B1Fから凍結・満月・雪崩（エリア4）</option>
+            <option value="bomb">1Fから時限ボム</option>
+            <option value="magma">1Fからマグマ玉＆噴火揺れ</option>
+            <option value="wave">1Fから波のうねり＋ボム</option>
+            <option value="snow">1Fから凍結・満月・雪崩（エリア4）</option>
           </select>
         </div>
       </div>
@@ -1703,12 +1703,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-29-92" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-29-92" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-29-92" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-29-92" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-29-92" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-29-92" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-29-93" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-29-93" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-29-93" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-29-93" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-29-93" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-29-93" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -2440,7 +2440,7 @@ ctx.save.devRestoreSaveState = function devRestoreSaveState() {
 };
 
 /* kind: "unlock"（全37体仮解放）／"awaken"（全キャラ一時＋覚醒）／
-   "rank10"（仮RANK 10・PTM解放テスト、Ver.2026-12-27-55）。
+   "rank10"（仮RANK 10・古龍の塔解放テスト、Ver.2026-12-27-55）。
    切替できたら true。すべてOFFになった瞬間に退避状態へ復元する。
    仮RANK 10はON直前の rank／expNext／ptmTutorialDone を別途退避し、
    メモリ上のみ rank を10以上・ptmTutorialDone=false へ切り替える
@@ -3133,7 +3133,7 @@ ctx.state.ballForceColor = "";
    localStorageへ保存せず、再読み込み時は必ずOFFへ戻る */
 ctx.state.devUnlockAll = false;
 ctx.state.devAwakenAll = false;
-ctx.state.devRank10 = false; // 仮RANK 10（PTM解放テスト）もメモリのみ
+ctx.state.devRank10 = false; // 仮RANK 10（古龍の塔解放テスト）もメモリのみ
 ctx.state.devRank10Backup = null;
 ctx.state.devSaveBackup = null;
 /* PV撮影スタジオ（Ver.-79・検証タブ専用）：スタジオON/OFFは
@@ -3556,7 +3556,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-29-92";
+  var VERSION = "2026-12-29-93";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は
@@ -3741,7 +3741,7 @@ ctx.ui.syncEcoTestUI();
     if (status) {
       if (blocked && updateStatusKind !== "result" &&
           updateStatusKind !== "checking") {
-        status.textContent = "バトル・PTM終了後に確認できます";
+        status.textContent = "バトル・古龍の塔終了後に確認できます";
         updateStatusKind = "note";
       } else if (!blocked && updateStatusKind === "note") {
         status.textContent = "";

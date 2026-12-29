@@ -177,9 +177,9 @@ ctx.ui.syncMenuState = function syncMenuState() {
   var devNote = document.getElementById("devTestNote");
   if (devNote) {
     devNote.textContent = devBlocked && D.ENABLE_DEV_TAB
-      ? "バトル／PTMラン／リザルト中は仮解放・仮覚醒・仮RANK 10を切り替えられません"
+      ? "バトル／古龍の塔ラン／リザルト中は仮解放・仮覚醒・仮RANK 10を切り替えられません"
       : ctx.state.devRank10
-        ? "仮RANK 10（テスト中・セーブ停止中）：本セーブ・PTM到達報酬は書き換わりません。OFFで元のRANK・視聴状態へ復元し、再度ONで何度でも再テストできます"
+        ? "仮RANK 10（テスト中・セーブ停止中）：本セーブ・古龍の塔到達報酬は書き換わりません。OFFで元のRANK・視聴状態へ復元し、再度ONで何度でも再テストできます"
         : (ctx.state.devUnlockAll || ctx.state.devAwakenAll)
           ? "DEV仮解放中：セーブ・スリープ保存を停止中。すべてOFFで元の所持・覚醒・編成へ復元します"
           : "いずれかONの間はセーブ・スリープ保存を停止し、すべてOFFで元の所持・覚醒・編成・RANKへ復元します";
@@ -838,7 +838,7 @@ ctx.ui.renderHome = function renderHome() {
   var ptmBest = typeof ctx.ptm.ptmBestFloor === "function" ? ctx.ptm.ptmBestFloor()
     : (ctx.save.saveData.ptmDeepest || 0);
   document.getElementById("homePtmDeep").textContent =
-    ptmBest ? "B" + ptmBest + "F" : "--F";
+    ptmBest ? ptmBest + "F" : "--F";
   document.getElementById("homePtmFill").style.width =
     (ptmBest ? Math.min(100, ptmBest * 10) : 0) + "%";
   document.getElementById("homeAwakenCount").textContent =
@@ -848,14 +848,14 @@ ctx.ui.renderHome = function renderHome() {
   var ptmSub = document.getElementById("homePtmSub");
   if (ptmSub) ptmSub.textContent = ptmLocked
     ? "🔒 RANK 10で解放（現在 RANK " + ctx.save.profile.rank + "）"
-    : "ソロPTM・制限時間3:00で12マス探索" +
-      (ptmBest ? "／最深 B" + ptmBest + "F" : "");
+    : "制限時間3:00で12マス探索" +
+      (ptmBest ? "／最高到達 " + ptmBest + "F" : "");
   var homePtmBtn = document.getElementById("homePtmBtn");
   if (homePtmBtn) {
     homePtmBtn.classList.toggle("locked", ptmLocked);
     homePtmBtn.setAttribute("aria-label", ptmLocked
-      ? "パーティーミッション（PTM）。RANK 10で解放"
-      : "パーティーミッション（PTM）");
+      ? "古龍の塔。RANK 10で解放"
+      : "古龍の塔");
   }
   document.querySelectorAll('#bottomNav button[data-nav="ptm"]')
     .forEach(function (b) { b.classList.toggle("locked", ptmLocked); });
@@ -1219,7 +1219,7 @@ ctx.ui.startIntroFlow = function startIntroFlow() {
    を保存する（DEV中は再生自体をしないため保存も発生しない） */
 ctx.ui.AREA4_STORY_LINES = [
   "お見事やで☆ {name}、月狼ルナフェンリルまで倒すなんて、ほんまに本物のコインマスターになってきたわね♪ ……でも、異変はまだ終わってないんよ。調査したら、古龍の銀貨の力を狙う黒幕が『終焉の暗黒城』に潜んでることが分かったねん……！",
-  "ここから先、エリア5〜8のコンプ報酬や地下迷宮（PTM）の到達報酬で『虹のコイン』が手に入るようになるわよ☆ 待望の『虹コインガチャ』も今すぐ解放やで！ 解放祝いに虹のコイン3,000枚（ちょうど10連1回分）をプレゼントしといたから、さっそく引いてみてな♪ 新たな仲間と一緒に、第一章の最終決戦へ突き進むんよ☆"
+  "ここから先、エリア5〜8のコンプ報酬や古龍の塔の到達報酬で『虹のコイン』が手に入るようになるわよ☆ 待望の『虹コインガチャ』も今すぐ解放やで！ 解放祝いに虹のコイン3,000枚（ちょうど10連1回分）をプレゼントしといたから、さっそく引いてみてな♪ 新たな仲間と一緒に、第一章の最終決戦へ突き進むんよ☆"
 ];
 /* エリア4上級クリア報酬の付与（Ver.-73）：初回クリア・既存
    クリア済み救済ともホーム／クエスト復帰時に1回だけ付与する。
@@ -1286,7 +1286,7 @@ ctx.ui.finishArea4Story = function finishArea4Story() {
 ctx.ui.CH1_ENDING_LINES = [
   "やったぁぁぁ！！ {name}、ほんまにやり遂げたねん☆ 暗黒古龍エクリプスドラグを打ち倒して、世界に平和な空が戻ってきたわよ……！",
   "あれ？ 見てみて{name}！ 浄化された古龍の銀貨の欠片から、ちっちゃな暗黒子竜がひょっこり顔を出したんよ！？ ……ふふっ、どうやらアンタになついちゃったみたいやね♪",
-  "これにて『第一章』は見事完結やで☆ さすがコレット先生が鍛えた自慢の弟子やわ！ でも、地下迷宮の奥やまだ見ぬ秘境はこれからやねん。新しい相棒『エクリプティ』と一緒に、まだまだ冒険を楽しんでねん☆"
+  "これにて『第一章』は見事完結やで☆ さすがコレット先生が鍛えた自慢の弟子やわ！ でも、古龍の塔の上層やまだ見ぬ秘境はこれからやねん。新しい相棒『エクリプティ』と一緒に、まだまだ冒険を楽しんでねん☆"
 ];
 ctx.ui.maybeStartCh1Ending = function maybeStartCh1Ending() {
   if (ctx.state.prologue || ctx.state.tutorial || ctx.state.ptmTutorial ||
@@ -1867,14 +1867,14 @@ ctx.ui.partyRefillToast = function partyRefillToast(result) {
   if (!result || (!result.refilled && !result.emptied)) return;
   if (result.refilled && !result.emptied) {
     ctx.ui.showPartyToast(
-      "PTM控えの重複枠を未使用の高ATKキャラで自動補充しました", 3800);
+      "古龍の塔の控えの重複枠を未使用の高ATKキャラで自動補充しました", 3800);
   } else if (result.refilled && result.emptied) {
     ctx.ui.showPartyToast(
-      "PTM控えの重複枠を未使用の高ATKキャラで自動補充しました" +
+      "古龍の塔の控えの重複枠を未使用の高ATKキャラで自動補充しました" +
       "（不足分は空枠です）", 4200);
   } else {
     ctx.ui.showPartyToast(
-      "PTM控えの重複枠は未使用キャラ不足のため空枠になりました", 3800);
+      "古龍の塔の控えの重複枠は未使用キャラ不足のため空枠になりました", 3800);
   }
 };
 /* postGachaGuide 進行中は枠切替・おすすめを無効化する（Ver.-57）。
@@ -2144,7 +2144,7 @@ ctx.ui.applyRecommendParty = function applyRecommendParty(mode, area) {
   ctx.ui.closePartyPresetModals();
   ctx.ui.renderPartyScreen();
   var labels = { balance: "おまかせバランス", treasure: "お宝・珠ねらい",
-    firepower: "火力・PTM速攻" };
+    firepower: "火力・古龍の塔速攻" };
   var label = mode === "gimmick"
     ? "ギミック対策・エリア" + area : labels[mode];
   var note = "";
@@ -2201,23 +2201,23 @@ ctx.ui.postGachaResultExitToParty = function postGachaResultExitToParty() {
 ctx.state.ptmTutorial = null; // {step, replay, prepared, suspended, awaitingMap, mapPending}
 ctx.ui.PTM_TUTORIAL_STEPS = {
   1: { targets: ["#homePtmBtn"], nextLabel: "ロビーへ ›",
-       text: "ちょっと{name}、すごいやん！ RANK 10 到達おめでとう☆ これで4チーム協力の特別試練**『パーティーミッション（PTM）』**が解放されたわよ！ 光ってるバナーをタップして中を覗きなさい♪" },
+       text: "ちょっと{name}、すごいやん！ RANK 10 到達おめでとう☆ これで4チーム協力の特別試練**『古龍の塔』**が解放されたわよ！ 光ってるバナーをタップして中を覗きなさい♪" },
   2: { targets: ["#ptmRules"], nextLabel: "つぎへ ›",
-       text: "ここは制限時間**3分**で地下迷宮を潜る特別モードやねん！ スタミナは使わへんし、仲間をさらに強くする**『覚醒の結晶』**がザクザク手に入るわよ☆" },
+       text: "ここは制限時間**3分**で古龍の塔を登る特別モードやねん！ スタミナは使わへんし、仲間をさらに強くする**『覚醒の結晶』**がザクザク手に入るわよ☆" },
   3: { targets: ["#ptmLobbyRewards"], nextLabel: "つぎへ ›",
-       text: "しかも**B3F・B6F・B9Fに入るだけ**で限定モンスターが仲間になるねん♪ 門番を倒せなくても階に着けばOKやから、まずはB3Fを目指してみなさい☆" },
+       text: "しかも**3F・6F・9Fに着くだけ**で限定モンスターが仲間になるねん♪ 門番を倒せなくても階に着けばOKやから、まずは3Fを目指してみなさい☆" },
   4: { targets: ["#ptmLobbyTeams"], nextLabel: "つぎへ ›",
        text: "ここが一番の攻略ポイントよ、{name}！ 2P〜4Pの**AI仲間3チーム**が自動で探索してくれるねん♪ チームごとに**『作戦』**を決められるから上手く組み合わせなさい！ 控えに組み替える時は**攻撃力が高い子ほど探索が速くなる**わよ☆" },
   5: { targets: ["#ptmStartBtn"], nextLabel: "準備する（作戦を選ぶ）",
-       text: "作戦が決まったら**『B1Fから出撃！』**をタップして突入よ☆ 最初の1回だけ、迷宮の中も先生が案内したげるわね♪" },
+       text: "作戦が決まったら**『1Fから出撃！』**をタップして突入よ☆ 最初の1回だけ、塔の中も先生が案内したげるわね♪" },
   6: { targets: ["#ptmGrid"], nextLabel: "つぎへ ›",
-       text: "この12マスのどこかに**『門番』**が隠れてるわよ！ 門番を倒せば**階段**が出て次の階へ降りられるねん☆ AIが探索中の部屋をタップして交代することもできるわよ♪" },
+       text: "この12マスのどこかに**『門番』**が隠れてるわよ！ 門番を倒せば**上り階段**が出て上の階へ登れるねん☆ AIが探索中の部屋をタップして交代することもできるわよ♪" },
   7: { targets: ["#ptmTeamsBar", "#ptmMapTimer"], nextLabel: "つぎへ ›",
        text: "AI仲間は門番を削ったり、バトル中に**援護コイン**を降らせてくれるわよ！ 味方のHPは部屋をまたいで引き継ぐから気をつけてねん♪ 万一力尽きても即終了にはならへんけど、**残り時間が30秒減る**から油断は禁物やで☆" },
   8: { targets: [], nextLabel: "つぎへ ›",
        text: "最後にバトルのコツを2つだけ！ 敵を全滅させると**プッシャーが自動で盤面の結晶まで押し出してくれる**わよ！ ただし横落ちはロストするし、急ぐ時は**『残りを諦めて次へ』**で時短もできるねん♪ あと**スキルBOXは落ちたレーンの仲間が溜まって次の階へも持ち越せる**から、上手に温存しなさい☆" },
   9: { targets: [], nextLabel: "出発！ ›",
-       text: "よし、これでバッチリね{name}！ それじゃあ制限時間3分、どこまで潜れるか勝負よ☆" }
+       text: "よし、これでバッチリね{name}！ それじゃあ制限時間3分、どこまで登れるか勝負よ☆" }
 };
 ctx.ui.ptmTutorialPending = function ptmTutorialPending() {
   /* 仮RANK 10（Ver.-55）ON中はDEV仮モードでも発火させる（通し検証用）。
@@ -2635,8 +2635,8 @@ ctx.ui.renderHomeStats = function renderHomeStats() {
     ["所持銀コイン", ctx.battle.fmtNum(ctx.save.profile.coins)],
     ["覚醒の結晶", ctx.battle.fmtNum(typeof ctx.ptm.ptmCrystals === "function" ? ctx.ptm.ptmCrystals()
       : (ctx.save.saveData.awakeningMaterials || 0))],
-    ["PTM最深", (typeof ctx.ptm.ptmBestFloor === "function" && ctx.ptm.ptmBestFloor())
-      ? "B" + ctx.ptm.ptmBestFloor() + "F" : "--F（未挑戦）"],
+    ["古龍の塔 最高到達", (typeof ctx.ptm.ptmBestFloor === "function" && ctx.ptm.ptmBestFloor())
+      ? ctx.ptm.ptmBestFloor() + "F" : "--F（未挑戦）"],
     ["現在のリーダー", leader.name + "（" + ctx.save.rarityLabel(leader) + "）"]
   ];
   document.getElementById("homeStatRows").innerHTML = rows.map(function (r) {
@@ -2961,9 +2961,9 @@ ctx.ui.dexAreaOf = function dexAreaOf(mon) {
 /* 入手先ラベル：STAGE_BOXES の実割り当てから判定する
    （箱／コンプに無いR・SR・SSRは対象外のまま） */
 ctx.ui.obtainLabel = function obtainLabel(mon) {
-  if (mon.id === "cocogani") return "PTM B3F到達報酬";
-  if (mon.id === "obsiknight") return "PTM B6F到達報酬";
-  if (mon.id === "lunaowl") return "PTM B9F到達報酬";
+  if (mon.id === "cocogani") return "古龍の塔 3F到達報酬";
+  if (mon.id === "obsiknight") return "古龍の塔 6F到達報酬";
+  if (mon.id === "lunaowl") return "古龍の塔 9F到達報酬";
   if (mon.id === "fire_sr" || mon.id === "wood_sr") return "虹コインガチャ／引換券交換";
   var inBlue = false, inRed = false, inGold = false, inComp = false;
   Object.keys(ctx.save.STAGE_BOXES).forEach(function (key) {
@@ -2991,9 +2991,9 @@ ctx.ui.dexObtainHint = function dexObtainHint(mon) {
   if (mon.boxOnly) return "ステージの紅珠・金珠で入手";
   if (mon.id === "wood_r") return "エリア1初級コンプ報酬／初回無料10連ガチャで入手";
   if (mon.id === "light_n") return "初期所持／エリア1の蒼珠等で入手";
-  if (mon.id === "cocogani") return "ソロPTM B3F初回到達報酬で入手";
-  if (mon.id === "obsiknight") return "ソロPTM B6F初回到達報酬で入手";
-  if (mon.id === "lunaowl") return "ソロPTM B9F初回到達報酬で入手";
+  if (mon.id === "cocogani") return "古龍の塔 3F初回到達報酬で入手";
+  if (mon.id === "obsiknight") return "古龍の塔 6F初回到達報酬で入手";
+  if (mon.id === "lunaowl") return "古龍の塔 9F初回到達報酬で入手";
   if (mon.id === "fire_sr" || mon.id === "wood_sr") {
     return "虹コインガチャ（エリア4クリアで解放）／引換券交換で入手";
   }
@@ -3846,7 +3846,7 @@ ctx.ui.renderGachaScreen = function renderGachaScreen() {
         "🔒 エリア4上級「満月の狼王座」クリアで解放！<br>" +
         "クリア報酬で<span class=\"nb\">虹のコイン3,000枚</span>（10連1回分）プレゼント！<br>" +
         "ほか<span class=\"nb\">エリア5〜8コンプ報酬（各500枚）</span>と<br>" +
-        "<span class=\"nb\">PTM初回到達実績（B1F〜B20F・各300枚）</span>で集めよう";
+        "<span class=\"nb\">古龍の塔初回到達実績（1F〜20F・各300枚）</span>で集めよう";
     } else if (claimed && unlocked &&
         rainbowCoins < ctx.ui.RAINBOW_GACHA_COST_SINGLE) {
       lockedNotice.hidden = false;
@@ -3854,7 +3854,7 @@ ctx.ui.renderGachaScreen = function renderGachaScreen() {
         "虹のコインが不足しています（所持 " +
         ctx.battle.fmtNum(rainbowCoins) + "枚）。<br>" +
         "<span class=\"nb\">エリア5〜8コンプ報酬（各500枚）</span>と<br>" +
-        "<span class=\"nb\">PTM初回到達実績（B1F〜B20F・各300枚）</span>で集めよう！";
+        "<span class=\"nb\">古龍の塔初回到達実績（1F〜20F・各300枚）</span>で集めよう！";
     } else {
       lockedNotice.hidden = true;
       lockedNotice.innerHTML = "";
@@ -5294,13 +5294,13 @@ document.getElementById("titleScreen").addEventListener("keydown", function (e) 
   var messages = [
     "エリア5〜8が登場し第一章が完結！翠緑の古代樹海から終焉の暗黒城まで、最終決戦へ進もう",
     "エリア4クリアで虹コインガチャ解放！単発300枚／10連3,000枚、引換券交換も使えるよ",
-    "PTM B1F〜B20F初回到達実績で虹のコイン各300枚！エリア5〜8コンプ報酬は各500枚だよ",
+    "古龍の塔 1F〜20F初回到達実績で虹のコイン各300枚！エリア5〜8コンプ報酬は各500枚だよ",
     "エリア4「月夜の雪原」はエリア3上級クリアで解放！凍結中は6枚投入で氷結クラッシュ、満月中の撃破はコイン1.3倍",
     "エリア3「灼熱の溶岩神殿」はエリア2上級クリアで解放！マグマ玉は熱いうちに落として解除しよう",
     "所持モンスターを編成して強敵に挑もう",
     "スタミナ無制限・オフラインでいつでも出撃できるよ",
-    "ソロPTMはRANK 10で解放！制限時間3:00で12マスを探索し、B3F・B6F・B9F到達で仲間が増えるよ",
-    "＋覚醒はPTMで💎覚醒の結晶を集めてモンスターをN+／R+／SR+／SSR+へ育てよう"
+    "古龍の塔はRANK 10で解放！制限時間3:00で12マスを探索し、3F・6F・9F到達で仲間が増えるよ",
+    "＋覚醒は古龍の塔で💎覚醒の結晶を集めてモンスターをN+／R+／SR+／SSR+へ育てよう"
   ];
   var html = messages.map(function (m) {
     return "<span><i>◆</i>" + m + "</span>";

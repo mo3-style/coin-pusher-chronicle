@@ -96,11 +96,11 @@ var MONSTERS = {
      battleScale＝ザコ基準の表示倍率
      （クラーケス約1.3倍／レヴィアード約1.55倍）、attackPattern＝
      敵攻撃モーション（突進rush／射撃shot）。
-     数値はGemini指示書のHP・スキル倍率・効果を取り入れ、必要
+     数値は設計上のHP・スキル倍率・効果を取り入れ、必要
      コスト10〜26は現行の必要コイン1〜3へ比率マッピング
      （N=1／R=2／SR・SSR=3）。ATKは既存SR水準に合わせ
      ココガニ135→150・クラーケス245→320・レヴィアード330→450
-     だけ微調整し、他は指示書通り */
+     だけ微調整し、他は設計通り */
   penguid:  { id:"penguid",  element:"water", rarity:"R",  name:"ペンギード",     hp:580, atk:175, need:2, skillName:"お宝ポン！", short:"お宝ポン", effect:"treasurePon", role:"treasure-bounce", coins:3, skillDesc:"盤面の珠・スキルBOX・結晶を手前へピョンと跳ねさせる＋盤面にコイン3枚落下", battleSprite:"assets/monsters/penguid.webp", seaMonster:true, artPos:"52% 40%", artScale:2.2, battleScale:1.0, attackPattern:"rush" },
   cocogani: { id:"cocogani", element:"wood",  rarity:"R",  name:"ココガニ",       hp:720, atk:150, need:2, skillName:"クラッシュエール", short:"エール", effect:"atkBuff", skillDesc:"10秒間、味方全員の攻撃力を1.3倍にする", battleSprite:"assets/monsters/cocogani.webp", seaMonster:true, artPos:"52% 44%", artScale:2.15, battleScale:1.02, attackPattern:"rush" },
   krakes:   { id:"krakes",   element:"dark",  rarity:"SR", name:"クラーケス",     hp:840, atk:320, need:3, skillName:"大海震",   short:"大海震", effect:"seaQuake", role:"quake-bomb-convert", convertCoins:3, awakenConvertCoins:5, skillDesc:"ボムを即解除（1個につき3枚コイン化）し、プッシャーを止めて大波でタメてから引き潮で手前へゴッソリ回収する", battleSprite:"assets/monsters/krakes.webp", seaMonster:true, artPos:"50% 41%", artScale:2.2, battleScale:1.30, attackPattern:"shot" },
@@ -127,7 +127,7 @@ var MONSTERS = {
      カード顔トリミングはエリア2・3と同じ仕様。seaMonster は専用
      アート扱い（ティントなし・ガチャ対象外）の共通フラグとして
      流用し、snowMonster でエリア4と区別する。覚醒倍率・回復率は
-     指示書の確定値（awakenHealRate等）で汎用計算を上書き。
+     設計上の確定値（awakenHealRate等）で汎用計算を上書き。
      サイズ：N小ぶり／R標準／SR約1.3倍／SSR約1.52倍。
      攻撃：ユキダマ／ツララコ／スノウハンマー突進、他は射撃 */
   yukidama:  { id:"yukidama",  element:"water",rarity:"N",  name:"ユキダマ",       hp:480, atk:95,  need:1, skillName:"スノーロール",       short:"スノー",     effect:"snowRoll",      role:"freeze-progress", coins:4, skillDesc:"盤面にコイン4枚落下＋凍結中は氷結クラッシュ進捗＋3枚（到達で即クラッシュ）", battleSprite:"assets/monsters/yukidama.webp", seaMonster:true, snowMonster:true, ballDrop:true, artPos:"48% 36%", artScale:2.3, battleScale:0.92, attackPattern:"rush" },
@@ -437,7 +437,7 @@ var STAGE_DIFFICULTY = {
     ]
   },
   /* ===== エリア3「灼熱の溶岩神殿」 =====
-     指示書のHP/ATK/カウントを基礎値として書き、エリア2で掛けた
+     設計上のHP/ATK/カウントを基礎値として書き、エリア2で掛けた
      全体強化係数（初級×1.45／中級×1.3／上級×1.2）をエリア3にも
      同じく hpScale／atkScale で掛ける（エリア2クリア前提の硬さに
      揃える。例：初級ボス ヘルベロス HP2400→3480・ATK350→508、
@@ -483,7 +483,7 @@ var STAGE_DIFFICULTY = {
     ]
   },
   /* ===== エリア4「月夜の雪原」 =====
-     指示書のHP/ATK/カウントを実数値で直接書く（hpScale／atkScale=1.0）。
+     設計上のHP/ATK/カウントを実数値で直接書く（hpScale／atkScale=1.0）。
      moonrage＝上級最終ボスの永続満月（HP50%以下でATK×1.5・
      カウント14）。ギミック：凍結（全難易度）／満月（初級W3のみ・
      中級上級全WAVE）／雪崩（中級上級のみ） */
@@ -727,13 +727,13 @@ var GUIDE_NAME = "コレット先生";
 var GUIDE_TIPS = [
   "コインは<b>タップ連打</b>でどんどん落とせるのよ♪ <b>時間凍結中</b>だけ<b>0.5秒長押し</b>で自動連打もできるから覚えておいてね！",
   "敵のカウントが<b>0</b>になると<b>敵の攻撃中</b>になるよ。その間はコイン投入も<b>スキル発動もロック</b>されるから、カウントが減る前にスキルを使い切っておこうね♪",
-  "スキルは<b>レア度別の枚数</b>（N12／R16／SR24／SSR30枚、覚醒後はN10／R14／SR21／SSR27枚）でゲージが満タンになるよ！<b>スキルBOX</b>を落とせば、通常・PTMとも落ちたレーンの味方だけが発動可能で、PTMでは次の階へも持ち越せる♪ 上限は<b>1回分</b>だから、溜まったらどんどん使おうね！",
+  "スキルは<b>レア度別の枚数</b>（N12／R16／SR24／SSR30枚、覚醒後はN10／R14／SR21／SSR27枚）でゲージが満タンになるよ！<b>スキルBOX</b>を落とせば、通常・古龍の塔とも落ちたレーンの味方だけが発動可能で、古龍の塔では上の階へも持ち越せる♪ 上限は<b>1回分</b>だから、溜まったらどんどん使おうね！",
   "エリア2の<b>時限ボム</b>は、手前に落とせば<b>スキルストック＋1＆敵全体ダメージ＋コイン5枚</b>の大チャンスになるのよ♪",
   "エリア3の<b>マグマ玉</b>は熱いうちに手前へ落とそう！冷えて<b>黒曜石</b>になると盤面を塞いじゃうから気をつけてね！",
   "<b>ココガニ</b>と<b>オブシナイト</b>はコインを<b>10枚</b>落とすのよ♪ 敵は<b>HP半分で半分、倒すと残り</b>のコインを落とすから、見かけたら積極的に狙おう！",
   "<b>『？』珠</b>は各WAVE全滅で必ず出るよ！<b>蒼珠88%・紅珠10%・金珠2%</b>で、ステージの<b>蒼珠・紅珠・金珠</b>の枠が開くの。全枠開けると<b>コンプ報酬</b>がもらえるから図鑑埋めも楽しんでね！",
   "エリア3上級のボス・<b>ヴォルガドラ</b>はHP半分以下で<b>灼熱覚醒</b>するよ！エリア2の<b>水属性</b>モンスターを編成すると有利に戦えるのよ♪",
-  "💎<b>覚醒の結晶</b>はソロPTM専用の育成素材よ！盤面の結晶を<b>手前に落として回収</b>（横落ちはロスト！）したり、門番を倒すとフロア確定でもらえるの。集めたらホームの結晶プレートから<b>＋覚醒</b>してね♪",
+  "💎<b>覚醒の結晶</b>は古龍の塔専用の育成素材よ！盤面の結晶を<b>手前に落として回収</b>（横落ちはロスト！）したり、門番を倒すとフロア確定でもらえるの。集めたらホームの結晶プレートから<b>＋覚醒</b>してね♪",
   "エリア4の<b>凍結</b>中は盤面がツルツル滑るよ！コインを<b>6枚投入</b>するか<b>台パン系スキル</b>で<b>氷結クラッシュ</b>、敵全体に固定ダメージよ♪",
   "エリア4の<b>満月</b>中は敵の攻撃力が1.5倍で危険だけど、倒せば<b>撃破コイン1.3倍</b>！中級・上級の<b>雪崩</b>は予兆のあとに<b>両壁</b>を張ると大量回収できるのよ♪",
   "エリア5の<b>ツタの絡みつき</b>中は盤面が重くなって押しにくくなるよ！<b>モスリン</b>の<b>リーフヒール</b>で通常の滑りへ戻せるの。胞子ポッドは時間切れ前に手前へ落として弾けさせようね♪",
@@ -762,7 +762,7 @@ var LANE_CSS_COLORS2 = ["#15914c", "#1565c0", "#c9930f", "#c62828", "#6a1b9a"];
 
 /* ===== ソロPTM定数 ===== */
 var PTM_TACTICS = {
-  explore:  { label: "階段探し", sub: "探索速度+15%", desc: "探索速度+15%・門番の発見優先" },
+  explore:  { label: "上り階段探し", sub: "探索速度+15%", desc: "探索速度+15%・門番の発見優先" },
   treasure: { label: "トレハン", sub: "宝箱率+20%", desc: "宝箱出現率+20%" },
   vanguard: { label: "露払い",   sub: "門番削り45%", desc: "門番発見時の先制削り45%" },
   balance:  { label: "バランス", sub: "援護コイン+2", desc: "援護銀コインの枚数アップ" }
