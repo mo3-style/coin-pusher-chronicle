@@ -3601,6 +3601,21 @@ ctx.battle.pvStudioActive = function pvStudioActive() {
 };
 
 ctx.battle.pvLoadRaidImages = function pvLoadRaidImages() {
+  /* Ver.-87：着弾エフェクト透過PNG2枚を大ボス突入前にプリロード
+     する（本体3レイヤーの成否と独立。読み込み失敗・未完了でも
+     エラーにせず、着弾時は赤フラッシュ＋ダメージ数値が通常通り
+     動作するフォールバック） */
+  if (!ctx.state.pvRaidFxPreloaded) {
+    ctx.state.pvRaidFxPreloaded = true;
+    ctx.state.pvRaidFxImgs = [
+      "assets/monsters/fx_raid_claw.png",
+      "assets/monsters/fx_raid_bite.png"
+    ].map(function (src) {
+      var im = new Image();
+      im.src = src;
+      return im;
+    });
+  }
   if (ctx.state.pvRaidImgState === "loading" ||
       ctx.state.pvRaidImgState === "done") return;
   ctx.state.pvRaidImgState = "loading";
@@ -3779,12 +3794,13 @@ ctx.battle.pvRaidAttackTransform = function pvRaidAttackTransform(part, t, hitAt
     sc.toFixed(3) + ")";
 };
 
-/* 着弾演出（Ver.-82）：溜め中は一切出さず、着弾2.60秒同期から
-   約0.45秒だけ #fxLayer（fixed・.battle の overflow:hidden 外）へ
-   描く。左右腕は顔を避けた盤面上部〜中央の細い赤×白3本爪痕
-   スラッシュ（左腕=左上→右下／右腕=右上→左下）、本体は盤面側へ
-   突き抜ける牙＆業火ブレス閃光。画面端赤フラッシュ＋強揺れ＋
-   重いSEも同尺で同期する。実戦攻撃と手動確認で共通 */
+/* 着弾演出（Ver.-82／-87透過PNG化）：溜め中は一切出さず、着弾
+   2.60秒同期から約0.52〜0.55秒だけ #fxLayer（fixed・.battle の
+   overflow:hidden 外）へ描く。左右腕は顔を避けた盤面上部〜中央の
+   爪痕スラッシュ透過PNG（左腕=左上→右下／右腕=右上→左下）、
+   本体は盤面側へ突き抜ける噛みつき＆業火バースト透過PNG。
+   画面端赤フラッシュ＋強揺れ＋重いSEも同尺で同期する。
+   実戦攻撃と手動確認で共通 */
 ctx.battle.pvRaidImpactFx = function pvRaidImpactFx(part) {
   if (!ctx.state.pvRaidActive) return;
   var eco = !!(ctx.state.ecoMode ||
@@ -3799,73 +3815,39 @@ ctx.battle.pvRaidImpactFx = function pvRaidImpactFx(part) {
     fx.className = "raid-impact-fx " + (part === 1
       ? "raid-breath-fx"
       : "raid-slash-fx " + (part === 0 ? "from-left" : "from-right"));
-    /* Ver.-85 SVG化／-86 iOS不可視修正：左右腕は少し湾曲し先端が
-       鋭く尖った三日月状の3本爪痕（深紅の縁取り＋白熱コア＋火花）、
-       本体は大小不揃いな上下の牙列＋赤黒い衝撃波＆業火フラッシュ。
-       filter:drop-shadow はiOS WebKitのclip-path／transform
-       アニメーション中にコンポジット欠落するため一切使わず、発光は
-       太い半透明ストローク／複製パスをSVG内部へ焼き込む。
-       尺0.45秒（ピーク保持区間あり）、eco時は火花なし＋短尺 */
+    /* Ver.-87 透過PNG化：左腕／右腕は爪痕スラッシュ
+       fx_raid_claw.png（元絵は右上→左下。左腕は scaleX(-1) で
+       反転して左上→右下にし、攻撃腕へ斬撃方向を合わせる）、
+       本体は噛みつき＆業火バースト fx_raid_bite.png。発光は
+       画像へ焼き込み済みのため filter は付けない（DEV_RULES
+       5.17）。尺約0.52〜0.55秒でピーク保持区間あり、eco時は
+       軽量な短尺フェード。読み込み失敗時は画像だけ外し、
+       赤フラッシュ＋ダメージ数値は通常通り動作する */
+    var img = document.createElement("img");
+    img.alt = "";
+    img.draggable = false;
+    img.onerror = function () { fx.remove(); };
+    img.src = part === 1 ? "assets/monsters/fx_raid_bite.png"
+      : "assets/monsters/fx_raid_claw.png";
+    fx.appendChild(img);
     if (part === 1) {
-      fx.innerHTML =
-        '<svg viewBox="0 0 250 170" preserveAspectRatio="none" aria-hidden="true">' +
-        '<ellipse cx="125" cy="20" rx="108" ry="27" fill="none" stroke="rgba(255,64,28,.34)" stroke-width="26"/>' +
-        '<ellipse cx="125" cy="20" rx="108" ry="27" fill="none" stroke="rgba(96,3,0,.88)" stroke-width="11"/>' +
-        '<ellipse cx="125" cy="20" rx="88" ry="19" fill="none" stroke="rgba(255,96,24,.85)" stroke-width="5"/>' +
-        '<path d="M125 168 Q66 98 90 32 Q106 68 125 14 Q144 68 160 32 Q184 98 125 168 Z" fill="rgba(238,74,14,.90)" stroke="rgba(255,64,28,.55)" stroke-width="13" stroke-linejoin="round"/>' +
-        '<path d="M125 150 Q92 100 108 48 Q118 76 125 40 Q132 76 142 48 Q158 100 125 150 Z" fill="rgba(255,196,84,.95)"/>' +
-        '<path d="M125 128 Q108 96 117 62 Q122 82 125 60 Q128 82 133 62 Q142 96 125 128 Z" fill="#fff6e2"/>' +
-        '<path d="M24 0 L46 0 L40 46 L57 5 L74 0 L72 64 L90 7 L110 0 L117 54 L131 3 L149 0 L155 68 L171 7 L189 0 L187 47 L205 5 L222 0 L216 40 L231 0 L238 0 L238 14 Q125 -12 12 14 L12 0 Z" fill="#fff6e2" stroke="#ffb03a" stroke-width="2.5" stroke-linejoin="round"/>' +
-        '<path d="M30 170 L48 170 L44 132 L62 166 L80 170 L78 120 L96 164 L114 170 L120 128 L134 166 L152 170 L156 118 L172 164 L190 170 L188 134 L206 166 L222 170 L222 158 Q125 182 28 158 Z" fill="#ffe9c4" stroke="#ff9a3c" stroke-width="2.5" stroke-linejoin="round"/>' +
-        (eco ? "" :
-          '<g class="raid-sparks" stroke="#ffc14a" stroke-width="3" stroke-linecap="round">' +
-          '<path d="M34 58 l-16 -8"/><path d="M216 58 l16 -8"/>' +
-          '<path d="M52 104 l-18 2"/><path d="M198 104 l18 2"/>' +
-          '<path d="M84 140 l-12 12"/><path d="M166 140 l12 12"/></g>') +
-        "</svg>";
-      var bw = Math.min(br.width * 0.62, 250);
+      var bw = Math.min(br.width * 0.8, 310);
       fx.style.width = bw.toFixed(1) + "px";
-      fx.style.left = (br.left + br.width / 2 - bw / 2).toFixed(1) + "px";
-      fx.style.top = (br.bottom - 6).toFixed(1) + "px";
+      fx.style.left = (br.left + br.width / 2).toFixed(1) + "px";
+      fx.style.top = (br.bottom + 58).toFixed(1) + "px";
     } else {
-      var claw = function (y, bend, thick) {
-        var outer = 'M4 ' + y + ' Q170 ' + (y - bend) + ' 336 ' + (y + 10) +
-          ' Q172 ' + (y + thick) + ' 16 ' + (y + thick + 6) +
-          ' Q6 ' + (y + thick / 2) + ' 4 ' + y + ' Z';
-        return '<path d="' + outer + '" fill="none" ' +
-          'stroke="rgba(255,64,28,.42)" stroke-width="13" ' +
-          'stroke-linejoin="round"/>' +
-          '<path d="' + outer + '" fill="rgba(150,10,4,.94)" ' +
-          'stroke="rgba(255,96,24,.75)" stroke-width="3" ' +
-          'stroke-linejoin="round"/>' +
-          '<path d="M40 ' + (y + thick * 0.30) + ' Q182 ' + (y - bend * 0.55) +
-          ' 306 ' + (y + 8) + ' Q184 ' + (y + thick * 0.74) + ' 54 ' +
-          (y + thick * 0.80) + ' Q42 ' + (y + thick * 0.55) + ' 40 ' +
-          (y + thick * 0.30) + ' Z" fill="#fff6ea"/>';
-      };
-      fx.innerHTML =
-        '<svg viewBox="0 0 340 110" preserveAspectRatio="none" aria-hidden="true">' +
-        claw(8, 16, 17) + claw(42, 22, 20) + claw(78, 14, 15) +
-        (eco ? "" :
-          '<g class="raid-sparks" stroke="#ffc14a" stroke-width="3" stroke-linecap="round">' +
-          '<path d="M66 20 l-14 -10"/><path d="M150 8 l-6 -8"/>' +
-          '<path d="M238 34 l14 -10"/><path d="M96 96 l-12 8"/>' +
-          '<path d="M268 84 l16 6"/><circle cx="196" cy="52" r="3" fill="#ffe9a8" stroke="none"/>' +
-          '<circle cx="118" cy="70" r="2.5" fill="#ffe9a8" stroke="none"/></g>') +
-        "</svg>";
-      var sw = Math.min(br.width * 0.86, 340);
+      var sw = Math.min(br.width * 0.94, 370);
       fx.style.width = sw.toFixed(1) + "px";
       fx.style.left = (br.left + br.width *
         (part === 0 ? 0.46 : 0.54)).toFixed(1) + "px";
-      fx.style.top = (br.bottom + 72).toFixed(1) + "px";
-      fx.style.setProperty("--raid-rot",
-        (part === 0 ? 24 : -24) + "deg");
+      fx.style.top = (br.bottom + 52).toFixed(1) + "px";
+      fx.style.setProperty("--raid-flip", part === 0 ? "-1" : "1");
     }
     layer.appendChild(fx);
     var edge = document.createElement("div");
     edge.className = "raid-impact-fx raid-edge-flash";
     layer.appendChild(edge);
-    setTimeout(function () { fx.remove(); edge.remove(); }, eco ? 360 : 530);
+    setTimeout(function () { fx.remove(); edge.remove(); }, eco ? 400 : 660);
   }
   if (part === 1) ctx.audio.raidBiteSound();
   else ctx.audio.raidClawSound();
@@ -5174,7 +5156,8 @@ ctx.battle.beginWaveClear = function beginWaveClear(lastIdx) {
       if (typeof ctx.ui.showHomeScreen === "function") {
         ctx.ui.showHomeScreen(); /* メニューBGM・下部ナビもここで復帰 */
       }
-    }, 2600, true);
+    }, 3300, true); /* Ver.-87：金BOX落下とファンファーレ最終音の
+       余韻が収まるまで約3.3秒待ってからホーム復帰（旧約2.6秒） */
     return;
   }
   /* 敵全滅の瞬間に除外区間へ入る（通常・最終・PTM共通の単一入口）。
@@ -10009,7 +9992,20 @@ window.addEventListener("pointermove", function (e) {
 
 window.addEventListener("pointerup", ctx.battle.endHold);
 
-window.addEventListener("pointercancel", ctx.battle.endHold);
+/* Ver.-87 タッチ回収補強（通常・PV共通）：OS横取り等で
+   touchcancel／pointercancel が発火したら、アクティブな
+   タッチ／ポインター管理状態（投入上限2本を含む）を確実に
+   全リセットし、押しっぱなし・操作不能の二次バグを防ぐ */
+ctx.battle.resetActivePointers = function resetActivePointers() {
+  ctx.state.activePointers = {};
+  if (ctx.phys && ctx.phys.guide) ctx.phys.guide.visible = false;
+};
+window.addEventListener("pointercancel", function () {
+  ctx.battle.resetActivePointers();
+});
+window.addEventListener("touchcancel", function () {
+  ctx.battle.resetActivePointers();
+}, { passive: true });
 
 
 

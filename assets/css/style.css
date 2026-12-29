@@ -548,48 +548,55 @@
     #raidBoss .raid-part.attacking .raid-atk-label { animation:none; }
     #raidBoss .raid-embers { display:none; }
   }
-  /* 着弾専用エフェクト（#fxLayer・約0.45秒・Ver.-82／-86）。
+  /* 着弾専用エフェクト（#fxLayer・約0.52秒・Ver.-82／-87）。
      溜め中は生成されず、顔を避けて盤面側だけを切り裂く／貫く */
   .raid-impact-fx { position:fixed; z-index:31; pointer-events:none; }
-  /* Ver.-85／-86：爪痕・牙はSVGパス描画（湾曲三日月爪痕／不揃い牙列）。
-     iOS WebKitでは clip-path／transform アニメーション中の
-     filter:drop-shadow がコンポジット欠落しSVG全体が不可視になる
-     （-85実機で確認）ため、filterは一切使わず発光・縁取りは
-     太い半透明ストローク／複製パスをSVG内部へ焼き込む */
-  .raid-impact-fx svg { display:block; width:100%; height:100%;
-    overflow:visible; }
-  .raid-slash-fx { height:110px;
-    transform:translate(-50%,-50%) rotate(var(--raid-rot, 24deg)); }
-  .raid-slash-fx.from-left { animation:raidSlashL .45s ease-out both; }
-  .raid-slash-fx.from-right { animation:raidSlashR .45s ease-out both; }
-  @keyframes raidSlashL {
-    0% { opacity:0; clip-path:inset(0 100% 0 0); }
-    14% { opacity:1; }
-    38% { opacity:1; clip-path:inset(0 0 0 0); }
-    72% { opacity:1; clip-path:inset(0 0 0 0); }
-    100% { opacity:0; clip-path:inset(0 0 0 0); } }
-  @keyframes raidSlashR {
-    0% { opacity:0; clip-path:inset(0 0 0 100%); }
-    14% { opacity:1; }
-    38% { opacity:1; clip-path:inset(0 0 0 0); }
-    72% { opacity:1; clip-path:inset(0 0 0 0); }
-    100% { opacity:0; clip-path:inset(0 0 0 0); } }
-  .raid-breath-fx { height:170px; transform-origin:50% 0;
-    animation:raidBreathFlash .45s ease-out both; }
-  @keyframes raidBreathFlash {
-    0% { opacity:0; transform:scaleY(.28) scaleX(.72); }
+  /* Ver.-87：爪痕・噛みつきは透過PNG（fx_raid_claw／fx_raid_bite、
+     発光は画像へ焼き込み済み）。アニメーション要素へ
+     filter:drop-shadow は付けない（iOS WebKitのコンポジット
+     欠落対策・DEV_RULES 5.17）。左腕は scaleX(-1) で左右反転し
+     斬撃方向を攻撃腕へ合わせる（--raid-flip） */
+  .raid-impact-fx img { display:block; width:100%; height:100%;
+    object-fit:contain; }
+  .raid-slash-fx { aspect-ratio:1;
+    transform:translate(-50%,-50%) scaleX(var(--raid-flip, 1));
+    animation:raidSlashPng .52s ease-out both; }
+  @keyframes raidSlashPng {
+    0% { opacity:0; clip-path:inset(0 0 0 100%);
+      transform:translate(-50%,-50%) scaleX(var(--raid-flip, 1))
+        scale(1.22); }
     16% { opacity:1; }
-    40% { opacity:1; transform:scaleY(1.04) scaleX(1); }
-    72% { opacity:1; transform:scaleY(1.08) scaleX(1.02); }
-    100% { opacity:0; transform:scaleY(1.12) scaleX(1.04); } }
-  /* Ver.-85省電力：火花非表示＋短尺化 */
-  body.eco-mode .raid-impact-fx .raid-sparks { display:none; }
-  body.eco-mode .raid-slash-fx, body.eco-mode .raid-breath-fx,
-  body.eco-mode .raid-edge-flash { animation-duration:.28s; }
+    36% { opacity:1; clip-path:inset(0 0 0 0);
+      transform:translate(-50%,-50%) scaleX(var(--raid-flip, 1))
+        scale(1); }
+    74% { opacity:1; clip-path:inset(0 0 0 0);
+      transform:translate(-50%,-50%) scaleX(var(--raid-flip, 1))
+        scale(1.05); }
+    100% { opacity:0; clip-path:inset(0 0 0 0);
+      transform:translate(-50%,-50%) scaleX(var(--raid-flip, 1))
+        scale(1.1); } }
+  .raid-breath-fx { aspect-ratio:1;
+    transform:translate(-50%,-50%);
+    animation:raidBitePng .55s ease-out both; }
+  @keyframes raidBitePng {
+    0% { opacity:0; transform:translate(-50%,-50%) scale(.72); }
+    14% { opacity:1; transform:translate(-50%,-50%) scale(.58); }
+    34% { opacity:1; transform:translate(-50%,-50%) scale(1.14); }
+    58% { opacity:1; transform:translate(-50%,-50%) scale(1.02); }
+    80% { opacity:1; transform:translate(-50%,-50%) scale(1.07); }
+    100% { opacity:0; transform:translate(-50%,-50%) scale(1.13); } }
+  /* Ver.-87省電力：軽量な短尺フェードのみ */
+  body.eco-mode .raid-slash-fx, body.eco-mode .raid-breath-fx {
+    animation:raidFxEco .3s ease-out both; }
+  @keyframes raidFxEco {
+    0% { opacity:0; }
+    25% { opacity:1; }
+    100% { opacity:0; } }
+  body.eco-mode .raid-edge-flash { animation-duration:.3s; }
   .raid-edge-flash { inset:0; opacity:0;
     box-shadow:inset 0 0 46px 18px rgba(255,32,12,.8),
       inset 0 0 110px 40px rgba(200,10,4,.46);
-    animation:raidEdgeFlash .45s ease-out both; }
+    animation:raidEdgeFlash .52s ease-out both; }
   @keyframes raidEdgeFlash {
     0% { opacity:0; } 14% { opacity:1; } 60% { opacity:.85; }
     100% { opacity:0; } }
@@ -2809,26 +2816,43 @@
   #sleepDiscardBtn { background:linear-gradient(180deg,#ffb03a,#ff8a1e 45%,#e65100); border-color:#ffe0b2;
     text-shadow:0 2px 0 rgba(120,50,0,.8); }
   #sleepResumeBtn:active, .sleep-sub-btns button:active { transform:scale(.97); filter:brightness(1.1); }
-  /* ===== 隠しコマンド検証モード用パスワードモーダル（Ver.-84） =====
+  /* ===== 隠しコマンド検証モード用モーダル（Ver.-84／-87脱<input>） =====
      タイトル（z44）・スリープ再開（z46）より前面の z48。
-     入力欄は font-size:16px で iOS 自動ズームを防ぐ */
+     <input> を使わず画面内簡易英数キーボード（タップボタンのみ）
+     で入力し、OSキーボードを開かないことで iOS PWA の3本指
+     編集バー（Undoスタック）誘発を防ぐ。表示部は伏せ字（●）。
+     キーは各行flex等分で iPhone SE幅でも横溢れしない */
   #devAuthModal { position:fixed; inset:0; z-index:48; display:grid;
     place-items:center; background:rgba(8,12,30,.66);
     backdrop-filter:blur(3px);
-    padding:16px 16px max(16px, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+    padding:16px 12px max(16px, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
   #devAuthModal[hidden] { display:none; }
-  .dev-auth-card { width:min(320px, 92vw); border-radius:18px;
-    padding:18px 16px 14px; text-align:center;
+  .dev-auth-card { width:min(348px, 96vw); box-sizing:border-box;
+    border-radius:18px; padding:14px 12px 12px; text-align:center;
     background:linear-gradient(180deg,#2c406e,#1a2949 60%,#14203c);
     border:3px solid #f2c94c;
     box-shadow:0 22px 60px rgba(0,0,0,.65), inset 0 2px 0 rgba(255,255,255,.4); }
-  #devAuthInput { display:block; width:100%; box-sizing:border-box;
-    min-height:48px; margin:0 0 12px; padding:10px 12px;
-    font-family:inherit; font-size:16px; font-weight:700; color:#fff;
-    text-align:center; background:rgba(10,16,36,.65);
-    border:2px solid rgba(242,201,76,.7); border-radius:12px;
-    outline:none; }
-  #devAuthInput:focus { border-color:#f2c94c; }
+  #devAuthDisplay { display:block; width:100%; box-sizing:border-box;
+    min-height:44px; margin:0 0 10px; padding:9px 10px;
+    font-size:15px; font-weight:700; color:#ffe9a8; letter-spacing:.18em;
+    text-align:center; white-space:nowrap; overflow:hidden;
+    background:rgba(10,16,36,.65);
+    border:2px solid rgba(242,201,76,.7); border-radius:12px; }
+  #devAuthKeys { display:flex; flex-direction:column; gap:5px;
+    margin:0 0 10px; }
+  .dev-auth-keyrow { display:flex; gap:4px; }
+  .dev-auth-key { flex:1 1 0; min-width:0; min-height:44px; padding:0;
+    cursor:pointer; font-family:inherit; font-size:15px; font-weight:800;
+    color:#fff; border-radius:10px; border:1.5px solid rgba(191,233,255,.55);
+    background:linear-gradient(180deg,#3d5a94,#24365e);
+    text-shadow:0 1px 0 rgba(10,30,70,.8);
+    touch-action:manipulation; -webkit-touch-callout:none;
+    -webkit-user-select:none; user-select:none; }
+  .dev-auth-key.wide { flex:1.5 1 0; }
+  .dev-auth-key.on { color:#6b4703; border-color:#fff;
+    background:linear-gradient(180deg,#fff3b0,#f2c94c 50%,#e0a81c);
+    text-shadow:none; }
+  .dev-auth-key:active { transform:scale(.94); filter:brightness(1.25); }
   .dev-auth-btns { display:flex; gap:10px; }
   .dev-auth-btns button { flex:1; min-height:48px; cursor:pointer;
     font-family:inherit; font-size:15px; font-weight:800;

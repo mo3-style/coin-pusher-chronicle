@@ -19,7 +19,7 @@
    SWが効かない環境でも、ページ側のオンデマンド取得
    （メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-29-86";
+var VERSION = "2026-12-29-87";
 var APP_CACHE = "koin-pwa-" + VERSION;
 /* メディア追加・差替時のみ上げる。-81では大ボス「紅蓮の古龍」
    新3レイヤー（本体＝前腕まで／左右＝手のみ）へ差し替えるため
@@ -28,12 +28,11 @@ var APP_CACHE = "koin-pwa-" + VERSION;
 var MEDIA_VERSION = "2026-12-29-81";
 var MEDIA_CACHE = "koin-media-" + MEDIA_VERSION;
 /* 今回のメディア差替で旧キャッシュから移行してはいけないファイル。
-   -81は大ボス3レイヤー差し替えのため3枚を明記する */
-var MEDIA_REPLACED = [
-  "monsters/boss_raid_01_body.png",
-  "monsters/boss_raid_01_arm_l.png",
-  "monsters/boss_raid_01_arm_r.png"
-];
+   -87は既存アセットの差し替えではなく新規追加（着弾エフェクト
+   透過PNG2枚）のため空とし、MEDIA_VERSION も据え置いて既存
+   アセットの再ダウンロードを避ける（新規2枚は MEDIA_ASSETS へ
+   登録し、通常はオンデマンド取得でメディア層へ保存される） */
+var MEDIA_REPLACED = [];
 /* 本体シェル。CSS/JSはページと同じ ?v= 付きURLで保存し、
    起動直後の取得をHTTPキャッシュでまかなえるようにする */
 var SHELL_ASSETS = [
@@ -167,6 +166,8 @@ var MEDIA_ASSETS = [
   "monsters/boss_raid_01_body.png",
   "monsters/boss_raid_01_arm_l.png",
   "monsters/boss_raid_01_arm_r.png",
+  "monsters/fx_raid_claw.png",
+  "monsters/fx_raid_bite.png",
   "three.min.js",
   "ui-dragon-banner.webp",
   "ui-result-scroll.webp",

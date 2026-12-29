@@ -40,6 +40,13 @@ ctx.ui.cleanupAllInputs = function cleanupAllInputs() {
     if (document.activeElement === input) input.blur();
     input.disabled = true;
   });
+  /* Ver.-87：バトル開始時に見えない選択範囲を確実にクリアする
+     （iOS 3本指編集バーの誘発・残存対策。冒険者登録等の
+     <input> は通常機能を維持し、ここでは非活性化のみ） */
+  try {
+    var sel = window.getSelection && window.getSelection();
+    if (sel) sel.removeAllRanges();
+  } catch (e) {}
 };
 /* PTMチーム名モーダルは ptm.js 側で開閉するため、class変化を
    監視して同じ統一ルールを適用する（ptm.js は変更しない） */

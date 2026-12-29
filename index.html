@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-86" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-87" />
 </head>
 <body>
 <div id="app">
@@ -961,7 +961,7 @@
       <span class="ts-sub" id="titleSub">オフライン版</span>
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.1（2026-12-29-86）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.1（2026-12-29-87）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1583,20 +1583,23 @@
   </div>
 </div>
 
-<!-- 隠しコマンド検証モード用パスワードモーダル（Ver.-84）：
+<!-- 隠しコマンド検証モード用モーダル（Ver.-84／-87で脱<input>化）：
      タイトル版表記／スリープ再開見出しの5回連打でのみ開く。
-     入力値は決定・キャンセル・背景閉じ・照合失敗のいずれでも
-     即座に空文字クリアし、平文を残さない。window.prompt 不使用 -->
+     iOS PWAでは <input> のOSキーボード入力が一度でも発生すると
+     セッション中の3本指編集バー（Undoスタック）が有効化される
+     ため、入力はゲーム画面内の簡易英数キーボード（タップボタン
+     のみ）で行い、表示部は伏せ字（●）の通常要素とする。
+     入力値は決定・閉じる・背景閉じ・照合失敗のいずれでも即座に
+     クリアし、平文を残さない。window.prompt 不使用 -->
 <div id="devAuthModal" role="dialog" aria-modal="true" aria-label="合言葉入力" hidden>
-  <form id="devAuthForm" class="dev-auth-card" autocomplete="off">
-    <input id="devAuthInput" type="password" autocomplete="off"
-      autocapitalize="none" autocorrect="off" spellcheck="false"
-      aria-label="合言葉" disabled>
+  <div class="dev-auth-card">
+    <div id="devAuthDisplay" aria-hidden="true"></div>
+    <div id="devAuthKeys"></div>
     <div class="dev-auth-btns">
-      <button id="devAuthSubmit" type="submit">決定</button>
-      <button id="devAuthCancel" type="button">キャンセル</button>
+      <button id="devAuthSubmit" type="button">決定</button>
+      <button id="devAuthCancel" type="button">閉じる</button>
     </div>
-  </form>
+  </div>
 </div>
 
 <!-- PV撮影スタジオ操作パネル（Ver.-79・DEV専用）：メニュー外の浮動
@@ -1670,12 +1673,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-29-86" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-29-86" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-29-86" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-29-86" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-29-86" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-29-86" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-29-87" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-29-87" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-29-87" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-29-87" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-29-87" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-29-87" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -1789,39 +1792,103 @@ ctx.save.applyDevAuthSuccess = function applyDevAuthSuccess(source) {
   return true;
 };
 
-/* 隠しコマンド入口（Ver.-84）：タイトル版表記／スリープ再開
-   見出しを3秒以内に5回連続タップすると専用パスワードモーダルを
+/* 隠しコマンド入口（Ver.-84／-87で脱<input>化）：タイトル版表記／
+   スリープ再開見出しを3秒以内に5回連続タップすると専用モーダルを
    開く。1〜4回目はSE・視覚変化を一切出さず、タイトル側は
    stopPropagation で START!! へ伝播させない（通常プレイヤー
-   無影響）。決定時は同期で devAuthPending を立ててから共通
-   auth.verify で照合し、入力値は即座に空文字クリアする。
-   照合失敗・キャンセル・背景閉じはいずれもエラーやヒントを
-   出さず静かに閉じ、通常状態へ無影響復帰する */
+   無影響）。入力は画面内簡易英数キーボードのみ（<input> 不使用で
+   iOS PWAの3本指編集バーを誘発しない）。決定時は同期で
+   devAuthPending を立ててから共通 auth.verify で照合し、入力値は
+   即座にクリアする。照合失敗・閉じる・背景閉じはいずれもエラーや
+   ヒントを出さず静かに閉じ、通常状態へ無影響復帰する */
 (function initDevAuthHiddenCommand() {
   var modal = document.getElementById("devAuthModal");
-  var form = document.getElementById("devAuthForm");
-  var input = document.getElementById("devAuthInput");
+  var display = document.getElementById("devAuthDisplay");
+  var keysRoot = document.getElementById("devAuthKeys");
+  var submitBtn = document.getElementById("devAuthSubmit");
   var cancelBtn = document.getElementById("devAuthCancel");
-  if (!modal || !form || !input) return;
+  if (!modal || !display || !keysRoot || !submitBtn) return;
   var source = "title";
   var submitting = false;
+  /* Ver.-87 脱<input>：入力値はこのクロージャ内だけに保持し、
+     表示は伏せ字（●）のみ。OSキーボードを一切開かないため
+     iOS PWAの3本指編集バー（Undoスタック）を誘発しない */
+  var value = "";
+  var shifted = false;
+  var letterBtns = [];
+  var shiftBtn = null;
+  function renderDisplay() {
+    display.textContent = value ? new Array(value.length + 1).join("●")
+      : "\u00a0";
+  }
+  function renderShift() {
+    letterBtns.forEach(function (b) {
+      var ch = b.getAttribute("data-key");
+      b.textContent = shifted ? ch.toUpperCase() : ch;
+    });
+    if (shiftBtn) shiftBtn.classList.toggle("on", shifted);
+  }
+  function clearValue() {
+    value = "";
+    shifted = false;
+    renderDisplay();
+    renderShift();
+  }
   function closeModal() {
-    input.value = "";
+    clearValue(); /* 平文をメモリ・DOMへ残さない */
     modal.hidden = true;
-    if (document.activeElement === input) input.blur();
-    input.disabled = true; /* Ver.-85：iOS Undoスタック残存対策 */
+    /* 見えない選択範囲を確実にクリアする（Ver.-87） */
+    try {
+      var sel = window.getSelection && window.getSelection();
+      if (sel) sel.removeAllRanges();
+    } catch (e) {}
   }
   function openModal(from) {
     var auth = window.CPC_DEV_AUTH;
     if (!auth || auth.devSession || auth.devAuthPending) return;
     source = from;
     submitting = false;
-    input.value = "";
-    input.disabled = false; /* 開くときのみ有効化（Ver.-85） */
+    clearValue();
     modal.hidden = false;
-    try { input.focus({ preventScroll: true }); }
-    catch (e) { try { input.focus(); } catch (e2) {} }
   }
+  function pressKey(key) {
+    if (key === "shift") { shifted = !shifted; renderShift(); return; }
+    if (key === "back") { value = value.slice(0, -1); }
+    else if (key === "clear") { value = ""; }
+    else if (value.length < 64) {
+      value += (shifted && key >= "a" && key <= "z")
+        ? key.toUpperCase() : key;
+    }
+    renderDisplay();
+  }
+  /* 簡易英数キーボード：数字／英字（⇧で大文字切替）／基本記号／
+     ⌫（1文字削除）・C（全消去）。iPhone SE幅でも横溢れしない
+     よう各行flexで等分する（CSS側） */
+  [
+    "1234567890".split(""),
+    "qwertyuiop".split(""),
+    "asdfghjkl".split(""),
+    ["shift"].concat("zxcvbnm".split(""), ["back"]),
+    ["-", "_", ".", "!", "@", "#", "?", "clear"]
+  ].forEach(function (row) {
+    var rowEl = document.createElement("div");
+    rowEl.className = "dev-auth-keyrow";
+    row.forEach(function (key) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "dev-auth-key";
+      b.setAttribute("data-key", key);
+      b.textContent = key === "shift" ? "⇧"
+        : key === "back" ? "⌫" : key === "clear" ? "C" : key;
+      if (key === "shift") { shiftBtn = b; b.classList.add("wide"); }
+      if (key === "back" || key === "clear") b.classList.add("wide");
+      if (key.length === 1 && key >= "a" && key <= "z") letterBtns.push(b);
+      b.addEventListener("click", function () { pressKey(key); });
+      rowEl.appendChild(b);
+    });
+    keysRoot.appendChild(rowEl);
+  });
+  renderDisplay();
   function attachHiddenTap(el, from) {
     if (!el) return;
     var taps = [];
@@ -1840,28 +1907,27 @@ ctx.save.applyDevAuthSuccess = function applyDevAuthSuccess(source) {
   }
   attachHiddenTap(document.getElementById("titleVersion"), "title");
   attachHiddenTap(document.getElementById("sleepResumeTitle"), "sleep");
-  form.addEventListener("submit", function (e) {
-    e.preventDefault();
+  submitBtn.addEventListener("click", function () {
     if (submitting) return;
     submitting = true;
     var auth = window.CPC_DEV_AUTH;
-    var value = input.value;
-    input.value = ""; /* 平文をDOMへ残さない */
-    closeModal();
+    var submitted = value;
+    closeModal(); /* 入力値を即座にクリアして閉じる */
     if (!auth || typeof auth.verify !== "function") {
-      value = null;
+      submitted = null;
+      submitting = false;
       return;
     }
     /* 照合完了前の書き込みを既存ガードで完全遮断する */
     auth.devAuthPending = true;
     var from = source;
-    auth.verify(value).then(function (ok) {
-      value = null;
+    auth.verify(submitted).then(function (ok) {
+      submitted = null;
       submitting = false;
       if (ok) ctx.save.applyDevAuthSuccess(from);
       /* 失敗時：pending は照合側で戻し済み。静かに通常復帰 */
     }, function () {
-      value = null;
+      submitted = null;
       submitting = false;
     });
   });
@@ -3448,7 +3514,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-29-86";
+  var VERSION = "2026-12-29-87";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は
