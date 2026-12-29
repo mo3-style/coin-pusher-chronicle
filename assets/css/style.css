@@ -356,7 +356,8 @@
      お腹見切れ拡大：幅104%・bottom:-24pxで親.battleの
      overflow:hiddenにより下端クリップし盤面へ干渉しない。
      実寸はJS（pvFitRaidBoss）が上端34px確保で自動収める。
-     支点は新画像実測基準：左手23% 62%／右手77% 62%／本体50% 60%。
+     支点は新画像実測で微調整：左手25% 59%／右手75% 59%／本体50% 60%
+     （振り上げ時に手首断面端が爪・カフ裏へ隠れる位置）。
      重なり：オーラz0／本体z1／両手z2／火の粉・口元発光z3／
      爪痕z4・牙z5・赤フラッシュz5／前面HUD（部位名・HP・
      カウント・ATTACK!・TARGET）z6 */
@@ -383,9 +384,9 @@
     filter:drop-shadow(0 10px 12px rgba(20,6,4,.55)); }
   #raidBoss .raid-body { z-index:1; transform-origin:50% 60%;
     animation:raidBreathe 3.4s ease-in-out infinite alternate; }
-  #raidBoss .raid-arm-l { z-index:2; transform-origin:23% 62%;
+  #raidBoss .raid-arm-l { z-index:2; transform-origin:25% 59%;
     animation:raidArmL 2.9s ease-in-out infinite alternate; }
-  #raidBoss .raid-arm-r { z-index:2; transform-origin:77% 62%;
+  #raidBoss .raid-arm-r { z-index:2; transform-origin:75% 59%;
     animation:raidArmR 2.9s ease-in-out -.9s infinite alternate; }
   /* 攻撃中はJSフレーム駆動transformを優先し待機アニメを止める */
   #raidBoss .raid-layer.raid-attacking { animation:none; will-change:transform; }
