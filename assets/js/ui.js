@@ -922,12 +922,22 @@ ctx.ui.showLoadingScreen = function showLoadingScreen(done, opts) {
 
 ctx.ui.startFromTitle = function startFromTitle() {
   if (ctx.state.titleStarted) return;
+  /* Ver.-83：合言葉照合中は結果確定まで開始を保留し、確定後に
+     同じ経路で再入する（成功＝チュートリアル自動スキップ、
+     失敗＝通常フロー）。照合は一瞬で終わるため体感差はない */
+  var devAuth = window.CPC_DEV_AUTH;
+  if (devAuth && devAuth.devAuthPending && devAuth.promise) {
+    devAuth.promise.then(function () { ctx.ui.startFromTitle(); },
+                         function () { ctx.ui.startFromTitle(); });
+    return;
+  }
   ctx.state.titleStarted = true;
   ctx.audio.ensureAudio(true);
   if (typeof ctx.audio.playTitleStartSound === "function") {
     ctx.audio.playTitleStartSound(); // 華やかな開幕SE（余韻は遷移後も継続）
   }
-  if (!ctx.save.saveData.tutorialDone) {
+  if (!ctx.save.saveData.tutorialDone &&
+      !(devAuth && devAuth.devSession)) { /* Ver.-83：検証セッションは即TOP→ホーム */
     /* 新規（tutorialDone=false）：START音→短い暗転（約0.55秒）→
        暗転中にメニューBGMを読み込んで再生開始→プロローグ紙芝居。
        既存セーブのロード画面（TIPS＋BGM待ち）は従来通り */

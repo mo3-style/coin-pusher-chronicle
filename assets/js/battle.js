@@ -8161,7 +8161,11 @@ ctx.battle.loadSleepSnapshot = function loadSleepSnapshot() {
   try { raw = JSON.parse(localStorage.getItem(ctx.save.SLEEP_SAVE_KEY) || "null"); }
   catch (e) { raw = null; }
   var snap = ctx.battle.sanitizeSleepSnapshot(raw);
-  if (!snap && raw) { // 壊れた保存は破棄して通常起動
+  /* Ver.-83：合言葉照合中／検証セッション中は壊れた保存でも
+     削除しない（通常セーブを1バイトも変更・削除しない） */
+  var devAuth = window.CPC_DEV_AUTH;
+  if (!snap && raw &&
+      !(devAuth && (devAuth.devAuthPending || devAuth.devSession))) {
     try { localStorage.removeItem(ctx.save.SLEEP_SAVE_KEY); } catch (e) {}
   }
   return snap;
