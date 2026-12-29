@@ -2762,6 +2762,11 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
    Aurora。最終WAVEのボス曲は全エリア共通で Steel Against The
    Throne） */
 ctx.battle.battleBgmId = function battleBgmId() {
+  /* Ver.-82：大ボス中は開始順序・WAVE遷移・再開に依存せず常に
+     ラスボス専用曲。startMissionNow() が resetBattle()（initWave
+     末尾で大ボス化＋eclipseBoss開始）後に battleBgmId() で
+     上書きする経路でも bgm_13 が維持される */
+  if (ctx.state.pvRaidActive) return "eclipseBoss";
   // PTM通常部屋は専用曲 Gilded Vault Standoff（bgm_11・64kbps AAC）。
   // 門番部屋は initWave の bossEntry 判定でボス曲 final になる
   if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) return "ptm";
@@ -2786,7 +2791,7 @@ ctx.battle.currentBattleBgmId = function currentBattleBgmId() {
 /* 最終WAVE曲：エリア8中級・上級のエクリプスドラグ戦のみ
    ラスボス専用曲 eclipseBoss（bgm_13）。他は共通 final */
 ctx.battle.finalWaveBgmId = function finalWaveBgmId() {
-  /* Ver.-81：大ボス表示中はラスボス専用曲 bgm_13 へ自動切替 */
+  /* Ver.-81／-82：大ボス表示中はラスボス専用曲 bgm_13 を維持 */
   if (ctx.state.pvRaidActive) return "eclipseBoss";
   var m = ctx.save.MISSIONS[ctx.state.currentMissionIndex];
   if (m && (m.difficulty === "castle_middle" ||
@@ -3623,6 +3628,8 @@ ctx.battle.pvLoadRaidImages = function pvLoadRaidImages() {
     /* 未配置・取得失敗：#err を出さず通常スプライト表示へ戻す */
     ctx.state.pvRaidImgState = "failed";
     root.hidden = true;
+    var vig = document.getElementById("raidVignette");
+    if (vig) vig.hidden = true;
     var battleEl = document.querySelector(".battle");
     if (battleEl) battleEl.classList.remove("raid-boss");
   });
@@ -3674,7 +3681,12 @@ ctx.battle.pvRaidLayer = function pvRaidLayer(part) {
 ctx.battle.pvSyncRaidHud = function pvSyncRaidHud() {
   var root = document.getElementById("raidBoss");
   if (!root || !ctx.state.pvRaidActive) return;
-  var charging = performance.now() < (ctx.state.pvRaidManualChargeUntil || 0);
+  var now = performance.now();
+  var manualUntil = ctx.state.pvRaidManualUntil || [0, 0, 0];
+  var charging = false;
+  /* Ver.-82：口元発光は本体攻撃時のみ。左右腕の溜めでは
+     raid-body-charging を立てず、真っ白帯の原因を断つ */
+  var bodyCharging = now < (manualUntil[1] || 0);
   for (var i = 0; i < 3; i++) {
     var e = ctx.state.enemies[i];
     var part = root.querySelector(".raid-part-" + i);
@@ -3682,9 +3694,11 @@ ctx.battle.pvSyncRaidHud = function pvSyncRaidHud() {
     var hp = part.querySelector(".raid-part-hp i");
     if (hp) hp.style.width =
       (Math.max(0, e.hp / Math.max(1, e.maxHp)) * 100) + "%";
-    var attacking = !!(e.alive && e.isAttacking && e.attack &&
-      !e.attack.impacted);
+    var attacking = !!((e.alive && e.isAttacking && e.attack &&
+      !e.attack.impacted) || now < (manualUntil[i] || 0));
     if (attacking) charging = true;
+    if (i === 1 && e.alive && e.isAttacking && e.attack &&
+        !e.attack.impacted) bodyCharging = true;
     var turn = part.querySelector(".raid-part-turn");
     if (turn) {
       turn.textContent = !e.alive ? "—" : e.isAttacking ? "!!" : e.turn;
@@ -3697,24 +3711,27 @@ ctx.battle.pvSyncRaidHud = function pvSyncRaidHud() {
       !!(i === ctx.state.targetEnemy && !ctx.state.battleOver && e.alive));
   }
   root.classList.toggle("raid-charging", charging);
+  root.classList.toggle("raid-body-charging", !!bodyCharging);
 };
 
 /* 大ボス専用攻撃ポーズ（着弾2.60秒／戻り0.30秒骨格へ同期）。
    t・hitAtは敵攻撃骨格の実時間（staggerでhitAtがずれても
-   相対位相は不変）。腕：溜め0〜1.85振り上げ rotate∓20deg・
-   translateY-16%・scale1.12 → ホールド1.85〜2.10微振動 →
-   叩きつけ2.10〜2.60 translate(±8%,+12%)・scale1.45 →
-   戻り2.60〜2.90。本体：〜2.10 scale1.10迫り出し →
-   2.60 scale1.24・translateY+6%噛みつき → 戻り */
+   相対位相は不変）。Ver.-82強アクション化：腕は溜め0〜1.85で
+   上・外側へ rotate(∓22deg)・translate(∓5%,-18%)・scale1.10
+   → ホールド1.85〜2.10微振動 → 叩きつけ2.10〜2.60で中央
+   手前下へ translate(±10%,+14%)・scale1.52 → 戻り2.60〜2.90。
+   本体は溜めで身を引き（scale0.96）→迫り出し→着弾2.60で
+   scale1.28・translateY+5%大ズーム → 戻り */
 ctx.battle.pvRaidAttackTransform = function pvRaidAttackTransform(part, t, hitAt) {
   var lt = t - ((hitAt || 2.60) - 2.60);
   var s = part === 0 ? 1 : -1;
   var poses = part === 1
-    ? [[0, 0, 0, 0, 1], [2.10, 0, 0, -1, 1.10],
-       [2.60, 0, 0, 6, 1.24], [2.90, 0, 0, 0, 1]]
-    : [[0, 0, 0, 0, 1], [1.85, s * 20, 0, -16, 1.12],
-       [2.10, s * 20, 0, -16, 1.12],
-       [2.60, -s * 8, s * 8, 12, 1.45], [2.90, 0, 0, 0, 1]];
+    ? [[0, 0, 0, 0, 1], [1.10, 0, 0, -2, 0.96],
+       [2.10, 0, 0, 1, 1.08],
+       [2.60, 0, 0, 5, 1.28], [2.90, 0, 0, 0, 1]]
+    : [[0, 0, 0, 0, 1], [1.85, -s * 22, -s * 5, -18, 1.10],
+       [2.10, -s * 22, -s * 5, -18, 1.10],
+       [2.60, s * 8, s * 10, 14, 1.52], [2.90, 0, 0, 0, 1]];
   var a = poses[0], b = poses[poses.length - 1], p = 1;
   for (var i = 0; i < poses.length - 1; i++) {
     if (lt <= poses[i + 1][0] || i === poses.length - 2) {
@@ -3745,22 +3762,48 @@ ctx.battle.pvRaidAttackTransform = function pvRaidAttackTransform(part, t, hitAt
     sc.toFixed(3) + ")";
 };
 
-/* 着弾演出：特大爪痕／牙＋業火＋画面端赤フラッシュ＋強揺れ＋
-   重い斬撃SE。実戦攻撃（着弾2.60秒）と手動確認で共通 */
+/* 着弾演出（Ver.-82）：溜め中は一切出さず、着弾2.60秒同期から
+   約0.35秒だけ #fxLayer（fixed・.battle の overflow:hidden 外）へ
+   描く。左右腕は顔を避けた盤面上部〜中央の細い赤×白3本爪痕
+   スラッシュ（左腕=左上→右下／右腕=右上→左下）、本体は盤面側へ
+   突き抜ける牙＆業火ブレス閃光。画面端赤フラッシュ＋強揺れ＋
+   重いSEも同尺で同期する。実戦攻撃と手動確認で共通 */
 ctx.battle.pvRaidImpactFx = function pvRaidImpactFx(part) {
-  var root = document.getElementById("raidBoss");
-  if (!root || root.hidden) return;
-  var fx = root.querySelector(part === 1 ? ".raid-fang"
-    : part === 0 ? ".raid-claw-l" : ".raid-claw-r");
-  [fx, root.querySelector(".raid-flash")].forEach(function (n) {
-    if (!n) return;
-    n.classList.remove("show");
-    void n.offsetWidth;
-    n.classList.add("show");
-  });
+  if (!ctx.state.pvRaidActive) return;
+  var layer = document.getElementById("fxLayer");
+  var battleEl = document.querySelector(".battle");
+  if (layer) {
+    var br = battleEl ? battleEl.getBoundingClientRect()
+      : { left: 0, width: window.innerWidth,
+          bottom: window.innerHeight * 0.32 };
+    var fx = document.createElement("div");
+    fx.className = "raid-impact-fx " + (part === 1
+      ? "raid-breath-fx"
+      : "raid-slash-fx " + (part === 0 ? "from-left" : "from-right"));
+    fx.innerHTML = "<i></i><i></i><i></i>";
+    if (part === 1) {
+      var bw = Math.min(br.width * 0.62, 250);
+      fx.style.width = bw.toFixed(1) + "px";
+      fx.style.left = (br.left + br.width / 2 - bw / 2).toFixed(1) + "px";
+      fx.style.top = (br.bottom - 6).toFixed(1) + "px";
+    } else {
+      var sw = Math.min(br.width * 0.86, 340);
+      fx.style.width = sw.toFixed(1) + "px";
+      fx.style.left = (br.left + br.width *
+        (part === 0 ? 0.46 : 0.54)).toFixed(1) + "px";
+      fx.style.top = (br.bottom + 72).toFixed(1) + "px";
+      fx.style.setProperty("--raid-rot",
+        (part === 0 ? 24 : -24) + "deg");
+    }
+    layer.appendChild(fx);
+    var edge = document.createElement("div");
+    edge.className = "raid-impact-fx raid-edge-flash";
+    layer.appendChild(edge);
+    setTimeout(function () { fx.remove(); edge.remove(); }, 430);
+  }
   if (part === 1) ctx.audio.raidBiteSound();
   else ctx.audio.raidClawSound();
-  ctx.battle.pvShake(part === 1 ? 0.16 : 0.14, 560);
+  ctx.battle.pvShake(part === 1 ? 0.18 : 0.17, 620);
 };
 
 /* PV用大ボス構成へ差し替え（initWave末尾／緊急ミッション暗転裏）。
@@ -3825,24 +3868,36 @@ ctx.battle.pvApplyRaidBoss = function pvApplyRaidBoss() {
   if (battleEl) battleEl.classList.add("raid-boss");
   var root = document.getElementById("raidBoss");
   if (root) root.hidden = false;
+  var vig = document.getElementById("raidVignette");
+  if (vig) vig.hidden = false; /* Ver.-82：暗紅ビネット（大ボス専用） */
   ctx.state.pvRaidActive = true;
   ctx.state.targetEnemy = 1;
   ctx.battle.updateTargetMarker(-1);
   ctx.battle.pvLoadRaidImages();
   ctx.battle.pvFitRaidBoss();
   ctx.battle.pvSyncRaidHud();
-  /* Ver.-81：登場遷移（false→true）でのみラスボス専用曲へ切替 */
-  if (!wasRaid) ctx.audio.setBgm("eclipseBoss");
+  /* Ver.-81／-82：登場遷移でラスボス専用曲へ切替。再適用時も
+     同曲指定（再生中なら継続・頭戻しなし）で確実に bgm_13 へ寄せる */
+  ctx.audio.setBgm("eclipseBoss");
 };
 
 ctx.battle.pvClearRaidVisual = function pvClearRaidVisual() {
   var wasRaid = !!ctx.state.pvRaidActive;
   ctx.state.pvRaidActive = false;
   ctx.state.pvRaidManualChargeUntil = 0;
+  ctx.state.pvRaidManualUntil = [0, 0, 0];
+  var vig = document.getElementById("raidVignette");
+  if (vig) vig.hidden = true;
+  var fxLayer = document.getElementById("fxLayer");
+  if (fxLayer) {
+    fxLayer.querySelectorAll(".raid-impact-fx").forEach(function (n) {
+      n.remove();
+    });
+  }
   var root = document.getElementById("raidBoss");
   if (root) {
     root.hidden = true;
-    root.classList.remove("raid-charging");
+    root.classList.remove("raid-charging", "raid-body-charging");
     root.querySelectorAll(".raid-layer").forEach(function (n) {
       n.classList.remove("raid-attacking");
       n.style.transform = "";
@@ -3855,8 +3910,10 @@ ctx.battle.pvClearRaidVisual = function pvClearRaidVisual() {
   }
   var battleEl = document.querySelector(".battle");
   if (battleEl) battleEl.classList.remove("raid-boss");
-  /* Ver.-81：解除遷移（true→false）でのみ元のBGMへ安全復帰 */
-  if (wasRaid && ctx.state.screen === "battle" && !ctx.state.battleOver) {
+  /* Ver.-81／-82：解除遷移（true→false）でのみ元のBGMへ安全復帰。
+     クリア確定・ゲームオーバー後はクリア曲／メニュー曲を上書きしない */
+  if (wasRaid && ctx.state.screen === "battle" && !ctx.state.battleOver &&
+      ctx.state.finishPhase === 0) {
     ctx.audio.setBgm(ctx.state.pvRaidPrevBgm ||
       ctx.battle.currentBattleBgmId());
     ctx.state.pvRaidPrevBgm = null;
@@ -3901,6 +3958,8 @@ ctx.battle.pvRaidPartAction = function pvRaidPartAction(part) {
   var dur = 2900; /* 着弾2.60秒＋戻り0.30秒（実戦骨格と同一） */
   ctx.state.pvPartBusyUntil[part] = now + dur;
   ctx.state.pvRaidManualChargeUntil = now + 2600;
+  ctx.state.pvRaidManualUntil = ctx.state.pvRaidManualUntil || [0, 0, 0];
+  ctx.state.pvRaidManualUntil[part] = now + 2600;
   ctx.battle.pvSyncRaidHud();
   ctx.audio.enemyChargeSound();
   layer.classList.add("raid-attacking");
@@ -3929,6 +3988,7 @@ ctx.battle.pvRaidPartAction = function pvRaidPartAction(part) {
   /* 着弾2.60秒同期：爪痕／牙＋赤フラッシュ＋強揺れ＋重いSE */
   setTimeout(function () {
     if (gen !== ctx.state.battleGeneration || !ctx.state.pvRaidActive) return;
+    if (ctx.state.pvRaidManualUntil) ctx.state.pvRaidManualUntil[part] = 0;
     ctx.battle.pvRaidImpactFx(part);
     ctx.battle.pvSyncRaidHud();
   }, 2600);
@@ -7798,6 +7858,16 @@ ctx.battle.collectFallen = function collectFallen() {
 };
 
 
+/* Ver.-82：DEV仮モード／PV撮影スタジオ中はスリープ保存の
+   スナップショット生成・「つづきから再開」表示を完全抑止する。
+   通常モードの保存・再開挙動は不変（事前残存セーブも消さない） */
+ctx.battle.sleepDialogSuppressed = function sleepDialogSuppressed() {
+  return !!((typeof ctx.save.devTestActive === "function" &&
+             ctx.save.devTestActive()) ||
+            (typeof ctx.battle.pvStudioActive === "function" &&
+             ctx.battle.pvStudioActive()));
+};
+
 ctx.battle.sleepSaveEligible = function sleepSaveEligible() {
   if (ctx.state.tutorial) return false; // チュートリアルはスリープ保存を汚染しない（Ver.-48）
   if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun) return false; // PTMはタイマー停止＋再開画面で対応
@@ -7835,6 +7905,7 @@ ctx.battle.sleepVecOk = function sleepVecOk(x, n) {
 };
 
 ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
+  if (ctx.battle.sleepDialogSuppressed()) return null;
   var now = performance.now();
   var present = 0, alive = 0;
   ctx.state.enemies.forEach(function (e) {
@@ -8041,11 +8112,11 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
 ctx.battle.saveSleepSnapshot = function saveSleepSnapshot() {
   /* DEV仮解放中はスリープ保存を書かない（凍結・再開画面自体は
      メモリ上のスナップショットで従来通り働く） */
-  if (typeof ctx.save.devTestActive === "function" &&
-      ctx.save.devTestActive()) return null;
+  if (ctx.battle.sleepDialogSuppressed()) return null;
   if (!ctx.battle.sleepSaveEligible()) return null;
   try {
     var snap = ctx.battle.buildSleepSnapshot();
+    if (!snap) return null;
     localStorage.setItem(ctx.save.SLEEP_SAVE_KEY, JSON.stringify(snap));
     ctx.state.lastSleepSnapshot = snap;
     ctx.state.lastSleepSaveAt = performance.now();
@@ -8097,6 +8168,10 @@ ctx.battle.loadSleepSnapshot = function loadSleepSnapshot() {
 };
 
 ctx.battle.showSleepOverlay = function showSleepOverlay(snap) {
+  if (ctx.battle.sleepDialogSuppressed()) {
+    ctx.battle.hideSleepOverlay();
+    return;
+  }
   if (!snap) return;
   var mission = ctx.save.MISSIONS[snap.missionIndex];
   var total = ctx.save.STAGE_DIFFICULTY[mission.difficulty].waves.length;
@@ -8178,7 +8253,12 @@ ctx.battle.freezeForSleep = function freezeForSleep() {
     ctx.state.ballGetPopPlaying = false;
     if (popEl) popEl.classList.remove("show", "blue", "red", "gold");
   } else ctx.state.sleepGetPopColor = null;
-  ctx.battle.showSleepOverlay(snap || ctx.state.lastSleepSnapshot || ctx.battle.buildSleepSnapshot());
+  /* DEV／PV中は凍結（進行停止）だけ行い、ダイアログも
+     フォールバックのスナップショット生成も行わない */
+  if (!ctx.battle.sleepDialogSuppressed()) {
+    ctx.battle.showSleepOverlay(snap || ctx.state.lastSleepSnapshot ||
+      ctx.battle.buildSleepSnapshot());
+  }
   ctx.battle.syncBattleLoop(); // スリープ再開待ち中は描画ループ完全停止
   return true;
 };
@@ -9812,6 +9892,14 @@ document.addEventListener("visibilitychange", function () {
     return;
   }
   if (ctx.state.sleepPaused) { // 復帰時は再開ボタン待ち（BGM・ループは止めたまま）
+    if (ctx.battle.sleepDialogSuppressed()) {
+      /* DEV／PV中はダイアログなしでそのまま凍結解除して撮影へ戻る */
+      ctx.battle.hideSleepOverlay();
+      ctx.battle.unfreezeFromSleep();
+      ctx.audio.onVisible();
+      ctx.battle.syncBattleLoop();
+      return;
+    }
     ctx.battle.showSleepOverlay(ctx.state.lastSleepSnapshot);
     ctx.battle.syncBattleLoop();
     return;
@@ -9838,7 +9926,16 @@ window.addEventListener("pagehide", function () {
 });
 
 window.addEventListener("pageshow", function () {
-  if (ctx.state.sleepPaused) { ctx.battle.showSleepOverlay(ctx.state.lastSleepSnapshot); ctx.battle.syncBattleLoop(); return; }
+  if (ctx.state.sleepPaused) {
+    if (ctx.battle.sleepDialogSuppressed()) {
+      ctx.battle.hideSleepOverlay();
+      ctx.battle.unfreezeFromSleep();
+      ctx.audio.onVisible();
+    } else {
+      ctx.battle.showSleepOverlay(ctx.state.lastSleepSnapshot);
+    }
+    ctx.battle.syncBattleLoop(); return;
+  }
   ctx.battle.syncBattleLoop();
   ctx.audio.onVisible();
 });
