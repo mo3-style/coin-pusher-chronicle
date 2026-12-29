@@ -863,7 +863,10 @@ function enterMenuBgm() {
 }
 /* 遅延して曲を開始する（クリア効果音の0.5秒後にクリア曲を開始）。
    予約中に別の曲へ切り替わったり停止されたりしたら予約は消える */
-function scheduleBgm(id, delayMs) { requestBgm(id, delayMs); }
+function scheduleBgm(id, delayMs) {
+  if (id === "clear") clearBgmDiag("schedule clear delay=" + delayMs);
+  requestBgm(id, delayMs);
+}
 /* クリア曲の先読み。クリア確定の時点で「次に鳴らす曲」が確定して
    いるため、その時点で要素を作って取得だけ始めておき、開始時の
    取得待ちをなくす。再生はしない（ターゲット・世代は変えない） */
@@ -874,6 +877,64 @@ function preloadClearBgm() {
   el.preload = "auto";
   if (!existed || el.readyState < 2) {
     try { el.load(); } catch (e) {}
+  }
+}
+/* Ver.-89：遅延タイマーで切り替える clear BGM の iOS 再生ロック
+   事前解除（DEV_RULES 5.21）。討伐+約950msのタイマー内 play() は
+   操作外のため iOS に拒否され blocked 化していた。大ボス突入等の
+   ユーザー操作ジェスチャー内で clear 要素をプリロードし、無音
+   （muted＋個別ゲイン0）で play()→pause() して要素単位のロックを
+   先に外す。曲別個別ゲイン・即時 pause 隔離・世代トークン等の
+   排他聖域は弱めない：現在ターゲット／再生中インスタンスの要素
+   には触れず、世代・ターゲットも変更しない */
+var clearBgmUnlockPending = false;
+var clearBgmDiagLog = [];
+function clearBgmDiag(msg) {
+  /* DEV／PV限定の軽量診断（通常プレイ無影響・コンソールのみ） */
+  if (!D.ENABLE_DEV_TAB) return;
+  var line = "[clearBgm] " + msg + " phase=" + bgmPhase +
+    " target=" + currentBgmId;
+  clearBgmDiagLog.push(line);
+  if (clearBgmDiagLog.length > 20) clearBgmDiagLog.shift();
+  try { console.log(line); } catch (e) {}
+}
+function unlockClearBgm() {
+  var name = BGM_ASSET.clear;
+  if (!name || clearBgmUnlockPending) return;
+  preloadClearBgm();
+  var el = bgmElement(name);
+  /* clear が既にターゲット／再生中ならアンロック不要で触らない */
+  if (currentBgmId === "clear" ||
+      (bgmInstance && bgmInstance.el === el)) {
+    clearBgmDiag("unlock skipped (already target)");
+    return;
+  }
+  clearBgmUnlockPending = true;
+  silenceBgmElementGain(el); // 個別ゲイン0（Web Audio経由でも無音）
+  try { el.muted = true; } catch (e) {}
+  if (!el._bgmRouted) { try { el.volume = 0; } catch (e) {} }
+  var done = function (ok, err) {
+    if (!clearBgmUnlockPending) return;
+    clearBgmUnlockPending = false;
+    /* 現在インスタンス化していたら本再生を止めない */
+    if (!(bgmInstance && bgmInstance.el === el)) {
+      pauseBgmElement(el, true); // muted＋pause＋巻き戻しで隔離へ戻す
+    }
+    clearBgmDiag("unlock " + (ok ? "ok" :
+      "rejected " + (err && err.name ? err.name : err)));
+  };
+  try {
+    var p = el.play();
+    if (p && p.then) {
+      p.then(function () { done(true); },
+             function (err) { done(false, err); });
+      /* play() が解決しない環境でも無音再生を残さない安全弁 */
+      setTimeout(function () { done(false, "timeout"); }, 600);
+    } else {
+      done(true);
+    }
+  } catch (e) {
+    done(false, e);
   }
 }
 function bgmElement(name) {
@@ -961,8 +1022,12 @@ function playBgmElement(el) {
         }
         if (!soundOn && !bgmMuteFading) { pauseBgmElement(el, false); return; }
         recoverLoadingBgmFadeIn(inst);
-      }, function () {
+      }, function (err) {
         inst.playPending = false;
+        if (inst.id === "clear") {
+          clearBgmDiag("play rejected " +
+            (err && err.name ? err.name : err));
+        }
         /* 自動再生ブロック等で未再生のまま止まった場合だけ、次の
            タップ（startDesiredBgm）で1回再開できる状態にする。
            自分でpauseした・世代が変わった場合は何もしない */
@@ -2534,6 +2599,7 @@ return {
     enterMenuBgm: enterMenuBgm,
     scheduleBgm: scheduleBgm,
     preloadClearBgm: preloadClearBgm,
+    unlockClearBgm: unlockClearBgm,
     bgmElement: bgmElement,
     playBgmElement: playBgmElement,
     rampBgmElementVolume: rampBgmElementVolume,
@@ -2569,6 +2635,7 @@ return {
         bgmTarget: currentBgmId ? bgmTargetVol(currentBgmId) : null,
         bgmTargetId: currentBgmId,
         bgmPhase: bgmPhase,
+        clearBgmDiag: clearBgmDiagLog.slice(),
         bgmGen: bgmGen,
         masterGain: masterGain ? masterGain.gain.value : null
       };

@@ -6354,6 +6354,16 @@ document.getElementById("devPvBtn").addEventListener("click", function () {
   document.getElementById(pair[0]).addEventListener("click", function () {
     if (!D.ENABLE_DEV_TAB || !ctx.state.pvStudio) return;
     ctx.audio.ensureAudio(true);
+    /* Ver.-89大ボス突入ジェスチャー内：着弾PNG先行decode＋
+       clear BGM無音アンロック＋BGMフェード＋直前演出アーム。
+       通常開始（pair[1]=false）では一切行わない */
+    ctx.state.pvIntroArmed = !!pair[1];
+    if (pair[1]) {
+      ctx.battle.pvLoadRaidImages();
+      ctx.audio.unlockClearBgm();
+      ctx.state.pvIntroDeferBgm = true;
+      ctx.audio.fadeOutBgm(200);
+    }
     var sel = document.getElementById("pvMissionSel");
     var idx = sel ? parseInt(sel.value, 10) : 0;
     if (!(idx >= 0 && idx < ctx.save.MISSIONS.length)) idx = 0;
@@ -6383,6 +6393,7 @@ document.getElementById("devPvBtn").addEventListener("click", function () {
 document.getElementById("pvEmergencyBtn").addEventListener("click", function () {
   if (!ctx.battle.pvStudioActive()) return;
   ctx.audio.ensureAudio(true);
+  ctx.audio.unlockClearBgm(); // Ver.-89：討伐後clearの事前アンロック
   ctx.battle.pvEmergencySequence();
 });
 document.getElementById("pvRetakeBtn").addEventListener("click", function () {

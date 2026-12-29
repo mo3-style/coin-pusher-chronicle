@@ -582,9 +582,13 @@ ctx.battle.startOpeningSetup = function startOpeningSetup() {
       }
     }
   } else if (ctx.state.pvRaidActive || ctx.state.pvRaidPending) {
-    /* Ver.-88：大ボス戦は1ラウンド専用表記（通常・PTM不変） */
-    ctx.battle.showBattleBanner("EMERGENCY!!",
-      "紅蓮の古龍が立ちはだかる！", false, "bb-emergency");
+    /* Ver.-88：大ボス戦は1ラウンド専用表記（通常・PTM不変）。
+       Ver.-89直前演出中は黄色EMERGENCY!!を先に出すため開幕
+       バナーは暗転解除時（FIGHT!!）まで出さない */
+    if (!ctx.state.pvIntroPending) {
+      ctx.battle.showBattleBanner("EMERGENCY!!",
+        "紅蓮の古龍が立ちはだかる！", false, "bb-emergency");
+    }
   } else {
     ctx.battle.showBattleBanner("ROUND 1", "FIGHT!!", false, "bb-round");
   }
@@ -594,10 +598,12 @@ ctx.battle.startOpeningSetup = function startOpeningSetup() {
     ctx.phys.bodies.forEach(function (b) {
       if (b.openingFall) { delete b.openingFall; b.mesh.visible = true; }
     });
-    if (!ctx.state.battleOver) {
+    if (!ctx.state.battleOver && !ctx.state.pvIntroBannerHold) {
       ctx.battle.hideBattleBanner();
       ctx.battle.beginRound(); // 開幕配置完了＝ラウンド正式開始、計上再開
     }
+    /* Ver.-89直前演出中は FIGHT!! バナー保持と正式開始を
+       pvRaidIntroSequence 終端（約2.6秒）へ委ねる */
     /* 開幕通知（援護・ギミック）と初回ガイドは、お宝発見ポップが
        消え切ってから出す（盤面〜敵エリアに案内を同時表示しない） */
     var notify = function () {
@@ -2801,6 +2807,9 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
    Aurora。最終WAVEのボス曲は全エリア共通で Steel Against The
    Throne） */
 ctx.battle.battleBgmId = function battleBgmId() {
+  /* Ver.-89直前演出：暗転解除まで bgm_13 も通常曲も先鳴りさせない
+     （null は requestBgm 側で無効IDとして捨てられる） */
+  if (ctx.state.pvIntroDeferBgm) return null;
   /* Ver.-82：大ボス中は開始順序・WAVE遷移・再開に依存せず常に
      ラスボス専用曲。startMissionNow() が resetBattle()（initWave
      末尾で大ボス化＋eclipseBoss開始）後に battleBgmId() で
@@ -3576,7 +3585,7 @@ ctx.battle.initWave = function initWave(w, spawnAnim, keepBgm, holdTransition) {
   ctx.battle.updateTargetMarker(-1);
   // ROUND 1〜2は通常バトル曲、3/3突入で最終ラウンド曲へ切り替え。
   // ROUND 1→2は同じ曲なのでマネージャーがスキップして鳴らし続ける
-  if (!keepBgm) ctx.audio.setBgm(bossEntry ? ctx.battle.finalWaveBgmId() : ctx.battle.battleBgmId());
+  if (!keepBgm && !ctx.state.pvIntroArmed) ctx.audio.setBgm(bossEntry ? ctx.battle.finalWaveBgmId() : ctx.battle.battleBgmId());
   ctx.battle.resetSnowForWave(); // エリア4ギミック周期はWAVEごとに最初から
   ctx.battle.resetArea56ForWave(); // エリア5・6ギミック周期もWAVEごとに最初から
   ctx.battle.resetArea78ForWave(); // エリア7・8ギミック周期もWAVEごとに最初から
@@ -3611,7 +3620,14 @@ ctx.battle.initWave = function initWave(w, spawnAnim, keepBgm, holdTransition) {
   if (ctx.state.pvStudio && ctx.state.pvRaidPending &&
       typeof ctx.battle.pvApplyRaidBoss === "function") {
     ctx.state.pvRaidPending = false;
-    ctx.battle.pvApplyRaidBoss();
+    if (ctx.state.pvIntroArmed &&
+        typeof ctx.battle.pvRaidIntroSequence === "function") {
+      /* Ver.-89：直前演出（暗転×黄色EMERGENCY!!）経由で大ボス化 */
+      ctx.state.pvIntroArmed = false;
+      ctx.battle.pvRaidIntroSequence();
+    } else {
+      ctx.battle.pvApplyRaidBoss();
+    }
   } else if (typeof ctx.battle.pvClearRaidVisual === "function") {
     /* 新WAVE開始時は登場前BGMでなく新WAVEの曲へ復帰させる */
     ctx.state.pvRaidPrevBgm = null;
@@ -3972,7 +3988,7 @@ ctx.battle.pvRaidImpactFx = function pvRaidImpactFx(part) {
 
 /* PV用大ボス構成へ差し替え（initWave末尾／緊急ミッション暗転裏）。
    報酬・クリア記録経路には入らない（敵オブジェクトの差し替えのみ） */
-ctx.battle.pvApplyRaidBoss = function pvApplyRaidBoss() {
+ctx.battle.pvApplyRaidBoss = function pvApplyRaidBoss(opts) {
   if (!ctx.battle.pvStudioActive()) return;
   ctx.battle.cancelAllEnemyAttacks();
   if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs();
@@ -4055,8 +4071,10 @@ ctx.battle.pvApplyRaidBoss = function pvApplyRaidBoss() {
   ctx.battle.pvFitRaidBoss();
   ctx.battle.pvSyncRaidHud();
   /* Ver.-81／-82：登場遷移でラスボス専用曲へ切替。再適用時も
-     同曲指定（再生中なら継続・頭戻しなし）で確実に bgm_13 へ寄せる */
-  ctx.audio.setBgm("eclipseBoss");
+     同曲指定（再生中なら継続・頭戻しなし）で確実に bgm_13 へ寄せる。
+     Ver.-89直前演出の暗転裏適用（deferBgm）では暗転解除まで
+     bgm_13 を先鳴りさせない */
+  if (!(opts && opts.deferBgm)) ctx.audio.setBgm("eclipseBoss");
 };
 
 ctx.battle.pvClearRaidVisual = function pvClearRaidVisual() {
@@ -4199,6 +4217,78 @@ ctx.battle.pvRaidPartAction = function pvRaidPartAction(part) {
     ctx.battle.pvRaidImpactFx(part);
     ctx.battle.pvSyncRaidHud();
   }, 2600);
+};
+
+/* Ver.-89 PV直前演出（pvStudioActive配下のみ）：「PVバトル開始
+   （一枚絵大ボス）」押下直後に瞬間暗転＋古の戦角笛＋黄色
+   EMERGENCY!!（#warnFx.emergency-yellow・z39で暗転z38より前面）
+   を出し、暗転裏で deferBgm 付き pvApplyRaidBoss、暗転解除で
+   地響き＋bgm_13開始＋FIGHT!!バナーへ繋ぐ。開幕配置は暗転の
+   裏で並行進行し、総尺約2.6秒で入力ロック解除・正式開始。
+   通常・PTM・既存緊急ミッション・セーブへは一切影響しない
+   （devTestActive() 遮断維持）。二重起動ガード＋battleGeneration
+   遮断、resetBattle で全フラグ・クラスを掃除する */
+ctx.battle.pvRaidIntroSequence = function pvRaidIntroSequence() {
+  if (!ctx.battle.pvStudioActive() || ctx.state.pvIntroBusy) return;
+  ctx.state.pvIntroBusy = true;
+  ctx.state.pvIntroPending = true;
+  ctx.state.pvIntroPlayed = false;
+  var gen = ctx.state.battleGeneration;
+  var alive = function () {
+    return gen === ctx.state.battleGeneration &&
+      ctx.state.screen === "battle" && !ctx.state.battleOver;
+  };
+  ctx.state.warnSeqActive = true; // 投入・スキルをロックして演出に集中
+  if (ctx.state.comboEl) ctx.state.comboEl.classList.add("warn-hidden");
+  ctx.battle.battleLater(function () { // 約250ms：瞬間暗転＋戦角笛＋黄色警告
+    if (!alive()) return;
+    var fd = document.getElementById("finishDark");
+    if (fd) fd.classList.add("pv-instant", "show");
+    ctx.audio.warHornSound();
+    var warn = document.getElementById("warnFx");
+    if (warn) warn.classList.add("emergency-yellow");
+    ctx.battle.showWarningFx();
+    /* 暗転の裏で大ボス差し替え（bgm_13は暗転解除まで鳴らさない） */
+    ctx.battle.pvApplyRaidBoss({ deferBgm: true });
+  }, 250, true);
+  ctx.battle.battleLater(function () { // 約1.65秒：暗転解除＋登場
+    if (!alive()) return;
+    var fd = document.getElementById("finishDark");
+    if (fd) fd.classList.remove("show");
+    ctx.battle.hideWarningFx();
+    var warn = document.getElementById("warnFx");
+    if (warn) warn.classList.remove("emergency-yellow");
+    ctx.audio.bossLandSound();
+    ctx.battle.pvShake(0.09, 520);
+    ctx.state.pvIntroDeferBgm = false;
+    ctx.audio.setBgm("eclipseBoss"); // bgm_13開始
+    /* 直前演出再生時のみ1回消費：EMERGENCY!!二重表示を避けて
+       開幕バナーを FIGHT!!／紅蓮の古龍が立ちはだかる！ へ */
+    ctx.state.pvIntroPlayed = true;
+    ctx.state.pvIntroBannerHold = true;
+    ctx.battle.showBattleBanner("FIGHT!!",
+      "紅蓮の古龍が立ちはだかる！", false, "bb-emergency");
+    ctx.battle.battleLater(function () {
+      var fd2 = document.getElementById("finishDark");
+      if (fd2) fd2.classList.remove("pv-instant");
+    }, 200, true);
+  }, 1650, true);
+  ctx.battle.battleLater(function () { // 約2.6秒：ロック解除・正式開始
+    if (!alive()) return;
+    ctx.battle.hideBattleBanner();
+    ctx.state.warnSeqActive = false;
+    ctx.state.pvIntroPending = false;
+    ctx.state.pvIntroBusy = false;
+    ctx.state.pvIntroBannerHold = false;
+    ctx.state.pvIntroPlayed = false; // 1回消費済み
+    if (ctx.state.comboEl) {
+      ctx.state.comboEl.classList.remove("warn-hidden");
+    }
+    ctx.battle.beginRound();
+    ctx.battle.updateHitComboDisplay(false);
+    ctx.battle.flushBallToastQueue();
+    ctx.battle.pvSyncHud();
+  }, 2600, true);
 };
 
 /* 緊急ミッション演出（DEV先行）：擬似クリア（報酬・クリア記録
@@ -4571,6 +4661,11 @@ ctx.battle.resetBattle = function resetBattle(keepBgm) {
   ctx.state.finishSweepAt = 0; ctx.state.finishEmptyAt = 0;
   ctx.battle.stopClearSparkles(true); // キラキラ光粒・トドメの光も残さない
   ctx.state.warnSeqActive = false; ctx.battle.hideWarningFx(); ctx.battle.clearBallGetPop(); // WARNING演出も解除
+  /* Ver.-89直前演出の中断掃除（pvIntroArmed は initWave が消費する
+     ためここでは消さない。開始済み演出のフラグは完全掃除） */
+  ctx.state.pvIntroPending = false; ctx.state.pvIntroBusy = false;
+  ctx.state.pvIntroPlayed = false; ctx.state.pvIntroBannerHold = false;
+  if (!ctx.state.pvIntroArmed) ctx.state.pvIntroDeferBgm = false;
   ctx.state.comboEl.classList.remove("warn-hidden"); // COMBO非表示も解除
   ctx.phys.state.sweepState = null; // 盤面一掃制御も解除
   ctx.battle.resetBattleSystems(); // ヒットコンボ・バフ・バリア・攻撃チャージを初期化
@@ -4579,7 +4674,7 @@ ctx.battle.resetBattle = function resetBattle(keepBgm) {
   ctx.state.maxCombo = 0;
   ctx.battle.clearBoardSkillTimers(); // 左壁・右壁・幻影壁・スリップ（自動両壁含む）も下ろす
   var fd = document.getElementById("finishDark");
-  if (fd) fd.classList.remove("show", "fast"); // 暗転オーバーレイを消す
+  if (fd) fd.classList.remove("show", "fast", "pv-instant"); // 暗転オーバーレイを消す
   ctx.state.playerHp = ctx.save.PLAYER_MAX_HP;
   ctx.battle.updatePlayerHp();
   ctx.battle.hideBattleBanner();
@@ -4753,7 +4848,7 @@ ctx.battle.showWarningFx = function showWarningFx() {
 
 ctx.battle.hideWarningFx = function hideWarningFx() {
   var el = document.getElementById("warnFx");
-  if (el) el.classList.remove("show");
+  if (el) el.classList.remove("show", "emergency-yellow");
 };
 
 ctx.battle.showBallGetPop = function showBallGetPop(color) {
