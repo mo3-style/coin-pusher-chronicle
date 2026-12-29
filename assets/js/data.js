@@ -14,7 +14,7 @@ window.CPC = window.CPC || {};
    （公開時はここ1か所を false にするだけ）。
    Ver.2026-12-27-58：公開候補版として false へ切替済み。
    再テスト時は true へ戻すだけで従来の検証UIがそのまま使える */
-var ENABLE_DEV_TAB = false;
+var ENABLE_DEV_TAB = true;
 
 /* ===== 物理・基本定数 ===== */
 var DEFAULTS = { thick: 0.15, coinWeight: 1.00, friction: 1.10, landSlide: 0, pusherSpeed: 0.60, stroke: 1.70, slope: 0.03 };
