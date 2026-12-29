@@ -24,7 +24,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-80" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-81" />
 </head>
 <body>
 <div id="app">
@@ -71,7 +71,7 @@
         <span class="enemy-hp"><i id="enemyHp2"></i></span><span class="turn-badge" id="turn2">14</span>
       </div>
     </div>
-    <!-- 一枚絵大ボス（PV撮影先行モック・Ver.2026-12-29-79）：
+    <!-- 一枚絵大ボス「紅蓮の古龍」（Ver.2026-12-29-81刷新・PV撮影DEV専用）：
          単一の固定アスペクト比コンテナ（1206x517）へ同解像度の
          透過PNG3枚（本体／左腕／右腕）を絶対配置で重ねる。
          内部ロジックは既存3スロット（左腕・本体・右腕）を維持し、
@@ -79,12 +79,21 @@
          非表示で、PVスタジオ（DEV専用）でのみ表示する。
          画像は未配置でも #err を出さないようJSがfetch確認後に付ける -->
     <div id="raidBoss" aria-hidden="true" hidden>
+      <div class="raid-aura" aria-hidden="true"></div>
       <img draggable="false" class="raid-layer raid-body" alt="" decoding="async">
       <img draggable="false" class="raid-layer raid-arm-l" alt="" decoding="async">
       <img draggable="false" class="raid-layer raid-arm-r" alt="" decoding="async">
+      <div class="raid-mouth-glow" aria-hidden="true"></div>
+      <div class="raid-embers" aria-hidden="true"><i style="--x:6%;--d:0s;--s:4px;--w:3.4s"></i><i style="--x:13%;--d:1.2s;--s:3px;--w:2.8s"></i><i style="--x:20%;--d:2.1s;--s:5px;--w:3.8s"></i><i style="--x:27%;--d:0.6s;--s:3px;--w:3.0s"></i><i style="--x:34%;--d:1.7s;--s:4px;--w:3.3s"></i><i style="--x:41%;--d:2.6s;--s:3px;--w:2.7s"></i><i style="--x:47%;--d:0.3s;--s:5px;--w:3.6s"></i><i style="--x:53%;--d:1.4s;--s:3px;--w:3.1s"></i><i style="--x:59%;--d:2.3s;--s:4px;--w:2.9s"></i><i style="--x:66%;--d:0.9s;--s:3px;--w:3.7s"></i><i style="--x:72%;--d:1.9s;--s:5px;--w:3.2s"></i><i style="--x:79%;--d:0.1s;--s:3px;--w:2.8s"></i><i style="--x:85%;--d:1.1s;--s:4px;--w:3.5s"></i><i style="--x:91%;--d:2.0s;--s:3px;--w:3.0s"></i><i style="--x:96%;--d:0.7s;--s:4px;--w:3.4s"></i><i style="--x:38%;--d:0.2s;--s:3px;--w:2.6s"></i></div>
       <div class="raid-claw raid-claw-l" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="raid-claw raid-claw-r" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="raid-fang" aria-hidden="true"><i class="fang-top"></i><i class="fang-bottom"></i></div>
+      <div class="raid-flash" aria-hidden="true"></div>
+      <div class="raid-hud" aria-hidden="true">
+        <div class="raid-part raid-part-0"><span class="raid-target">TARGET<i></i></span><span class="raid-atk-label">ATTACK!</span><span class="raid-part-name">左腕</span><span class="raid-part-row"><span class="raid-part-hp"><i></i></span><span class="raid-part-turn">99</span></span></div>
+        <div class="raid-part raid-part-1"><span class="raid-target">TARGET<i></i></span><span class="raid-atk-label">ATTACK!</span><span class="raid-part-name">紅蓮の古龍</span><span class="raid-part-row"><span class="raid-part-hp"><i></i></span><span class="raid-part-turn">99</span></span></div>
+        <div class="raid-part raid-part-2"><span class="raid-target">TARGET<i></i></span><span class="raid-atk-label">ATTACK!</span><span class="raid-part-name">右腕</span><span class="raid-part-row"><span class="raid-part-hp"><i></i></span><span class="raid-part-turn">99</span></span></div>
+      </div>
     </div>
   </section>
 
@@ -872,7 +881,7 @@
       <span class="ts-sub" id="titleSub">オフライン版</span>
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span>Ver.1.1（2026-12-29-80）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span>Ver.1.1（2026-12-29-81）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1565,12 +1574,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-29-80" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-29-80" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-29-80" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-29-80" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-29-80" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-29-80" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-29-81" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-29-81" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-29-81" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-29-81" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-29-81" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-29-81" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -3110,7 +3119,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-29-80";
+  var VERSION = "2026-12-29-81";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は

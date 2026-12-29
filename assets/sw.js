@@ -19,18 +19,21 @@
    SWが効かない環境でも、ページ側のオンデマンド取得
    （メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-29-80";
+var VERSION = "2026-12-29-81";
 var APP_CACHE = "koin-pwa-" + VERSION;
-/* メディア追加・差替時のみ上げる。-67（Ver.1.1 Phase 1）では
-   エリア5〜8の新規28ファイル（立ち絵24体＋背景4枚）を追加登録
-   するため上げる。既存メディアの差し替えはないので
-   MEDIA_REPLACED は空にし、既存の -59 キャッシュはそのまま
-   移行して無駄な再ダウンロードを防ぐ */
-var MEDIA_VERSION = "2026-12-28-69";
+/* メディア追加・差替時のみ上げる。-81では大ボス「紅蓮の古龍」
+   新3レイヤー（本体＝前腕まで／左右＝手のみ）へ差し替えるため
+   上げ、差し替え3枚を MEDIA_REPLACED へ挙げて旧キャッシュから
+   移行させない（他メディアは移行して再取得を防ぐ） */
+var MEDIA_VERSION = "2026-12-29-81";
 var MEDIA_CACHE = "koin-media-" + MEDIA_VERSION;
 /* 今回のメディア差替で旧キャッシュから移行してはいけないファイル。
-   -67は新規追加のみ（差し替えなし）のため空配列 */
-var MEDIA_REPLACED = [];
+   -81は大ボス3レイヤー差し替えのため3枚を明記する */
+var MEDIA_REPLACED = [
+  "monsters/boss_raid_01_body.png",
+  "monsters/boss_raid_01_arm_l.png",
+  "monsters/boss_raid_01_arm_r.png"
+];
 /* 本体シェル。CSS/JSはページと同じ ?v= 付きURLで保存し、
    起動直後の取得をHTTPキャッシュでまかなえるようにする */
 var SHELL_ASSETS = [
@@ -161,6 +164,9 @@ var MEDIA_ASSETS = [
   "monsters/chaoswitch.webp",
   "monsters/eclipti.webp",
   "monsters/eclipsedrag.webp",
+  "monsters/boss_raid_01_body.png",
+  "monsters/boss_raid_01_arm_l.png",
+  "monsters/boss_raid_01_arm_r.png",
   "three.min.js",
   "ui-dragon-banner.webp",
   "ui-result-scroll.webp",
