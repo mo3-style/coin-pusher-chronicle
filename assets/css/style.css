@@ -2775,8 +2775,12 @@
   @keyframes sleepPop { 0% { transform:scale(.72) rotate(-2deg); opacity:0; }
     100% { transform:scale(1) rotate(0); opacity:1; } }
   @media (prefers-reduced-motion: reduce) { .sleep-card { animation:none; } }
-  .sleep-title { margin:0 0 6px; font-size:24px; font-weight:800; letter-spacing:.06em; color:#ffe95e;
-    text-shadow:0 2px 0 rgba(90,45,0,.95), 0 4px 14px rgba(0,0,0,.6); }
+  /* 見出しは隠しコマンド入口（Ver.-84）：見た目は変えず上下
+     パディング分だけタップ領域を広げる（負マージンで相殺） */
+  .sleep-title { margin:-10px 0 -4px; padding:10px 0; font-size:24px; font-weight:800; letter-spacing:.06em; color:#ffe95e;
+    text-shadow:0 2px 0 rgba(90,45,0,.95), 0 4px 14px rgba(0,0,0,.6);
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+    -webkit-tap-highlight-color:transparent; }
   .sleep-sub { margin:0 0 12px; font-size:13.5px; font-weight:700; color:#cfe2ff; line-height:1.6; }
   .sleep-info { margin:0 0 16px; padding:10px 12px; border-radius:14px; font-size:14px; font-weight:800;
     line-height:1.75; color:#fff; background:rgba(10,16,36,.55); border:2px solid rgba(242,201,76,.55);
@@ -2796,6 +2800,39 @@
   #sleepDiscardBtn { background:linear-gradient(180deg,#ffb03a,#ff8a1e 45%,#e65100); border-color:#ffe0b2;
     text-shadow:0 2px 0 rgba(120,50,0,.8); }
   #sleepResumeBtn:active, .sleep-sub-btns button:active { transform:scale(.97); filter:brightness(1.1); }
+  /* ===== 隠しコマンド検証モード用パスワードモーダル（Ver.-84） =====
+     タイトル（z44）・スリープ再開（z46）より前面の z48。
+     入力欄は font-size:16px で iOS 自動ズームを防ぐ */
+  #devAuthModal { position:fixed; inset:0; z-index:48; display:grid;
+    place-items:center; background:rgba(8,12,30,.66);
+    backdrop-filter:blur(3px);
+    padding:16px 16px max(16px, env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+  #devAuthModal[hidden] { display:none; }
+  .dev-auth-card { width:min(320px, 92vw); border-radius:18px;
+    padding:18px 16px 14px; text-align:center;
+    background:linear-gradient(180deg,#2c406e,#1a2949 60%,#14203c);
+    border:3px solid #f2c94c;
+    box-shadow:0 22px 60px rgba(0,0,0,.65), inset 0 2px 0 rgba(255,255,255,.4); }
+  #devAuthInput { display:block; width:100%; box-sizing:border-box;
+    min-height:48px; margin:0 0 12px; padding:10px 12px;
+    font-family:inherit; font-size:16px; font-weight:700; color:#fff;
+    text-align:center; background:rgba(10,16,36,.65);
+    border:2px solid rgba(242,201,76,.7); border-radius:12px;
+    outline:none; }
+  #devAuthInput:focus { border-color:#f2c94c; }
+  .dev-auth-btns { display:flex; gap:10px; }
+  .dev-auth-btns button { flex:1; min-height:48px; cursor:pointer;
+    font-family:inherit; font-size:15px; font-weight:800;
+    letter-spacing:.04em; border-radius:14px; }
+  #devAuthSubmit { color:#6b4703;
+    background:linear-gradient(180deg,#fff3b0,#f2c94c 50%,#e0a81c);
+    border:2.5px solid #fff;
+    box-shadow:0 6px 18px rgba(0,0,0,.5), inset 0 2px 3px rgba(255,255,255,.8); }
+  #devAuthCancel { color:#fff; border:2.5px solid #bfe9ff;
+    text-shadow:0 2px 0 rgba(10,50,110,.8);
+    background:linear-gradient(180deg,#64c8ff,#29b6f6 45%,#1565c0);
+    box-shadow:0 5px 14px rgba(0,0,0,.45), inset 0 2px 3px rgba(255,255,255,.7); }
+  .dev-auth-btns button:active { transform:scale(.97); filter:brightness(1.1); }
   #err {
     position:fixed; inset:auto 12px 12px 12px; z-index:60; display:none;
     background:#7a1616; color:#ffe1e1; border:2px solid #ff8a80; border-radius:12px;
@@ -5425,6 +5462,13 @@
     display:flex; justify-content:space-between; padding:0 18px;
     color:#fff; font-size:12px; font-weight:800; letter-spacing:.14em;
     text-shadow:0 1.5px 0 #000, 0 0 8px rgba(0,0,0,.8); pointer-events:none; }
+  /* 左側バージョン表記は隠しコマンド入口（Ver.-84）：見た目は
+     一切変えず、タップ領域のみ高さ約44pxへ拡大する（上下の
+     負マージンでレイアウト上の高さは従来どおり） */
+  #titleVersion { pointer-events:auto; display:inline-flex;
+    align-items:center; min-height:44px; margin:-16px -6px;
+    padding:0 6px; -webkit-user-select:none; user-select:none;
+    -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; }
   #loadingScreen { position:absolute; inset:0; z-index:45; display:none;
     overflow:hidden; background:#000; cursor:pointer;
     -webkit-tap-highlight-color:transparent; }

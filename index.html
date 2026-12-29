@@ -19,19 +19,73 @@
 <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png" />
 <title>COIN PUSHER CHRONICLE</title>
 <script>
-/* ワンタップ検証モード（Ver.2026-12-29-83）：合言葉URL（#dev=...）で
-   開いたセッションだけ検証タブを解放する。平文はコードに置かず、
-   固定ソルト付きSHA-256ハッシュのみで照合する。認証状態はメモリ
-   上のみ（localStorage/sessionStorage/Cookieへ書かない）。#dev= が
-   存在した瞬間に同期で暫定保護フラグを立て、非同期照合が終わる
-   前にセーブ書込が走るレースを防ぐ。不一致・非対応・例外時は
-   エラーもヒントも出さず静かに通常モードへ戻る（フェイルクローズ）。
-   読取直後にURLバーから #dev=... を消去し、録画・履歴へ残さない */
+/* ワンタップ検証モード（Ver.2026-12-29-83で合言葉URL、-84で
+   ホーム画面PWA全画面対応の隠しコマンド入口を追加）：合言葉URL
+   （#dev=...）またはタイトル版表記／スリープ再開見出しの5回
+   連打→専用パスワードモーダルで開いたセッションだけ検証タブを
+   解放する。平文はコードに置かず、固定ソルト付きSHA-256
+   ハッシュのみで照合する（auth.verify を両入口で共通利用）。
+   認証状態はメモリ上のみ（localStorage/sessionStorage/Cookieへ
+   書かない）。照合開始の瞬間に同期で暫定保護フラグを立て、
+   非同期照合が終わる前にセーブ書込が走るレースを防ぐ。不一致・
+   非対応・例外時はエラーもヒントも出さず静かに通常モードへ
+   戻る（フェイルクローズ）。URL方式は読取直後にURLバーから
+   #dev=... を消去し、録画・履歴へ残さない */
 (function () {
   "use strict";
+  var EXPECTED =
+    "e08d7c5f7f2b2d5c796d34c0814ee86d269295aa078be6206250ce2a0fe39c91";
   var auth = { present: false, devAuthPending: false, devSession: false,
-               promise: null };
+               promise: null, verify: null };
   window.CPC_DEV_AUTH = auth;
+  function settle(ok) {
+    auth.devAuthPending = false;
+    auth.devSession = !!ok;
+    return auth.devSession;
+  }
+  /* 共通照合（Ver.-84）：URL方式・隠しコマンド方式の同一ロジック。
+     呼び出しの瞬間に同期で devAuthPending を立て、照合完了前の
+     書き込みを既存ガードで完全遮断する。失敗時は pending を戻し
+     通常状態へ無影響復帰する。入力値はここで消費し保持しない */
+  auth.verify = function verify(value) {
+    if (auth.devSession) return Promise.resolve(true);
+    auth.devAuthPending = true;
+    var text = "cpc-dev-v1:" + String(value == null ? "" : value).trim();
+    value = null;
+    try {
+      if (!window.crypto || !crypto.subtle ||
+          typeof crypto.subtle.digest !== "function") {
+        auth.promise = Promise.resolve(settle(false));
+        return auth.promise;
+      }
+      var bytes;
+      if (typeof TextEncoder !== "undefined") {
+        bytes = new TextEncoder().encode(text);
+      } else {
+        var utf8 = unescape(encodeURIComponent(text));
+        bytes = new Uint8Array(utf8.length);
+        for (var i = 0; i < utf8.length; i++) bytes[i] = utf8.charCodeAt(i);
+      }
+      text = null;
+      auth.promise = crypto.subtle.digest("SHA-256", bytes).then(
+        function (buf) {
+          var hex = "";
+          var view = new Uint8Array(buf);
+          for (var j = 0; j < view.length; j++) {
+            hex += ("0" + view[j].toString(16)).slice(-2);
+          }
+          var diff = hex.length ^ EXPECTED.length;
+          for (var k = 0; k < EXPECTED.length; k++) {
+            diff |= (hex.charCodeAt(k) || 0) ^ EXPECTED.charCodeAt(k);
+          }
+          return settle(diff === 0);
+        },
+        function () { return settle(false); });
+    } catch (e) {
+      auth.promise = Promise.resolve(settle(false));
+    }
+    return auth.promise;
+  };
   var value = null;
   try {
     value = new URLSearchParams(
@@ -43,45 +97,8 @@
   try {
     history.replaceState(null, "", location.pathname + location.search);
   } catch (e) { /* 消去できなくても照合自体は続ける */ }
-  var EXPECTED =
-    "e08d7c5f7f2b2d5c796d34c0814ee86d269295aa078be6206250ce2a0fe39c91";
-  function settle(ok) {
-    auth.devAuthPending = false;
-    auth.devSession = !!ok;
-    return auth.devSession;
-  }
-  try {
-    if (!window.crypto || !crypto.subtle ||
-        typeof crypto.subtle.digest !== "function") {
-      auth.promise = Promise.resolve(settle(false));
-      return;
-    }
-    var text = "cpc-dev-v1:" + String(value).trim();
-    var bytes;
-    if (typeof TextEncoder !== "undefined") {
-      bytes = new TextEncoder().encode(text);
-    } else {
-      var utf8 = unescape(encodeURIComponent(text));
-      bytes = new Uint8Array(utf8.length);
-      for (var i = 0; i < utf8.length; i++) bytes[i] = utf8.charCodeAt(i);
-    }
-    auth.promise = crypto.subtle.digest("SHA-256", bytes).then(
-      function (buf) {
-        var hex = "";
-        var view = new Uint8Array(buf);
-        for (var j = 0; j < view.length; j++) {
-          hex += ("0" + view[j].toString(16)).slice(-2);
-        }
-        var diff = hex.length ^ EXPECTED.length;
-        for (var k = 0; k < EXPECTED.length; k++) {
-          diff |= (hex.charCodeAt(k) || 0) ^ EXPECTED.charCodeAt(k);
-        }
-        return settle(diff === 0);
-      },
-      function () { return settle(false); });
-  } catch (e) {
-    auth.promise = Promise.resolve(settle(false));
-  }
+  auth.verify(value);
+  value = null;
 })();
 </script>
 <!-- 先読みは最初の画面（ホーム）で見える画像だけ。
@@ -90,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-83" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-29-84" />
 </head>
 <body>
 <div id="app">
@@ -944,7 +961,7 @@
       <span class="ts-sub" id="titleSub">オフライン版</span>
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span>Ver.1.1（2026-12-29-83）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.1（2026-12-29-84）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1555,7 +1572,7 @@
 <!-- スリープ保存・再開（復帰／再読み込み時に表示し、再開を押すまで進行停止） -->
 <div id="sleepResumeOverlay" role="dialog" aria-modal="true" aria-label="バトルの再開">
   <div class="sleep-card">
-    <h2 class="sleep-title">つづきから再開</h2>
+    <h2 class="sleep-title" id="sleepResumeTitle">つづきから再開</h2>
     <p class="sleep-sub">プレイ中のバトルを保存しました。<br>再開ボタンを押すまで進行は止まっています。</p>
     <p class="sleep-info" id="sleepResumeInfo"></p>
     <button id="sleepResumeBtn" type="button">再開する</button>
@@ -1564,6 +1581,22 @@
       <button id="sleepDiscardBtn" type="button">破棄して戻る</button>
     </div>
   </div>
+</div>
+
+<!-- 隠しコマンド検証モード用パスワードモーダル（Ver.-84）：
+     タイトル版表記／スリープ再開見出しの5回連打でのみ開く。
+     入力値は決定・キャンセル・背景閉じ・照合失敗のいずれでも
+     即座に空文字クリアし、平文を残さない。window.prompt 不使用 -->
+<div id="devAuthModal" role="dialog" aria-modal="true" aria-label="合言葉入力" hidden>
+  <form id="devAuthForm" class="dev-auth-card" autocomplete="off">
+    <input id="devAuthInput" type="password" autocomplete="off"
+      autocapitalize="none" autocorrect="off" spellcheck="false"
+      aria-label="合言葉">
+    <div class="dev-auth-btns">
+      <button id="devAuthSubmit" type="submit">決定</button>
+      <button id="devAuthCancel" type="button">キャンセル</button>
+    </div>
+  </form>
 </div>
 
 <!-- PV撮影スタジオ操作パネル（Ver.-79・DEV専用）：メニュー外の浮動
@@ -1637,12 +1670,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-29-83" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-29-83" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-29-83" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-29-83" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-29-83" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-29-83" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-29-84" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-29-84" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-29-84" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-29-84" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-29-84" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-29-84" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -1676,6 +1709,170 @@ ctx.save.devAuthGuard = function devAuthGuard() {
   var a = window.CPC_DEV_AUTH;
   return !!(a && (a.devAuthPending || a.devSession));
 };
+
+/* 認証成功時の反映処理（Ver.-84で共通化）。合言葉URL方式と
+   隠しコマンド方式（タイトル／スリープ再開経由）が同一処理を
+   使う。メモリ上のみ D.ENABLE_DEV_TAB を true へ上書きして
+   検証タブを即時解放し、左端バッジ表示・devTestActive() 遮断網
+   （devSession OR 済み）・チュートリアル自動スキップ
+   （startFromTitle の devSession 判定）・「つづきから再開」抑止を
+   有効化する。source==="sleep" の場合は通常プレイのスリープ
+   保存データを一切削除・上書きせず、オーバーレイを閉じて
+   検証モードのままTOP画面へ進める */
+ctx.save.applyDevAuthSuccess = function applyDevAuthSuccess(source) {
+  var auth = window.CPC_DEV_AUTH;
+  if (!(auth && auth.devSession)) return false;
+  D.ENABLE_DEV_TAB = true; /* メモリ上のみ。ソースは false 固定 */
+  ctx.state.devSession = true;
+  /* 起動時に無効化された保存済みPTMテスト設定を読み直す
+     （読取のみ。検証セッション中は書き戻さない） */
+  try {
+    var ecoRaw = JSON.parse(
+      localStorage.getItem(ctx.save.ECO_TEST_KEY) || "null");
+    if (ecoRaw && typeof ecoRaw === "object") {
+      ctx.state.ptmTest60 = !!ecoRaw.ptm60;
+      if (["bomb", "magma", "wave", "snow"]
+          .indexOf(ecoRaw.ptmGimmick) >= 0) {
+        ctx.state.ptmForceGimmick = ecoRaw.ptmGimmick;
+      }
+    }
+  } catch (e) {}
+  if (source === "sleep") {
+    /* スリープ再開画面経由：保存データ（localStorage 上の
+       スリープ保存・メモリ上の bootSleepSnapshot とも）は
+       一切削除・上書きしない。バトル途中凍結から来た場合だけ
+       進行タイマーを畳んでTOPへ戻す（保存自体は残るため、
+       再読み込みすれば通常プレイの再開へ無傷で戻れる） */
+    if (ctx.battle && typeof ctx.battle.hideSleepOverlay === "function") {
+      ctx.battle.hideSleepOverlay();
+    }
+    if (ctx.state.sleepPaused) {
+      if (ctx.battle &&
+          typeof ctx.battle.clearAllBattleTimersForExit === "function") {
+        ctx.battle.clearAllBattleTimersForExit();
+      }
+      if (ctx.battle &&
+          typeof ctx.battle.resetSleepFreezeState === "function") {
+        ctx.battle.resetSleepFreezeState();
+      }
+    }
+    document.getElementById("missionScreen").classList.remove("show");
+    document.getElementById("resultScreen").classList.remove("show");
+    ctx.state.screen = "title";
+    ctx.state.openingActive = true;
+    ctx.state.overlayScreenOpen = false;
+    ctx.state.titleStarted = false;
+    if (ctx.ui && typeof ctx.ui.setBottomNav === "function") {
+      ctx.ui.setBottomNav(false);
+    }
+    document.getElementById("titleScreen").classList.add("show");
+    ctx.audio.enterMenuBgm();
+    if (ctx.battle && typeof ctx.battle.syncBattleLoop === "function") {
+      ctx.battle.syncBattleLoop();
+    }
+  } else {
+    if (ctx.battle && typeof ctx.battle.hideSleepOverlay === "function") {
+      ctx.battle.hideSleepOverlay(); /* つづきから再開は出さない */
+    }
+    if (!ctx.state.titleStarted) ctx.audio.enterMenuBgm();
+  }
+  if (ctx.ui && typeof ctx.ui.syncMenuState === "function") {
+    ctx.ui.syncMenuState();
+  }
+  if (ctx.ui && typeof ctx.ui.syncEcoTestUI === "function") {
+    ctx.ui.syncEcoTestUI();
+  }
+  if (ctx.ui && typeof ctx.ui.refreshAfterDevToggle === "function") {
+    ctx.ui.refreshAfterDevToggle();
+  }
+  ctx.save.updateEcoTestBadge();
+  return true;
+};
+
+/* 隠しコマンド入口（Ver.-84）：タイトル版表記／スリープ再開
+   見出しを3秒以内に5回連続タップすると専用パスワードモーダルを
+   開く。1〜4回目はSE・視覚変化を一切出さず、タイトル側は
+   stopPropagation で START!! へ伝播させない（通常プレイヤー
+   無影響）。決定時は同期で devAuthPending を立ててから共通
+   auth.verify で照合し、入力値は即座に空文字クリアする。
+   照合失敗・キャンセル・背景閉じはいずれもエラーやヒントを
+   出さず静かに閉じ、通常状態へ無影響復帰する */
+(function initDevAuthHiddenCommand() {
+  var modal = document.getElementById("devAuthModal");
+  var form = document.getElementById("devAuthForm");
+  var input = document.getElementById("devAuthInput");
+  var cancelBtn = document.getElementById("devAuthCancel");
+  if (!modal || !form || !input) return;
+  var source = "title";
+  var submitting = false;
+  function closeModal() {
+    input.value = "";
+    modal.hidden = true;
+    if (document.activeElement === input) input.blur();
+  }
+  function openModal(from) {
+    var auth = window.CPC_DEV_AUTH;
+    if (!auth || auth.devSession || auth.devAuthPending) return;
+    source = from;
+    submitting = false;
+    input.value = "";
+    modal.hidden = false;
+    try { input.focus({ preventScroll: true }); }
+    catch (e) { try { input.focus(); } catch (e2) {} }
+  }
+  function attachHiddenTap(el, from) {
+    if (!el) return;
+    var taps = [];
+    el.addEventListener("click", function (e) {
+      var auth = window.CPC_DEV_AUTH;
+      if (auth && auth.devSession) return; /* 解放済み：通常操作へ */
+      e.stopPropagation();
+      var now = Date.now();
+      taps = taps.filter(function (t) { return now - t <= 3000; });
+      taps.push(now);
+      if (taps.length >= 5) {
+        taps = [];
+        openModal(from);
+      }
+    });
+  }
+  attachHiddenTap(document.getElementById("titleVersion"), "title");
+  attachHiddenTap(document.getElementById("sleepResumeTitle"), "sleep");
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (submitting) return;
+    submitting = true;
+    var auth = window.CPC_DEV_AUTH;
+    var value = input.value;
+    input.value = ""; /* 平文をDOMへ残さない */
+    closeModal();
+    if (!auth || typeof auth.verify !== "function") {
+      value = null;
+      return;
+    }
+    /* 照合完了前の書き込みを既存ガードで完全遮断する */
+    auth.devAuthPending = true;
+    var from = source;
+    auth.verify(value).then(function (ok) {
+      value = null;
+      submitting = false;
+      if (ok) ctx.save.applyDevAuthSuccess(from);
+      /* 失敗時：pending は照合側で戻し済み。静かに通常復帰 */
+    }, function () {
+      value = null;
+      submitting = false;
+    });
+  });
+  if (cancelBtn) {
+    cancelBtn.addEventListener("click", function () { closeModal(); });
+  }
+  modal.addEventListener("click", function (e) {
+    if (e.target === modal) closeModal(); /* 背景閉じ */
+  });
+  modal.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { e.stopPropagation(); closeModal(); }
+  });
+})();
 
 ctx.save.persistEcoTest = function persistEcoTest() {
   if (ctx.save.devAuthGuard()) return; /* 検証セッション中は設定保存も停止 */
@@ -3207,42 +3404,15 @@ if (ctx.state.bootSleepSnapshot &&
   ctx.battle.showSleepOverlay(ctx.state.bootSleepSnapshot);
 }
 
-/* 合言葉照合の確定処理（Ver.-83）。成功時のみメモリ上の
-   D.ENABLE_DEV_TAB を true へ上書きして既存の検証UIを解放し、
-   歯車メニュー・バッジへ即反映する。失敗時は通常起動へ復帰する。
+/* 合言葉URL照合の確定処理（Ver.-83／-84で成功反映を共通化）。
+   成功時は applyDevAuthSuccess で検証UIを解放し歯車メニュー・
+   バッジへ即反映する。失敗時は通常起動へ復帰する。
    どちらもエラー・ヒントは一切出さない */
 if (devAuthAtBoot && devAuthAtBoot.present && devAuthAtBoot.promise) {
   devAuthAtBoot.promise.then(function (ok) {
     if (ok) {
-      D.ENABLE_DEV_TAB = true; /* メモリ上のみ。ソースは false 固定 */
-      ctx.state.devSession = true;
-      /* 起動時に無効化された保存済みPTMテスト設定を読み直す
-         （読取のみ。検証セッション中は書き戻さない） */
-      try {
-        var ecoRaw = JSON.parse(
-          localStorage.getItem(ctx.save.ECO_TEST_KEY) || "null");
-        if (ecoRaw && typeof ecoRaw === "object") {
-          ctx.state.ptmTest60 = !!ecoRaw.ptm60;
-          if (["bomb", "magma", "wave", "snow"]
-              .indexOf(ecoRaw.ptmGimmick) >= 0) {
-            ctx.state.ptmForceGimmick = ecoRaw.ptmGimmick;
-          }
-        }
-      } catch (e) {}
-      if (ctx.battle && typeof ctx.battle.hideSleepOverlay === "function") {
-        ctx.battle.hideSleepOverlay(); /* つづきから再開は出さない */
-      }
-      if (!ctx.state.titleStarted) ctx.audio.enterMenuBgm();
-      if (ctx.ui && typeof ctx.ui.syncMenuState === "function") {
-        ctx.ui.syncMenuState();
-      }
-      if (ctx.ui && typeof ctx.ui.syncEcoTestUI === "function") {
-        ctx.ui.syncEcoTestUI();
-      }
-      if (ctx.ui && typeof ctx.ui.refreshAfterDevToggle === "function") {
-        ctx.ui.refreshAfterDevToggle();
-      }
-      ctx.save.updateEcoTestBadge();
+      /* 成功反映は隠しコマンド方式と共通（Ver.-84） */
+      ctx.save.applyDevAuthSuccess("url");
     } else if (!ctx.state.titleStarted) {
       /* 照合失敗：通常の起動フローへ安全に復帰する */
       if (ctx.state.bootSleepSnapshot) {
@@ -3276,7 +3446,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-29-83";
+  var VERSION = "2026-12-29-84";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は
