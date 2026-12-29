@@ -4069,7 +4069,11 @@ ctx.battle.pvApplyRaidBoss = function pvApplyRaidBoss(opts) {
     });
   }
   ctx.state.pvRaidActive = true;
-  ctx.state.targetEnemy = 1;
+  /* Ver.-91：初期ターゲットは左腕（画面左 arm_l＝スロット0）。
+     初期からTARGET／raid-targeted金色ハイライトが付き、タップで
+     本体・右腕へ切替可。左腕撃破時はkillEnemyが生存部位へ自動移行し、
+     本体撃破時の両腕連動撃破は従来通り */
+  ctx.state.targetEnemy = 0;
   ctx.battle.updateTargetMarker(-1);
   ctx.battle.pvLoadRaidImages();
   ctx.battle.pvFitRaidBoss();
@@ -8167,8 +8171,9 @@ ctx.battle.collectFallen = function collectFallen() {
     }
     /* モンスターボールの判定：手前のレーンへ落ち切ったらゲット
        （保持数を増やすだけで中身は開けない）、左右へ落ちたら失敗で消える。
-       ボール直径1.24はレーン幅1.1より大きいため、仕切りに橋渡しして
-       止まることがある。中心が落下口を越えて下がった時点でゲットとする。
+       ボール直径1.24はレーン幅1.1より大きい（Ver.-91仕切り撤廃で
+       橋渡し引っかかりは解消）。中心が落下口を越えて下がった時点で
+       ゲットとし、レーンはその時点のX座標で確定する。
        全回収フィニッシュ中に手前へ回収された場合も同じくゲット */
     if (b.kind === "ball" && !b.counted && !b.sideFallen && !b.dropping) {
       var ballGot = b.p[2] > ctx.phys.FLOOR_FRONT + 0.38 && Math.abs(b.p[0]) <= 2.80 && b.p[1] < 0.55;

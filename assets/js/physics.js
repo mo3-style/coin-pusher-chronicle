@@ -401,20 +401,24 @@ var backWallEnv = envBox(0, 1.6, BACK_WALL_Z-0.30, 2.75, 1.6, 0.3, false, "z+");
 backWallEnv.muScale = 0.45;
 var trayEnv = envBox(0,-1.59, 2.7, 2.95, 0.18, 1.2);          // 受け皿の底（両端なし）
 trayEnv.muScale = 0.80;
-/* 手前の落下口の5レーン仕切り。手前の台の幅5.5を5等分し、1レーン幅1.1
-   （コイン1枚分＋余白）。仕切りは台の縁より手前・台面より下の受け皿側に
-   低く置くので、台の上の山やBoxの進路は邪魔しない。落ちたコインは
-   仕切りに沿ってレーンへ入り、横位置でレーンを判定して数える。 */
+/* 手前の落下口の5レーン境界。手前の台の幅5.5を5等分し、1レーン幅1.1
+   （コイン1枚分＋余白）。Ver.-91で仕切り4枚の物理当たり判定
+   （旧 envBox：厚み0.05・y[-1.41,-0.11]・z[1.50,3.60]）と描画3D
+   フィン＋真鍮天板を同時撤廃し、トレイ床面フラッシュな真鍮／発光
+   インレイ線（コライダーなし）へ置換した。仕切りは盤面コインを
+   支えておらず（上面y=-0.11は台面より下・開始z=1.50はエッジそのもの）、
+   開幕無操作15秒落下0枚・落ちにくさに無関係だったため、撤廃しても
+   確定物理パラメータ・初期配置の安定は不変。珠の橋渡し引っかかりと
+   BOX／ボム系の沈下時横滑り見た目も解消する。レーン判定は従来通り
+   エッジ越え時点のX座標で確定し（collectFallen／laneIndexAt）、
+   トレイ内位置では再判定しない（DEV_RULES 5.24）。両端側壁x=±2.82・
+   5色レーン床・背面板・リップは維持 */
 var LANE_COUNT = 5, LANE_W = 1.1, LANE_LEFT = -2.75;
 var LANE_DIV_X = [-1.65, -0.55, 0.55, 1.65];
 function laneIndexAt(x) {
-  var i = Math.floor((x - LANE_LEFT) / LANE_W + 1e-6); // 仕切りちょうどの浮動小数点誤差対策
+  var i = Math.floor((x - LANE_LEFT) / LANE_W + 1e-6); // レーン境界ちょうどの浮動小数点誤差対策
   return Math.max(0, Math.min(LANE_COUNT - 1, i));
 }
-LANE_DIV_X.forEach(function (x) {
-  var d = envBox(x, -0.76, 2.55, 0.025, 0.65, 1.05, false, "divider"); // 上面y=-0.11、z[1.5,3.6]。薄くして幅1.0のBoxも入る
-  d.muScale = 0.45;
-});
 /* 回収ポケットの両脇ガード。終焉衝で勢いよく押し出された
    端のBox・コインがポケットの横から飛び出さないよう、5レーンの
    外側を塞ぐ（見た目も同じ位置に暗い側板＋真鍮縁を置く）。 */
@@ -1581,7 +1585,7 @@ function sdfFast(b, wx, wy, wz) {
    引っかかって転がりがカクつき、台へ少し沈んで見えるため、中心から
    面までの距離で正確に接触を作る。中心が面の範囲内にある時だけ
    こちらで処理し（true）、縁の外ではサンプル点接触に任せる（false）。
-   仕切り板（divider）もサンプル点に任せる */
+   （Ver.-91：手前仕切り板は物理・描画とも撤廃済み） */
 function ballEnvContact(a, e, envIdx) {
   var cx = a.p[0], cy = a.p[1], cz = a.p[2], pen;
   function add(px, py, pz, nx, ny, nz) {
@@ -1765,11 +1769,7 @@ function generateContacts() {
               Math.abs(dz) <= e.half[2] && pen > 0 && pen < 0.45) {
             nx = -sgn * SLOPE_SIN; ny = SLOPE_COS; nz = 0;
           } else pen = -1;
-        } else if (e.mode === "divider") {
-          // 薄い仕切り板：板の中に入った点だけを、近い側の面へ押し戻す
-          pen = e.half[0] - Math.abs(dx);
-          if (Math.abs(dy) <= e.half[1] && Math.abs(dz) <= e.half[2] && pen > 0) nx = dx >= 0 ? 1 : -1; else pen = -1;
-        } else { // x-
+        } else { // x-（Ver.-91：旧 divider 仕切り板の接触分岐は撤廃済み）
           pen = wx - (e.c[0]-e.half[0]);
           if (Math.abs(dy) <= e.half[1] && Math.abs(dz) <= e.half[2] && pen > 0 && pen < 0.45) nx = -1; else pen = -1;
         }
@@ -2308,8 +2308,8 @@ function updateShelfDropTriggers() {
    抜けて真下へ落ち、姿勢だけ手前へ少し斜めに傾いてから平らに戻って
    レーンに収まる（一回転しない）。
    山の中で傾いたり転がったりするコインや、横から落ちるコインには
-   適用しない（自然な崩れ方はそのまま残す）。落ちる途中では、仕切り板に
-   ぶつからないようレーンの中央へ少しずつ寄せる。 */
+   適用しない（自然な崩れ方はそのまま残す）。落ちる途中では、レーン判定が安定するよう
+   レーンの中央へ少しずつ寄せる（Ver.-91仕切り撤廃後も維持）。 */
 function frontObstructed(b) {
   // すぐ前（同じ層・箱）に物がある間は専用落下にしない
   // （平らに抜ける途中で前のコインや箱をすり抜けてしまうため）。
@@ -2436,7 +2436,7 @@ function advanceShelfDrop(b, dt) {
     b.edgeTilt = EDGE_TILT_MAX * smooth01(b.shelfT / 0.24);
     approachQuat(b, edgeTiltQuat(b, b.edgeTilt), dt, 14);
     if (b.dropKind === "front" && b.p[2] >= FLOOR_FRONT - 0.05) {
-      // 台を離れたらレーンの中央へ寄せる（仕切り板にぶつからず収まるように）
+      // 台を離れたらレーンの中央へ寄せる（判定Xをレーン内に安定させる）
       var dxLane = b.laneX - b.p[0], maxShift = 2.2 * dt;
       b.p[0] += Math.max(-maxShift, Math.min(maxShift, dxLane));
     }
@@ -3363,7 +3363,8 @@ railGroup.position.y = -P.slope;
    テーブルの手前エッジ（z=1.5）の先に開口をハッキリ確保し、コインや
    三日月BOXが縁で傾いて真下へ落ち、カードの上端へ吸い込まれる
    動きが途切れず見えるようにする。前板で落下口を塞がない。
-   物理（受け皿・仕切り）は従来通りで、見た目だけを暗く開く */
+   物理（受け皿）は従来通りで、見た目だけを暗く開く。Ver.-91で
+   仕切りフィンは床面インレイ線へ置換（コライダーなし） */
 var matPocket = new THREE.MeshStandardMaterial({ color:0x070c18, roughness:0.95, metalness:0.05 });
 addBox(0,-0.73, 1.53, 5.5, 1.36, 0.06, matPocket);                  // ポケット奥の暗い壁（台の前縁の真下）
 addBox(0,-0.025, 1.52, 5.56, 0.05, 0.10, matBrass);                 // 手前エッジのゴールド縁（縁で傾くのが読める）
@@ -3374,7 +3375,7 @@ addBox(0,-1.5, 2.7, 5.9, 0.18, 2.4, matPocket);                     // 受け皿
   addBox(side*2.82, -0.55, 2.55, 0.14, 1.90, 2.10, matPocket);
   addBox(side*2.82, 0.42, 2.55, 0.18, 0.06, 2.14, matBrass);
 });
-/* 5レーンの床と仕切りフィン（物理の仕切りと寸法を合わせる）。
+/* 5レーンの床と床面インレイ線（Ver.-91：仕切りフィン撤廃）。
    床は暗いポケットの中で属性色にほんのり光り、落ちたレーンが目で追える */
 var LANE_COLORS = [0x2ecc71, 0x29b6f6, 0xffca28, 0xff5252, 0xab47bc];
 var laneFloorMats = [], laneFlashUntil = [0,0,0,0,0];
@@ -3385,14 +3386,19 @@ for (var laneI = 0; laneI < LANE_COUNT; laneI++) {
   laneFloorMats.push(laneMat);
   addBox(laneCx, -1.40, 2.55, LANE_W - 0.06, 0.03, 2.10, laneMat);
   /* ポケット奥壁の属性色パネル：ポケットを約半分に圧縮しても、手前エッジの
-     真下からカード上端まで5色の色分けと仕切りが読めるようにする。
+     真下からカード上端まで5色の色分けが読めるようにする。
      落ちたレーンは床と同じ材質でフラッシュする（物理は従来通り） */
   addBox(laneCx, -0.44, 1.57, LANE_W - 0.07, 0.86, 0.03, laneMat);
 }
 var matFin = new THREE.MeshStandardMaterial({ color:0x33477a, roughness:0.4, metalness:0.35 });
+/* Ver.-91：旧3D仕切りフィン（高さ1.30）＋真鍮天板を撤去し、トレイ
+   床面とほぼフラッシュな真鍮／発光インレイ線へ置換。上面y=-1.381は
+   5色レーン床上面（-1.385）のわずか上、コライダーは無くコイン・珠・
+   BOX・ボム系が一切引っかからない。5レーンの区切り視認性だけ残す */
+var matInlay = new THREE.MeshStandardMaterial({ color:0xf2c94c, roughness:0.28, metalness:0.65,
+  emissive:0xffb300, emissiveIntensity:0.55 });
 LANE_DIV_X.forEach(function (x) {
-  addBox(x, -0.76, 2.55, 0.05, 1.30, 2.10, matFin);                 // 仕切り板（薄い。暗いポケットの中で読める色）
-  addBox(x, -0.09, 2.55, 0.09, 0.07, 2.16, matBrass);               // 上縁の真鍮
+  addBox(x, -1.387, 2.55, 0.10, 0.012, 2.10, matInlay);             // 床面フラッシュな発光インレイ線
 });
 /* 脚と土台（横から落ちたコインが土台に乗らないよう台と同じ幅） */
 addBox(0,-2.15,-0.65, 5.6, 0.5, 8.6, matWoodDark);
@@ -4443,7 +4449,7 @@ function resize() {
        2. 中央：下段テーブル全体（左右幅は画面の約95〜100%）
        3. 手前の落ち口：テーブル手前エッジの先の暗い回収ポケット。
           コインが縁で傾いて真下へ落ち、カード上端へ吸い込まれるまで見える
-     この倍率では手前5レーンの中心・仕切り（x=±1.65）の横位置が
+     この倍率では手前5レーンの中心・境界（x=±1.65）の横位置が
      下部5カードの中心・境界とほぼ一致する。画面比率が横長なほど
      注視点を手前へ寄せてポケットが下へ切れないよう補正する。
      タップ位置→投入位置はレイキャストで求めるため、カメラを動かしても
@@ -4454,7 +4460,7 @@ function resize() {
      ずらして手前エッジ（金色ライン）を下部カードのすぐ上へ寄せる。
      エッジからカード上端までは従来の約半分（コイン1枚分強）になり、
      コインが縁で傾いてカードへ吸い込まれる動きはそのまま見える。
-     ポケットの物理（受け皿・仕切り・レーン判定）と5レーン／カードの
+     ポケットの物理（受け皿・レーン判定）と5レーン／カードの
      X位置合わせは変えない。タップ→投入はレイキャスト、落下演出の
      着地点は投影で求めるため、カメラを動かしても対応はズレない */
   var elev = 41 * Math.PI / 180;

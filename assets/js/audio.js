@@ -2288,21 +2288,81 @@ function enemyChargeSound() {
   sweepOsc(300, 1440, t, 1.95, 0.024, "triangle");
   noiseHit(t, 1.9, 0.017, 500, 0.7, 2600); // 空気が集まるシューッ
 }
-/* 古の戦角笛（ウォーホーン・Ver.-79 緊急ミッション用）：
-   「ブォォォォォン……!!」の重低音。咆哮ではなく角笛の響き＋
-   地響き。基音の緩やかな立ち上がり＋倍音のうなり＋低域ノイズで
-   約2.6秒鳴らし、EMERGENCY!!エンブレムの発光と重ねる */
+/* 古の戦角笛（ウォーホーン・Ver.-91 いくさの2回吹き試作）：
+   「ボォおお〜（息継ぎ）ボォおお〜！」と低く太く2回唸る。
+   1吹き目0〜0.85s弱め→息継ぎ約0.17s→2吹き目1.02〜2.35s強め→
+   余韻2.35〜2.75s（総尺約2.75s）。各吹きはピッチしゃくり上げ
+   （約0.82倍から0.15sで到達）＋倍音列＋lowpass開閉＋低音下支え
+   49Hz＋息ノイズ＋吹き始め／息継ぎ／吹き終わりのエンベロープ。
+   2100ms暗転解除→着地・bgm_13・FIGHT!!接続は従来通りで、
+   2吹き目の持続と余韻がそのまま乗る。BGM排他・unlockClearBgm
+   には触れない（SEはseBusリミッター経由のみ） */
 function warHornSound() {
   if (!soundOn || !audioReady()) return;
   var t = audioCtx.currentTime;
-  sweepOsc(73.4, 98, t, 2.4, 0.30, "sawtooth");   // D2→G2 角笛の基音
-  sweepOsc(110, 147, t + 0.05, 2.3, 0.20, "sawtooth");
-  sweepOsc(146.8, 196, t + 0.1, 2.2, 0.13, "triangle");
-  sweepOsc(220, 294, t + 0.16, 2.0, 0.07, "triangle");
-  partial(49, t, 2.6, 0.34, "sine");              // 地響きの芯
-  partial(98, t + 0.4, 2.0, 0.16, "sine");
-  noiseHit(t, 2.2, 0.05, 220, 0.8, 90);           // 息の轟き・地鳴り
-  noiseHit(t + 0.02, 0.5, 0.06, 900, 0.7, 300);   // 吹き始めの息
+  function blast(t0, t1, peak, bright) {
+    var dur = t1 - t0;
+    var lp = audioCtx.createBiquadFilter();
+    lp.type = "lowpass"; lp.Q.value = 0.9;
+    lp.frequency.setValueAtTime(300, t0);
+    lp.frequency.exponentialRampToValueAtTime(bright, t0 + 0.16);
+    lp.frequency.exponentialRampToValueAtTime(bright * 0.66, t0 + dur * 0.55);
+    lp.frequency.exponentialRampToValueAtTime(280, t1);
+    var g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak * 0.55, t0 + 0.07);
+    g.gain.linearRampToValueAtTime(peak, t0 + 0.22);
+    g.gain.linearRampToValueAtTime(peak * 0.92, Math.max(t0 + 0.24, t1 - 0.20));
+    g.gain.exponentialRampToValueAtTime(0.0008, t1);
+    lp.connect(g);
+    g.connect(seBus || masterGain);
+    if (reverbSend) {
+      var w = audioCtx.createGain(); w.gain.value = 0.38;
+      g.connect(w); w.connect(reverbSend);
+    }
+    var base = 98; // G2。低音下支えは49Hz（基音の1オクターブ下）
+    var specs = [
+      [1, "sawtooth", 0.62], [2, "sawtooth", 0.34], [3, "triangle", 0.24],
+      [4, "sawtooth", 0.14], [5, "triangle", 0.08], [6, "sawtooth", 0.05]
+    ];
+    specs.forEach(function (spec) {
+      var f = base * spec[0];
+      var o = audioCtx.createOscillator();
+      o.type = spec[1];
+      o.frequency.setValueAtTime(f * 0.82, t0);            // しゃくり上げ開始
+      o.frequency.exponentialRampToValueAtTime(f, t0 + 0.15);
+      o.frequency.exponentialRampToValueAtTime(f * 0.985, t1); // 吹き終わりの緩み
+      var og = audioCtx.createGain(); og.gain.value = spec[2];
+      o.connect(og); og.connect(lp);
+      var voice = acquireVoice(Math.max(0, t0 - audioCtx.currentTime) + dur + 0.05,
+        spec[0] === 1 ? 1 : 0);
+      if (!voice) return;
+      bindVoiceSource(voice, o);
+      try { o.start(t0); o.stop(t1 + 0.05); }
+      catch (e) { releaseVoice(voice, false); }
+    });
+    /* 低音下支え49Hz：倍音列とは別に地響きの芯として持続させる */
+    var sub = audioCtx.createOscillator();
+    sub.type = "sine";
+    sub.frequency.setValueAtTime(49 * 0.82, t0);
+    sub.frequency.exponentialRampToValueAtTime(49, t0 + 0.15);
+    var sg = audioCtx.createGain(); sg.gain.value = 0.85;
+    sub.connect(sg); sg.connect(g);
+    var subVoice = acquireVoice(Math.max(0, t0 - audioCtx.currentTime) + dur + 0.05, 1);
+    if (subVoice) {
+      bindVoiceSource(subVoice, sub);
+      try { sub.start(t0); sub.stop(t1 + 0.05); }
+      catch (e) { releaseVoice(subVoice, false); }
+    }
+  }
+  blast(t, t + 0.85, 0.30, 780);                 // 1吹き目：弱め
+  noiseHit(t, 0.20, 0.040, 900, 0.7, 350);       // 吹き始めの息
+  noiseHit(t + 0.86, 0.16, 0.034, 700, 0.7, 420); // 息継ぎ
+  blast(t + 1.02, t + 2.35, 0.46, 1050);         // 2吹き目：強め・明るめ
+  noiseHit(t + 1.02, 0.22, 0.055, 1000, 0.7, 380); // 2吹き目の息
+  noiseHit(t + 1.05, 1.15, 0.028, 240, 0.8, 110);  // 地鳴りの低域ノイズ
+  partial(49, t + 2.30, 0.45, 0.15, "sine", 0.6);   // 余韻（〜2.75s）
+  partial(98, t + 2.32, 0.40, 0.07, "triangle", 0.6);
 }
 /* 大ボス部位アクション（Ver.-79・PV先行）：鋭い斬撃SE（爪）と
    重撃SE（噛みつき）。既存SEと同じ合成方式・新規ファイルなし */
