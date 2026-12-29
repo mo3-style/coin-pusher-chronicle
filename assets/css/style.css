@@ -3,6 +3,7 @@
   body {
     font-family: "Hiragino Maru Gothic ProN", "M PLUS Rounded 1c", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
     font-weight:700; color:#fff; user-select:none; -webkit-user-select:none;
+    -webkit-touch-callout:none; /* Ver.-85：長押し・3本指系のOS割り込み抑止 */
     background:
       radial-gradient(900px 500px at 50% -10%, #2c4a8a 0%, rgba(44,74,138,0) 60%),
       radial-gradient(700px 500px at 85% 110%, #5b2a72 0%, rgba(91,42,114,0) 55%),
@@ -36,6 +37,7 @@
 
   /* ===== 上部：バトルステージ（約32%）。HPバーは最下端へ移し、
      敵の足元とコイン台の奥（上段プッシャー）をシームレスに繋ぐ ===== */
+  .battle, .stage, .cards { -webkit-touch-callout:none; }
   .battle {
     /* 手前ポケット圧縮で浮いた縦スペースの一部をこちらへ配分し、
        極細ヘッダーバーの下に敵（角・TARGET含む）が収まる高さにする */
@@ -398,6 +400,17 @@
     animation:raidArmR 2.9s ease-in-out -.9s infinite alternate; }
   /* 攻撃中はJSフレーム駆動transformを優先し待機アニメを止める */
   #raidBoss .raid-layer.raid-attacking { animation:none; will-change:transform; }
+  /* Ver.-85：TARGET選択中部位の静的ハイライト（撃破済みには付けない） */
+  #raidBoss .raid-layer.raid-targeted {
+    filter:brightness(1.14)
+      drop-shadow(0 0 16px rgba(255,214,90,.78))
+      drop-shadow(0 10px 12px rgba(20,6,4,.55)); }
+  /* Ver.-85：部位撃破時は暗転＋彩度低下＋待機揺れ停止で破壊感を出す */
+  #raidBoss .raid-layer.raid-dead { animation:none;
+    filter:grayscale(.92) brightness(.42)
+      drop-shadow(0 8px 10px rgba(10,3,2,.6)); }
+  /* Ver.-85：本体噛みつき攻撃後半のみ前面強調（腕z2・火の粉z3より前） */
+  #raidBoss .raid-body.raid-front { z-index:4; }
   @keyframes raidBreathe {
     from { transform:translateY(0) scale(1); }
     to { transform:translateY(-3px) scale(1.014); } }
@@ -417,7 +430,12 @@
       rgba(255,196,96,.82) 0%, rgba(255,104,26,.46) 38%,
       rgba(205,34,6,.18) 62%, rgba(150,8,0,0) 76%);
     filter:blur(2px); transition:opacity .22s ease; }
-  #raidBoss.raid-body-charging .raid-mouth-glow { opacity:.58; }
+  #raidBoss.raid-body-charging .raid-mouth-glow { opacity:.58;
+    animation:raidMouthCharge 2.1s ease-in both; }
+  /* Ver.-85：溜め〜ホールドで口元発光が漸増する（顔は塗りつぶさない） */
+  @keyframes raidMouthCharge {
+    from { opacity:.22; transform:translate(-50%,-50%) scale(.82); }
+    to { opacity:.88; transform:translate(-50%,-50%) scale(1.22); } }
   /* 舞い上がる火の粉（暗紅背景で映えるよう発光を一段強化） */
   #raidBoss .raid-embers { position:absolute; inset:0; z-index:3;
     overflow:hidden; pointer-events:none; }
@@ -533,16 +551,14 @@
   /* 着弾専用エフェクト（#fxLayer・約0.35秒・Ver.-82）。
      溜め中は生成されず、顔を避けて盤面側だけを切り裂く／貫く */
   .raid-impact-fx { position:fixed; z-index:31; pointer-events:none; }
-  .raid-slash-fx { height:96px;
+  /* Ver.-85：爪痕・牙はSVGパス描画（湾曲三日月爪痕／不揃い牙列）。
+     filterはSVG全体に1つだけ集約しiOS描画負荷を抑える */
+  .raid-impact-fx svg { display:block; width:100%; height:100%;
+    overflow:visible;
+    filter:drop-shadow(0 0 10px rgba(255,64,28,.92))
+      drop-shadow(0 0 24px rgba(255,32,10,.55)); }
+  .raid-slash-fx { height:110px;
     transform:translate(-50%,-50%) rotate(var(--raid-rot, 24deg)); }
-  .raid-slash-fx i { position:absolute; left:0; top:50%; width:100%;
-    height:6px; border-radius:99px;
-    background:linear-gradient(90deg, rgba(255,240,220,0) 0%,
-      #fff6ea 18%, #ff3b1f 48%, #a80d04 78%, rgba(120,4,0,0) 100%);
-    box-shadow:0 0 10px rgba(255,64,28,.95), 0 0 24px rgba(255,32,10,.65); }
-  .raid-slash-fx i:nth-child(1) { transform:translateY(-31px); }
-  .raid-slash-fx i:nth-child(2) { height:8px; transform:translateY(-4px); }
-  .raid-slash-fx i:nth-child(3) { transform:translateY(24px); }
   .raid-slash-fx.from-left { animation:raidSlashL .35s ease-out both; }
   .raid-slash-fx.from-right { animation:raidSlashR .35s ease-out both; }
   @keyframes raidSlashL {
@@ -555,29 +571,17 @@
     18% { opacity:1; }
     45% { opacity:1; clip-path:inset(0 0 0 0); }
     100% { opacity:0; clip-path:inset(0 0 0 0); } }
-  .raid-breath-fx { height:158px; transform-origin:50% 0;
+  .raid-breath-fx { height:170px; transform-origin:50% 0;
     animation:raidBreathFlash .35s ease-out both; }
-  .raid-breath-fx i { position:absolute; inset:0; display:block; }
-  .raid-breath-fx i:nth-child(1) {
-    clip-path:polygon(50% 100%, 20% 0, 80% 0);
-    background:linear-gradient(180deg, rgba(255,214,120,.95) 0%,
-      rgba(255,116,26,.88) 34%, rgba(225,38,8,.72) 68%,
-      rgba(150,8,0,0) 100%);
-    filter:drop-shadow(0 0 16px rgba(255,92,20,.9)); }
-  .raid-breath-fx i:nth-child(2),
-  .raid-breath-fx i:nth-child(3) {
-    background:linear-gradient(180deg, #fff6e2, #ffb03a 55%,
-      rgba(220,50,10,.15));
-    filter:drop-shadow(0 0 9px rgba(255,140,40,.95)); }
-  .raid-breath-fx i:nth-child(2) {
-    clip-path:polygon(27% 62%, 17% 0, 35% 0); }
-  .raid-breath-fx i:nth-child(3) {
-    clip-path:polygon(73% 62%, 65% 0, 83% 0); }
   @keyframes raidBreathFlash {
     0% { opacity:0; transform:scaleY(.28) scaleX(.72); }
     20% { opacity:1; }
     48% { opacity:1; transform:scaleY(1.04) scaleX(1); }
     100% { opacity:0; transform:scaleY(1.12) scaleX(1.04); } }
+  /* Ver.-85省電力：火花非表示＋短尺化 */
+  body.eco-mode .raid-impact-fx .raid-sparks { display:none; }
+  body.eco-mode .raid-slash-fx, body.eco-mode .raid-breath-fx,
+  body.eco-mode .raid-edge-flash { animation-duration:.22s; }
   .raid-edge-flash { inset:0; opacity:0;
     box-shadow:inset 0 0 46px 18px rgba(255,32,12,.8),
       inset 0 0 110px 40px rgba(200,10,4,.46);

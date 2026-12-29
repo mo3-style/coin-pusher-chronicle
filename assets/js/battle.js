@@ -3709,6 +3709,15 @@ ctx.battle.pvSyncRaidHud = function pvSyncRaidHud() {
     part.classList.toggle("attacking", attacking);
     part.classList.toggle("targeted",
       !!(i === ctx.state.targetEnemy && !ctx.state.battleOver && e.alive));
+    /* Ver.-85：撃破済み部位は画像レイヤーも暗転＋彩度低下＋揺れ停止。
+       TARGET選択中は淡い金色ハイライト（撃破済みには付けない） */
+    var layer = ctx.battle.pvRaidLayer(i);
+    if (layer) {
+      layer.classList.toggle("raid-dead", !e.alive);
+      layer.classList.toggle("raid-targeted",
+        !!(i === ctx.state.targetEnemy && !ctx.state.battleOver && e.alive));
+      if (!e.alive) layer.classList.remove("raid-front");
+    }
   }
   root.classList.toggle("raid-charging", charging);
   root.classList.toggle("raid-body-charging", !!bodyCharging);
@@ -3725,10 +3734,13 @@ ctx.battle.pvSyncRaidHud = function pvSyncRaidHud() {
 ctx.battle.pvRaidAttackTransform = function pvRaidAttackTransform(part, t, hitAt) {
   var lt = t - ((hitAt || 2.60) - 2.60);
   var s = part === 0 ? 1 : -1;
+  /* Ver.-85本体噛みつき強化：奥へ scale0.92 まで引き込み→
+     ホールド微振動（口元発光はCSSで漸増）→着弾 scale1.38
+     （SE幅でも頭頂部が不自然にクリップしない安全上限） */
   var poses = part === 1
-    ? [[0, 0, 0, 0, 1], [1.10, 0, 0, -2, 0.96],
-       [2.10, 0, 0, 1, 1.08],
-       [2.60, 0, 0, 5, 1.28], [2.90, 0, 0, 0, 1]]
+    ? [[0, 0, 0, 0, 1], [1.20, 0, 0, -3, 0.92],
+       [1.92, 0, 0, -3, 0.92], [2.14, 0, 0, 1, 1.08],
+       [2.60, 0, 0, 6, 1.38], [2.90, 0, 0, 0, 1]]
     : [[0, 0, 0, 0, 1], [1.85, -s * 22, -s * 5, -18, 1.10],
        [2.10, -s * 22, -s * 5, -18, 1.10],
        [2.60, s * 8, s * 10, 14, 1.52], [2.90, 0, 0, 0, 1]];
@@ -3754,6 +3766,11 @@ ctx.battle.pvRaidAttackTransform = function pvRaidAttackTransform(part, t, hitAt
     rot += Math.sin(lt * 72) * 0.7;
     ty += Math.sin(lt * 72 + 1.3) * 0.35;
   }
+  if (part === 1 && lt >= 1.55 && lt < 2.14 &&
+      !ctx.state.prefersReduced) { /* 本体ホールド微振動（Ver.-85） */
+    tx += Math.sin(lt * 68) * 0.28;
+    ty += Math.sin(lt * 68 + 1.1) * 0.32;
+  }
   if (ctx.state.prefersReduced) {
     rot *= 0.4; tx *= 0.4; ty *= 0.4; sc = 1 + (sc - 1) * 0.4;
   }
@@ -3770,6 +3787,8 @@ ctx.battle.pvRaidAttackTransform = function pvRaidAttackTransform(part, t, hitAt
    重いSEも同尺で同期する。実戦攻撃と手動確認で共通 */
 ctx.battle.pvRaidImpactFx = function pvRaidImpactFx(part) {
   if (!ctx.state.pvRaidActive) return;
+  var eco = !!(ctx.state.ecoMode ||
+    document.body.classList.contains("eco-mode"));
   var layer = document.getElementById("fxLayer");
   var battleEl = document.querySelector(".battle");
   if (layer) {
@@ -3780,13 +3799,50 @@ ctx.battle.pvRaidImpactFx = function pvRaidImpactFx(part) {
     fx.className = "raid-impact-fx " + (part === 1
       ? "raid-breath-fx"
       : "raid-slash-fx " + (part === 0 ? "from-left" : "from-right"));
-    fx.innerHTML = "<i></i><i></i><i></i>";
+    /* Ver.-85 SVG化：左右腕は少し湾曲し先端が鋭く尖った三日月状の
+       3本爪痕（深紅の縁取り＋白熱コア＋火花）、本体は大小不揃いな
+       上下の牙列＋赤黒い衝撃波＆業火フラッシュ。尺0.35秒維持、
+       filterはCSSでSVG全体に1つ集約。eco時は火花なし＋短尺 */
     if (part === 1) {
+      fx.innerHTML =
+        '<svg viewBox="0 0 250 170" preserveAspectRatio="none" aria-hidden="true">' +
+        '<ellipse cx="125" cy="20" rx="108" ry="27" fill="none" stroke="rgba(96,3,0,.88)" stroke-width="11"/>' +
+        '<ellipse cx="125" cy="20" rx="88" ry="19" fill="none" stroke="rgba(255,96,24,.85)" stroke-width="5"/>' +
+        '<path d="M125 168 Q66 98 90 32 Q106 68 125 14 Q144 68 160 32 Q184 98 125 168 Z" fill="rgba(238,74,14,.90)"/>' +
+        '<path d="M125 150 Q92 100 108 48 Q118 76 125 40 Q132 76 142 48 Q158 100 125 150 Z" fill="rgba(255,196,84,.95)"/>' +
+        '<path d="M125 128 Q108 96 117 62 Q122 82 125 60 Q128 82 133 62 Q142 96 125 128 Z" fill="#fff6e2"/>' +
+        '<path d="M24 0 L46 0 L40 46 L57 5 L74 0 L72 64 L90 7 L110 0 L117 54 L131 3 L149 0 L155 68 L171 7 L189 0 L187 47 L205 5 L222 0 L216 40 L231 0 L238 0 L238 14 Q125 -12 12 14 L12 0 Z" fill="#fff6e2" stroke="#ffb03a" stroke-width="2.5" stroke-linejoin="round"/>' +
+        '<path d="M30 170 L48 170 L44 132 L62 166 L80 170 L78 120 L96 164 L114 170 L120 128 L134 166 L152 170 L156 118 L172 164 L190 170 L188 134 L206 166 L222 170 L222 158 Q125 182 28 158 Z" fill="#ffe9c4" stroke="#ff9a3c" stroke-width="2.5" stroke-linejoin="round"/>' +
+        (eco ? "" :
+          '<g class="raid-sparks" stroke="#ffc14a" stroke-width="3" stroke-linecap="round">' +
+          '<path d="M34 58 l-16 -8"/><path d="M216 58 l16 -8"/>' +
+          '<path d="M52 104 l-18 2"/><path d="M198 104 l18 2"/>' +
+          '<path d="M84 140 l-12 12"/><path d="M166 140 l12 12"/></g>') +
+        "</svg>";
       var bw = Math.min(br.width * 0.62, 250);
       fx.style.width = bw.toFixed(1) + "px";
       fx.style.left = (br.left + br.width / 2 - bw / 2).toFixed(1) + "px";
       fx.style.top = (br.bottom - 6).toFixed(1) + "px";
     } else {
+      var claw = function (y, bend, thick) {
+        return '<path d="M4 ' + y + ' Q170 ' + (y - bend) + ' 336 ' + (y + 10) +
+          ' Q172 ' + (y + thick) + ' 16 ' + (y + thick + 6) +
+          ' Q6 ' + (y + thick / 2) + ' 4 ' + y + ' Z" fill="rgba(150,10,4,.94)"/>' +
+          '<path d="M40 ' + (y + thick * 0.30) + ' Q182 ' + (y - bend * 0.55) +
+          ' 306 ' + (y + 8) + ' Q184 ' + (y + thick * 0.74) + ' 54 ' +
+          (y + thick * 0.80) + ' Q42 ' + (y + thick * 0.55) + ' 40 ' +
+          (y + thick * 0.30) + ' Z" fill="#fff6ea"/>';
+      };
+      fx.innerHTML =
+        '<svg viewBox="0 0 340 110" preserveAspectRatio="none" aria-hidden="true">' +
+        claw(8, 16, 17) + claw(42, 22, 20) + claw(78, 14, 15) +
+        (eco ? "" :
+          '<g class="raid-sparks" stroke="#ffc14a" stroke-width="3" stroke-linecap="round">' +
+          '<path d="M66 20 l-14 -10"/><path d="M150 8 l-6 -8"/>' +
+          '<path d="M238 34 l14 -10"/><path d="M96 96 l-12 8"/>' +
+          '<path d="M268 84 l16 6"/><circle cx="196" cy="52" r="3" fill="#ffe9a8" stroke="none"/>' +
+          '<circle cx="118" cy="70" r="2.5" fill="#ffe9a8" stroke="none"/></g>') +
+        "</svg>";
       var sw = Math.min(br.width * 0.86, 340);
       fx.style.width = sw.toFixed(1) + "px";
       fx.style.left = (br.left + br.width *
@@ -3799,11 +3855,13 @@ ctx.battle.pvRaidImpactFx = function pvRaidImpactFx(part) {
     var edge = document.createElement("div");
     edge.className = "raid-impact-fx raid-edge-flash";
     layer.appendChild(edge);
-    setTimeout(function () { fx.remove(); edge.remove(); }, 430);
+    setTimeout(function () { fx.remove(); edge.remove(); }, eco ? 300 : 430);
   }
   if (part === 1) ctx.audio.raidBiteSound();
   else ctx.audio.raidClawSound();
-  ctx.battle.pvShake(part === 1 ? 0.18 : 0.17, 620);
+  /* Ver.-85：本体着弾は揺れ 0.24 / 700ms へ強化 */
+  if (part === 1) ctx.battle.pvShake(0.24, 700);
+  else ctx.battle.pvShake(0.17, 620);
 };
 
 /* PV用大ボス構成へ差し替え（initWave末尾／緊急ミッション暗転裏）。
@@ -3814,16 +3872,18 @@ ctx.battle.pvApplyRaidBoss = function pvApplyRaidBoss() {
   if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs();
   var wasRaid = !!ctx.state.pvRaidActive;
   if (!wasRaid) ctx.state.pvRaidPrevBgm = ctx.battle.currentBattleBgmId();
+  /* Ver.-85：攻撃カウント初期段階配置 左腕16／本体30／右腕44
+     （連続ロック解消。通常・PTMのカウント仕様は不変） */
   var defs = [
     { name: "左腕", rarity: "SR", hp: 30000, atk: 260, boss: false,
-      midboss: true, pattern: "rush" },
+      midboss: true, pattern: "rush", turn: 16 },
     { name: "紅蓮の古龍", rarity: "SSR", hp: 60000, atk: 420, boss: true,
-      midboss: false, pattern: "shot" },
+      midboss: false, pattern: "shot", turn: 30 },
     { name: "右腕", rarity: "SR", hp: 30000, atk: 260, boss: false,
-      midboss: true, pattern: "rush" }
+      midboss: true, pattern: "rush", turn: 44 }
   ];
   ctx.state.enemies = defs.map(function (d) {
-    return { hp: d.hp, maxHp: d.hp, turn: 99, turnMax: 99,
+    return { hp: d.hp, maxHp: d.hp, turn: d.turn, turnMax: d.turn,
              id: "volgadra", name: d.name, rarity: d.rarity,
              element: "fire", atk: d.atk, alive: true,
              boss: d.boss, midboss: d.midboss, absent: false,
@@ -3870,6 +3930,18 @@ ctx.battle.pvApplyRaidBoss = function pvApplyRaidBoss() {
   if (root) root.hidden = false;
   var vig = document.getElementById("raidVignette");
   if (vig) vig.hidden = false; /* Ver.-82：暗紅ビネット（大ボス専用） */
+  /* Ver.-85：左上ステージ表示を EMERGENCY へ差し替え（解除時に復元） */
+  var badge = document.getElementById("waveBadge");
+  if (badge) {
+    if (!wasRaid) ctx.state.pvRaidPrevBadge = badge.innerHTML;
+    badge.innerHTML = "EMERGENCY";
+  }
+  var raidRoot = document.getElementById("raidBoss");
+  if (raidRoot) {
+    raidRoot.querySelectorAll(".raid-layer").forEach(function (n) {
+      n.classList.remove("raid-dead", "raid-targeted", "raid-front");
+    });
+  }
   ctx.state.pvRaidActive = true;
   ctx.state.targetEnemy = 1;
   ctx.battle.updateTargetMarker(-1);
@@ -3899,7 +3971,8 @@ ctx.battle.pvClearRaidVisual = function pvClearRaidVisual() {
     root.hidden = true;
     root.classList.remove("raid-charging", "raid-body-charging");
     root.querySelectorAll(".raid-layer").forEach(function (n) {
-      n.classList.remove("raid-attacking");
+      n.classList.remove("raid-attacking", "raid-dead",
+        "raid-targeted", "raid-front");
       n.style.transform = "";
     });
     if (root.getAnimations) {
@@ -3910,6 +3983,12 @@ ctx.battle.pvClearRaidVisual = function pvClearRaidVisual() {
   }
   var battleEl = document.querySelector(".battle");
   if (battleEl) battleEl.classList.remove("raid-boss");
+  /* Ver.-85：左上表示を元のステージ表示へ必ず復元する */
+  if (ctx.state.pvRaidPrevBadge != null) {
+    var badge = document.getElementById("waveBadge");
+    if (badge) badge.innerHTML = ctx.state.pvRaidPrevBadge;
+    ctx.state.pvRaidPrevBadge = null;
+  }
   /* Ver.-81／-82：解除遷移（true→false）でのみ元のBGMへ安全復帰。
      クリア確定・ゲームオーバー後はクリア曲／メニュー曲を上書きしない */
   if (wasRaid && ctx.state.screen === "battle" && !ctx.state.battleOver &&
@@ -3984,6 +4063,15 @@ ctx.battle.pvRaidPartAction = function pvRaidPartAction(part) {
       layer.classList.remove("raid-attacking");
       layer.style.transform = "";
     }, dur);
+  }
+  /* Ver.-85：本体は攻撃後半（強襲開始〜戻り）のみ前面強調 */
+  if (part === 1) {
+    setTimeout(function () {
+      if (gen === ctx.state.battleGeneration && ctx.state.pvRaidActive) {
+        layer.classList.add("raid-front");
+      }
+    }, 2100);
+    setTimeout(function () { layer.classList.remove("raid-front"); }, 2900);
   }
   /* 着弾2.60秒同期：爪痕／牙＋赤フラッシュ＋強揺れ＋重いSE */
   setTimeout(function () {
@@ -5014,10 +5102,20 @@ ctx.battle.killEnemy = function killEnemy(idx) {
   ctx.battle.dropEnemyCoins(idx, killCoins);
   /* クリア条件は「出現している全員（ボス＋取り巻き）のHPが0」。
      中央のボスだけ倒しても、取り巻きが残っていればクリアにならない */
+  /* Ver.-85大ボス1WAVE完結：本体撃破時点で残存する腕部位も
+     同時に撃破扱い（HP0・raid-dead）にする。カカシON時は
+     hitEnemy のHP下限1クランプでここへ到達しない */
+  if (ctx.state.pvRaidActive && idx === 1) {
+    [0, 2].forEach(function (armIdx) {
+      var arm = ctx.state.enemies[armIdx];
+      if (arm && arm.alive) ctx.battle.killEnemy(armIdx);
+    });
+  }
   var allDown = ctx.state.enemies.every(function (en) {
     return en.absent || (!en.alive && en.hp <= 0);
   });
   ctx.battle.maybeDropSkillBoxOnKill(e, allDown); // 撃破ドロップ（通常25%／ボス50%）
+  if (ctx.state.pvRaidActive) ctx.battle.pvSyncRaidHud();
   if (allDown && !ctx.state.waveTransition) ctx.battle.beginWaveClear(idx);
 };
 
@@ -5026,6 +5124,38 @@ ctx.battle.killEnemy = function killEnemy(idx) {
    waveTransition / finishPhase で防ぐ */
 ctx.battle.beginWaveClear = function beginWaveClear(lastIdx) {
   if (ctx.state.waveTransition || ctx.state.finishPhase > 0 || ctx.state.battleOver) return;
+  /* Ver.-85大ボス戦1WAVE完結（pvRaidActive限定）：通常敵の
+     次WAVE（ROUND 2）へは進めず、締め表示→大ボス解除→
+     同WAVE通常構成へ戻して終了する。通常クエスト・PTMは
+     この分岐を通らず副作用ゼロ */
+  if (ctx.state.pvRaidActive) {
+    ctx.battle.endRound();
+    ctx.battle.cancelAllEnemyAttacks();
+    if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs();
+    ctx.state.waveTransition = true;
+    ctx.state.isWaveTransitioning = true;
+    ctx.state.waveTransitionSince = performance.now();
+    ctx.state.allDownSince = 0;
+    ctx.state.targetEnemy = -1;
+    ctx.battle.updateTargetMarker(-1);
+    ctx.battle.pvSyncRaidHud();
+    ctx.battle.showBattleBanner("EMERGENCY CLEAR!!",
+      "紅蓮の古龍を討伐した！", false, "bb-emergency");
+    ctx.audio.waveClearSound(true);
+    var raidGen = ctx.state.battleGeneration;
+    ctx.battle.battleLater(function () {
+      if (raidGen !== ctx.state.battleGeneration || ctx.state.battleOver) return;
+      ctx.battle.hideBattleBanner();
+      ctx.battle.pvClearRaidVisual(); /* 左上表示・BGMもここで復元 */
+      ctx.state.waveTransition = false;
+      ctx.state.isWaveTransitioning = false;
+      ctx.state.waveTransitionSince = 0;
+      ctx.battle.initWave(ctx.state.wave, true, false, false);
+      ctx.battle.beginRound();
+      ctx.battle.flushBallToastQueue();
+    }, 2400, true);
+    return;
+  }
   /* 敵全滅の瞬間に除外区間へ入る（通常・最終・PTM共通の単一入口）。
      未消化の味方攻撃キュー／遅延ダメージはここでクリアし、次WAVE・
      ボス登場と同時の攻撃を防ぐ。既存ドット／チャージは維持する */
@@ -5867,7 +5997,7 @@ ctx.battle.cleanupAttackFx = function cleanupAttackFx(idx) {
   if (ctx.state.pvRaidActive) {
     var raidLayer = ctx.battle.pvRaidLayer(idx);
     if (raidLayer) {
-      raidLayer.classList.remove("raid-attacking");
+      raidLayer.classList.remove("raid-attacking", "raid-front");
       raidLayer.style.transform = "";
     }
   }
@@ -5902,6 +6032,18 @@ ctx.battle.dispersedResetTurn = function dispersedResetTurn(idx, extra) {
   var e = ctx.state.enemies[idx];
   if (!e) return 18;
   extra = extra || 0;
+  /* Ver.-85大ボス攻撃カウント間隔化（pvRaidActive限定）：
+     リセット値＝他生存部位の最大残カウント＋間隔（腕14／本体16）。
+     3部位の攻撃が連続ロックにならないテンポにする */
+  if (ctx.state.pvRaidActive) {
+    var maxOther = 0;
+    ctx.state.enemies.forEach(function (o, oi) {
+      if (oi !== idx && o && o.alive) {
+        maxOther = Math.max(maxOther, o.turn || 0);
+      }
+    });
+    return maxOther + (idx === 1 ? 16 : 14) + extra;
+  }
   var others = [];
   ctx.state.enemies.forEach(function (o, oi) {
     if (oi !== idx && o && o.alive && !o.isAttacking) others.push(o.turn);
@@ -6122,6 +6264,11 @@ ctx.battle.updateEnemyAttacks = function updateEnemyAttacks(dt) {
         raidLayer.classList.add("raid-attacking");
         raidLayer.style.transform =
           ctx.battle.pvRaidAttackTransform(idx, atk.t, atk.hitAt);
+        /* Ver.-85：本体は攻撃後半のみ z-index 前面強調 */
+        if (idx === 1) {
+          raidLayer.classList.toggle("raid-front",
+            atk.t >= atk.hitAt - 0.52);
+        }
       }
       if (atk.t >= atk.launchAt && !atk.launched) {
         ctx.battle.launchEnemyAttack(idx);
@@ -9750,6 +9897,11 @@ ctx.phys.container.addEventListener("pointerdown", function (e) {
   // キャンバスは山積み表示のためバトルエリアへ52px重なっているが、
   // 盤面のクリック領域は従来通り中央エリア内だけに保つ
   if (e.clientY < ctx.phys.container.parentElement.getBoundingClientRect().top) return;
+  /* Ver.-85：コイン投入はアクティブポインター2本まで。
+     3本目以降の同時タッチは投入対象外（iOS 3本指ジェスチャー
+     「取り消す／やり直す」バー抑止。1〜2本指連打は不変） */
+  if (!ctx.state.activePointers[e.pointerId] &&
+      Object.keys(ctx.state.activePointers).length >= 2) return;
   ctx.audio.ensureAudio(true); // 開幕・カットイン中のタップでも音（BGM・着地SE）は開始できる
   if (ctx.state.sleepPaused) return; // スリープ再開待ち中は投入しない
   if (ctx.state.screen !== "battle") return; // ミッション選択・リザルト中は投入しない
@@ -9773,6 +9925,31 @@ ctx.phys.container.addEventListener("pointerdown", function (e) {
 });
 
 ctx.phys.container.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+/* Ver.-85 iOSジェスチャー抑止：バトル画面限定で盤面周辺
+   （.battle／.stage／.cards）の touchstart／touchmove／
+   gesturestart を preventDefault し、3本指「取り消す／
+   やり直す」バーやピンチ等のOS割り込みを抑える。
+   ボタン・入力欄等の通常操作要素は対象外とし、敵タップ・
+   スキルは pointerdown 駆動のため操作性は落とさない */
+(function initBattleGestureGuard() {
+  var guard = function (e) {
+    if (ctx.state.screen !== "battle") return;
+    var t = e.target;
+    if (t && t.closest &&
+        t.closest("button, input, select, textarea, a, [contenteditable]")) {
+      return;
+    }
+    if (e.cancelable) e.preventDefault();
+  };
+  [".battle", ".stage", ".cards"].forEach(function (sel) {
+    var el = document.querySelector(sel);
+    if (!el) return;
+    el.addEventListener("touchstart", guard, { passive: false });
+    el.addEventListener("touchmove", guard, { passive: false });
+    el.addEventListener("gesturestart", guard, { passive: false });
+  });
+})();
 
 window.addEventListener("pointermove", function (e) {
   var ap = ctx.state.activePointers[e.pointerId];

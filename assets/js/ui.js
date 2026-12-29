@@ -22,6 +22,35 @@ ctx.ui.isMenuModalOpen = function isMenuModalOpen() {
   return !!(el && el.classList.contains("open"));
 };
 
+/* 全入力欄のフォーカス＆状態クリーンアップ統一（Ver.-85）：
+   iOS「取り消す／やり直す」ツールバーの割り込み抑止として、
+   ゲーム内の全 <input> は初期状態 disabled とし、モーダル／
+   画面を開くときのみ disabled=false へ戻し、閉鎖時は blur()＋
+   disabled=true へ統一する（iOS Undoスタック残存対策）。
+   値の読み書きは disabled 中も可能でセーブ・設定へ影響しない */
+ctx.ui.setInputsEnabled = function setInputsEnabled(root, enabled) {
+  if (!root) return;
+  root.querySelectorAll("input").forEach(function (input) {
+    if (!enabled && document.activeElement === input) input.blur();
+    input.disabled = !enabled;
+  });
+};
+ctx.ui.cleanupAllInputs = function cleanupAllInputs() {
+  document.querySelectorAll("input").forEach(function (input) {
+    if (document.activeElement === input) input.blur();
+    input.disabled = true;
+  });
+};
+/* PTMチーム名モーダルは ptm.js 側で開閉するため、class変化を
+   監視して同じ統一ルールを適用する（ptm.js は変更しない） */
+(function watchPtmNameModalInputs() {
+  var modal = document.getElementById("ptmNameModal");
+  if (!modal || typeof MutationObserver !== "function") return;
+  new MutationObserver(function () {
+    ctx.ui.setInputsEnabled(modal, modal.classList.contains("open"));
+  }).observe(modal, { attributes: true, attributeFilter: ["class"] });
+})();
+
 /* ===== 設定メニュー3タブ（Ver.2026-12-25-23） =====
    設定／遊び方／検証。検証タブは ENABLE_DEV_TAB（data.jsの
    単一フラグ）が false のときタブ・パネルごと非表示になる */
@@ -224,6 +253,7 @@ ctx.ui.openMenuModal = function openMenuModal() {
   ctx.ui.hideMenuConfirm();
   ctx.ui.selectMenuTab("settings"); // 初期表示は設定タブ
   ctx.ui.syncMenuState();
+  ctx.ui.setInputsEnabled(el, true); /* 開くときのみ有効化（Ver.-85） */
   el.classList.add("open");
   var card = el.querySelector(".menu-card");
   if (card) card.scrollTop = 0;
@@ -235,6 +265,7 @@ ctx.ui.closeMenuModal = function closeMenuModal(skipResume) {
   var el = document.getElementById("menuModal");
   if (!el || !el.classList.contains("open")) return;
   el.classList.remove("open");
+  ctx.ui.setInputsEnabled(el, false); /* 閉鎖時 blur＋disabled（Ver.-85） */
   ctx.ui.hideMenuConfirm();
   /* 閉じたらBGMを基準音量へ戻す（撤退・やり直し・リザルト遷移でも
      音量がズレないよう skipResume でも必ず戻す）＋音声復帰 */
@@ -639,6 +670,7 @@ ctx.ui.startMission = function startMission(idx, skipLoading) {
 };
 
 ctx.ui.startMissionNow = function startMissionNow(idx) {
+  ctx.ui.cleanupAllInputs(); /* バトル中は入力欄を残さない（Ver.-85） */
   ctx.audio.ensureAudio(true);
   if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun) { // 通常クエスト開始時はPTMを破棄
     ctx.state.ptmRun = null;
@@ -1043,6 +1075,7 @@ ctx.ui.openNameModal = function openNameModal(mode) {
   document.getElementById("introNameDecideBtn").textContent =
     rename ? "この名前にする！" : "この名前で冒険へ！";
   document.getElementById("introNameCloseBtn").hidden = !rename;
+  ctx.ui.setInputsEnabled(modal, true); /* 開くときのみ有効化（Ver.-85） */
   modal.hidden = false;
   modal.classList.add("show");
   var img = modal.querySelector(".intro-colette");
@@ -1054,6 +1087,7 @@ ctx.ui.closeNameModal = function closeNameModal() {
   if (!modal) return;
   modal.classList.remove("show");
   modal.hidden = true;
+  ctx.ui.setInputsEnabled(modal, false); /* 閉鎖時 blur＋disabled（Ver.-85） */
 };
 
 ctx.ui.submitPlayerName = function submitPlayerName() {
@@ -2605,11 +2639,15 @@ ctx.ui.openHomeStats = function openHomeStats() {
   ctx.audio.ensureAudio(true);
   ctx.audio.enterMenuBgm();
   ctx.ui.renderHomeStats();
-  document.getElementById("homeStatsModal").classList.add("open");
+  var modal = document.getElementById("homeStatsModal");
+  ctx.ui.setInputsEnabled(modal, true); /* 開くときのみ有効化（Ver.-85） */
+  modal.classList.add("open");
 };
 
 ctx.ui.closeHomeStats = function closeHomeStats() {
-  document.getElementById("homeStatsModal").classList.remove("open");
+  var modal = document.getElementById("homeStatsModal");
+  modal.classList.remove("open");
+  ctx.ui.setInputsEnabled(modal, false); /* 閉鎖時 blur＋disabled（Ver.-85） */
 };
 
 /* 横5列コンパクトアイコン（Ver.2026-12-26-28）：PTMの1P〜4P枠・

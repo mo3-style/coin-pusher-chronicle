@@ -2248,12 +2248,16 @@ function raidClawSound() {
   sweepOsc(3400, 700, t + 0.05, 0.30, 0.07, "triangle");
   noiseHit(t, 0.36, 0.10, 5200, 0.8, 900); // 爪の風切り
   partial(1568, t + 0.03, 0.22, 0.05, "triangle");
+  /* Ver.-85：48〜55Hz帯の重低音アタックで軽い印象を解消
+     （seBusリミッター内でbgm_13・コイン音を潰さない音量） */
+  partial(51, t, 0.42, 0.30, "sine");
+  partial(102, t, 0.26, 0.13, "triangle");
 }
 function raidBiteSound() {
   if (!soundOn || !audioReady()) return;
   var t = audioCtx.currentTime;
-  partial(52, t, 0.7, 0.38, "sine");              // 顎が閉じる重撃
-  partial(104, t, 0.45, 0.22, "triangle");
+  partial(50, t, 0.72, 0.42, "sine");             // 顎が閉じる重撃（Ver.-85低域微増）
+  partial(100, t, 0.46, 0.25, "triangle");
   sweepOsc(900, 180, t, 0.4, 0.09, "sawtooth");   // 迫り出しの唸り
   noiseHit(t, 0.4, 0.13, 700, 0.8, 140);          // 牙のクラッシュ
   noiseHit(t + 0.06, 0.25, 0.07, 2400, 0.8, 500);
