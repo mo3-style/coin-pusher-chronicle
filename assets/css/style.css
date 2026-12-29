@@ -3442,32 +3442,27 @@
     color:#fff; background:rgba(198,40,40,.92);
     border-top:2px solid #fff3d0; border-bottom:2px solid #fff3d0;
     text-shadow:0 1.5px 0 rgba(90,0,0,.8); }
-  /* 虹コインコンプ枠（エリア5・6）：通貨枠なのでカーソルは通常、
-     虹色グラデーションのコイン＋×500を中央に置く */
+  /* 龍玉コンプ枠（エリア5〜8）：通貨枠なのでカーソルは通常、
+     龍玉アイコン＋×500を中央に置く */
   .m-slot.comp-slot.rainbow-comp { cursor:default;
     background:radial-gradient(95% 80% at 50% 30%, rgba(255,255,255,.95) 0%, rgba(255,224,130,.55) 42%, rgba(160,105,10,0) 80%),
       linear-gradient(165deg,#ffe082 0%,#f0a81c 55%,#8a5600 100%); }
-  .m-slot.comp-slot.rainbow-comp:not(.claimed) .rainbow-coin {
-    filter:saturate(.8) brightness(.96); }
-  .rainbow-coin { position:absolute; left:50%; top:54%; z-index:2;
-    width:46%; aspect-ratio:1; transform:translate(-50%,-50%);
-    border-radius:50%; pointer-events:none;
-    background:
-      radial-gradient(circle at 34% 28%, rgba(255,255,255,.95) 0%, rgba(255,255,255,0) 42%),
-      conic-gradient(from 210deg, #ff5252, #ffb74d, #fff176, #69f0ae, #40c4ff, #7c4dff, #ff4081, #ff5252);
-    border:2px solid #fff3d0;
-    box-shadow:inset 0 0 0 3px rgba(255,255,255,.55), inset -4px -5px 9px rgba(90,40,0,.3),
-      0 4px 10px rgba(0,0,0,.45), 0 0 14px rgba(255,213,79,.75); }
-  .rainbow-coin::after { content:""; position:absolute; inset:22%;
-    border-radius:50%; border:2px solid rgba(255,255,255,.85);
-    box-shadow:inset 0 1px 3px rgba(90,40,0,.35); }
+  /* 龍玉アイコン（Ver.-94）：ウォレット・リボン・ボタン・確認
+     ダイアログ・報酬枠で共通使用。文字と縦中央を揃え、filterは
+     使わない（5.17）。大きめ表示は各文脈で上書きする */
+  .orb-icon { display:inline-block; width:22px; height:22px; flex:none;
+    vertical-align:middle; object-fit:contain; pointer-events:none; }
+  .m-slot.comp-slot.rainbow-comp .orb-icon { position:absolute;
+    left:50%; top:54%; z-index:2; width:54%; height:auto;
+    transform:translate(-50%,-50%); }
+  .m-slot.comp-slot.rainbow-comp:not(.claimed) .orb-icon { opacity:.94; }
   .m-slot .comp-rainbow-num { position:absolute; right:3px; bottom:3px; z-index:3;
     padding:0 5px; border-radius:6px; text-align:center; pointer-events:none;
     font-size:clamp(10px,3.2vw,13px); font-weight:900; color:#fff;
     background:linear-gradient(90deg,#c2185b,#7b1fa2 55%,#1565c0);
     border:1.5px solid #fff3d0; text-shadow:0 1px 0 rgba(0,0,0,.6);
     font-variant-numeric:tabular-nums; }
-  /* エリア8上級W報酬枠：キャラ立ち絵＋左下に虹コイン×500バッジ */
+  /* エリア8上級W報酬枠：キャラ立ち絵＋左下に龍玉×500バッジ */
   .m-slot.comp-slot.w-comp { flex:1.18 1 0; }
   .m-slot .w-comp-rainbow { position:absolute; left:3px; bottom:3px; z-index:3;
     display:flex; align-items:center; gap:2px; padding:1px 5px 1px 2px;
@@ -3476,20 +3471,20 @@
     background:linear-gradient(90deg,#c2185b,#7b1fa2 55%,#1565c0);
     border:1.5px solid #fff3d0; text-shadow:0 1px 0 rgba(0,0,0,.6);
     font-variant-numeric:tabular-nums; }
-  .m-slot .w-comp-rainbow .rainbow-coin { position:relative; left:auto;
-    top:auto; transform:none; width:15px; height:15px; flex:none; }
+  .m-slot .w-comp-rainbow .orb-icon { width:17px; height:17px;
+    margin:-2px 0; }
   #resultBoxRow .w-comp-rainbow { font-size:clamp(8.5px,2.7cqw,11px); }
   #resultCompBanner.w-reward { flex-wrap:wrap; row-gap:2px; }
   #resultCompBanner .w-banner { cursor:pointer; }
   #resultCompBanner .w-banner-rainbow { display:inline-flex;
     align-items:center; gap:3px; }
-  #resultCompBanner .w-banner-rainbow .rainbow-coin { position:relative;
-    left:auto; top:auto; transform:none; width:18px; height:18px; flex:none; }
+  #resultCompBanner .w-banner-rainbow .orb-icon { width:20px;
+    height:20px; margin:-3px 0; }
   #resultCompBanner .comp-banner-welcome { flex:1 1 100%; text-align:center;
     font-size:clamp(10px,3cqw,12.5px); line-height:1.4; font-weight:800;
     color:#6a3d10; white-space:normal; }
-  #resultCompBanner .rainbow-banner .rainbow-coin { position:relative;
-    left:auto; top:auto; transform:none; width:20px; height:20px; flex:none; }
+  #resultCompBanner .rainbow-banner .orb-icon { width:26px;
+    height:26px; margin:-4px 0; }
   .m-slot.just-opened { animation:boxJustOpened .65s ease-out; }
   @keyframes boxJustOpened {
     0% { transform:scale(.82); filter:brightness(1.9); }
@@ -4600,7 +4595,7 @@
   .gacha-lineup-btn:active { transform:translateY(3px) scale(.98); filter:brightness(1.1);
     box-shadow:0 1px 0 #075c2a, 0 5px 10px rgba(0,0,0,.5), inset 0 2px 3px rgba(255,255,255,.9); }
   #gachaScreen .pg-totals span { padding:4px 8px; font-size:11.5px; }
-  /* 虹コインガチャ用ウォレット（ヘッダー直下・消化後のみ表示） */
+  /* 龍玉ガチャ用ウォレット（ヘッダー直下・消化後のみ表示） */
   .gacha-wallet { flex:none; display:flex; gap:7px; margin-top:7px; }
   .gacha-wallet[hidden] { display:none; }
   .gacha-wallet span { flex:1; min-width:0; text-align:center;
@@ -4614,6 +4609,7 @@
   .gacha-wallet .gw-rainbow {
     background:linear-gradient(90deg,rgba(120,30,60,.95),rgba(30,60,130,.95) 55%,rgba(20,90,70,.95));
     border-color:rgba(255,233,176,.9); }
+  .gacha-wallet .orb-icon { width:22px; height:22px; margin:-4px 1px -3px 0; }
   .gacha-banner { position:relative; flex:none; text-align:center; padding:20px 34px 8px;
     margin-top:10px; /* リボンの張り出し分を確保し上部ヘッダーへ近づけない */
     border-radius:16px; overflow:visible;
@@ -4645,7 +4641,8 @@
     right:2px; transform:rotate(4deg); }
   .gacha-ribbon.rainbow {
     background:linear-gradient(90deg,#e53935,#fb8c00 28%,#43a047 55%,#1e88e5 80%,#8e24aa);
-    border-color:#ffe9b0; }
+    border-color:#ffe9b0; padding:2px 14px 3px; }
+  .gacha-ribbon .orb-icon { width:21px; height:21px; margin:-4px 0 -3px; }
   .gacha-stage-box { flex:1; min-height:0; display:flex; flex-direction:column; gap:9px; }
   .gacha-showcase { position:relative; flex:1; min-height:0; overflow:hidden; border-radius:18px;
     border:2.5px solid rgba(217,168,60,.85);
@@ -4718,6 +4715,11 @@
   #gachaPullBtn { flex:none; width:100%; font-size:22px; min-height:64px; letter-spacing:.05em;
     animation:gachaPulse 1.6s ease-in-out infinite; }
   #gachaPullBtn.claimed { font-size:17.5px; letter-spacing:0; }
+  #gachaPullBtn .orb-icon { width:27px; height:27px; margin:-6px 2px -5px 0; }
+  .gacha-test-row button .orb-icon { width:22px; height:22px;
+    margin:-4px 1px -3px 0; }
+  #gachaConfirmTitle .orb-icon { width:27px; height:27px;
+    margin:-6px 2px -5px 0; }
   #gachaPullBtn.claimed, #gachaPullBtn:disabled { animation:none;
     filter:grayscale(.82) brightness(.72); cursor:not-allowed; opacity:.78; }
   #gachaPullBtn:disabled:active { transform:none; }
@@ -4729,7 +4731,7 @@
   .gacha-test-row button:disabled { color:#8d99ad; cursor:not-allowed;
     text-decoration:none; opacity:.72; }
   .gacha-test-row button[hidden] { display:none; }
-  /* 虹コイン単発／引換券交換ボタン（消化後のみピル表示） */
+  /* 龍玉単発／引換券交換ボタン（消化後のみピル表示） */
   .gacha-test-row { gap:9px; }
   .gacha-test-row button.rainbow-single, #gachaExchangeBtn {
     flex:1; min-width:0; min-height:48px; padding:6px 8px;
@@ -5559,20 +5561,17 @@
     0%,100% { transform:translateY(0) rotate(0deg); }
     50% { transform:translateY(-7px) rotate(.7deg); } }
   .ts-logo-wrap, .ts-start, .ts-credit { z-index:3; }
-  .ts-logo-wrap { position:absolute; left:0; right:0; top:35.5%;
-    text-align:center; padding:0 14px; pointer-events:none; }
-  .ts-logo { font-weight:900; font-size:clamp(34px, 11vw, 56px);
-    line-height:1.1; letter-spacing:.05em;
-    background:linear-gradient(180deg,#fff6cf 0%,#f5d682 34%,#d4a84f 56%,#a85e0e 82%,#f0b93e 100%);
-    -webkit-background-clip:text; background-clip:text; color:transparent;
-    filter:drop-shadow(0 2px 0 #3a1c05) drop-shadow(0 4px 0 rgba(0,0,0,.85))
-      drop-shadow(0 0 20px rgba(255,200,80,.65)); }
-  .ts-sub { display:inline-block; margin-top:12px; padding:5px 22px;
-    border-radius:999px; border:2px solid #d4a84f; color:#ffe9b0;
-    background:linear-gradient(180deg, rgba(60,36,18,.92), rgba(28,17,8,.92));
-    font-size:15px; font-weight:900; letter-spacing:.34em; text-indent:.34em;
-    box-shadow:0 6px 18px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,240,200,.5);
-    text-shadow:0 2px 0 #000; }
+  /* 新タイトルロゴ画像（Ver.-94）：中心を縦47%へ置き、START!!
+     （top:63%）と24px以上空ける。幅はアプリ枠基準 min(94%,520px)
+     （スマホでは94vwと等価・PCの9:16枠でも溢れない）＋高さ上限
+     43dvh で縦長端末・デスクトップとも干渉を避ける */
+  .ts-logo-wrap { position:absolute; left:0; right:0; top:47%;
+    transform:translateY(-50%); text-align:center; padding:0 10px;
+    pointer-events:none; }
+  .ts-logo { display:block; width:min(94%, 520px, 43dvh); height:auto;
+    margin:0 auto; pointer-events:none; -webkit-user-drag:none;
+    filter:drop-shadow(0 6px 14px rgba(0,0,0,.55))
+      drop-shadow(0 0 22px rgba(255,200,80,.35)); }
   .ts-start { position:absolute; left:0; right:0; top:63%; text-align:center;
     font-weight:900; font-size:clamp(32px, 9.5vw, 46px); letter-spacing:.1em;
     background:linear-gradient(180deg,#ffe9b0 0%,#ffb03a 38%,#e83a1d 72%,#b81d1d 100%);
@@ -5644,8 +5643,9 @@
   @media (max-height:700px) {
     .ld-bubble { font-size:15px; padding:25px 15px 13px; }
     .ld-guide { height:min(50dvh, 440px); bottom:48px; }
-    .ts-logo-wrap { top:33%; }
-    .ts-start { top:61%; }
+    .ts-logo-wrap { top:42%; }
+    .ts-logo { width:min(94%, 520px); }
+    .ts-start { top:64%; }
     .ts-guide-wrap { height:min(40dvh, 320px); }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -6342,6 +6342,8 @@
     padding:4.5px 4px; border-bottom:1px dashed rgba(138,100,33,.55);
     font-size:13.5px; font-weight:900; font-variant-numeric:tabular-nums; }
   .ptm-reward-row b { color:#b81d1d; }
+  .ptm-reward-row .orb-icon, .pfr-rainbow .orb-icon { width:20px;
+    height:20px; margin:-4px 1px -3px 0; }
   .ptm-contrib { flex:none; padding:8px 12px 6px; border-radius:16px; color:#f3e5c3;
     background:linear-gradient(180deg, rgba(44,28,15,.96), rgba(22,14,7,.97));
     border:2px solid rgba(212,168,79,.9);

@@ -85,8 +85,8 @@ ctx.ptm.ptmClaimFloorRewards = function ptmClaimFloorRewards(reachedFloor) {
   if (granted.length) ctx.save.persistSave();
   return granted;
 };
-/* 虹コイン到達実績（Ver.1.1 Phase 1）：B1F〜B20Fの各フロア
-   初回到達ごとに虹のコイン300枚を1回きり付与する（計6,000枚）。
+/* 龍玉到達実績（Ver.1.1 Phase 1）：1F〜20Fの各フロア
+   初回到達ごとに龍玉300個を1回きり付与する（計6,000個）。
    既存R3体到達報酬と同じタイミング（ロビー入場時の未受取救済／
    ラン終了時）で判定し、重複防止は ptmRainbowClaimedFloors。
    DEV仮モード中は付与・保存しない。60秒テスト中とPTM
@@ -121,12 +121,12 @@ ctx.ptm.ptmRainbowProgressHtml = function ptmRainbowProgressHtml(rainbowInfo) {
   var reached = claimed.length ? Math.max.apply(null, claimed) : 0;
   var fresh = rainbowInfo && rainbowInfo.coins
     ? '<b class="pfr-rainbow-new">今回 +' +
-      ctx.battle.fmtNum(rainbowInfo.coins) + '枚 GET!</b>'
+      ctx.battle.fmtNum(rainbowInfo.coins) + '個 GET!</b>'
     : "";
-  return '<div class="pfr-rainbow">🌈 到達実績 <b>' + reached +
-    'F / 20F</b>・虹のコイン獲得済み ' + claimed.length +
+  return '<div class="pfr-rainbow">' + '<img class="orb-icon" src="assets/ui/dragon_orb.webp" alt="" draggable="false"> 到達実績 <b>' + reached +
+    'F / 20F</b>・龍玉獲得済み ' + claimed.length +
     '/20フロア（所持 ' + ctx.battle.fmtNum(ctx.save.rainbowCoins()) +
-    '枚）' + fresh + '</div>';
+    '個）' + fresh + '</div>';
 };
 /* 到達報酬3連アイコン（Ver.-37）：B3Fココガニ／B6Fオブシナイト／
    B9Fルナオウル。獲得済GET!／未獲得／初獲得NEW! 獲得！を表示し、
@@ -352,7 +352,7 @@ ctx.ptm.openPtmLobby = function openPtmLobby() {
     var reachedFloor = Math.max(ctx.ptm.ptmBestFloor(),
       Math.floor(ctx.save.saveData.ptmMaxFloor) || 0);
     ctx.ptm.ptmClaimFloorRewards(reachedFloor);
-    /* 既存セーブの未受取虹コイン実績も同じ経路で一括付与する */
+    /* 既存セーブの未受取龍玉実績も同じ経路で一括付与する */
     var rainbowGrant = ctx.ptm.ptmClaimRainbowRewards(reachedFloor);
     if (rainbowGrant.coins) ctx.state.ptmLobbyRainbowGrant = rainbowGrant;
   }
@@ -2105,7 +2105,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
   var run = ctx.state.ptmRun;
   if (!run || run.finished) return;
   run.finished = true;
-  /* 虹コイン実績の除外判定用に、チュートリアル再体験中かを
+  /* 龍玉実績の除外判定用に、チュートリアル再体験中かを
      キャンセル前に控える（再体験ランでは付与・保存しない） */
   var ptmTutorialReplay = !!(ctx.state.ptmTutorial &&
     ctx.state.ptmTutorial.replay);
@@ -2131,7 +2131,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
     ctx.save.persistSave();
     /* 初回到達報酬（DEV中は付与・書込なし、重複防止付き） */
     run.newFloorRewards = ctx.ptm.ptmClaimFloorRewards(run.maxFloor);
-    /* 虹コイン到達実績も同じタイミングで付与。60秒テスト中・
+    /* 龍玉到達実績も同じタイミングで付与。60秒テスト中・
        DEV仮モード中・PTMチュートリアル再体験中は付与しない */
     run.newRainbowRewards = (!run.test60 && !ptmTutorialReplay)
       ? ctx.ptm.ptmClaimRainbowRewards(run.maxFloor)
@@ -2163,11 +2163,11 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
     (run.crystalsAi || 0) + "</b></div>" +
     '<div class="ptm-reward-row"><span>開けた宝箱</span><b>' + run.chestsOpened + "個</b></div>" +
     ((run.newRainbowRewards && run.newRainbowRewards.coins)
-      ? '<div class="ptm-reward-row"><span>🌈 虹コイン到達実績（' +
+      ? '<div class="ptm-reward-row"><span>' + '<img class="orb-icon" src="assets/ui/dragon_orb.webp" alt="" draggable="false"> 龍玉到達実績（' +
         run.newRainbowRewards.floors[0] + 'F〜' +
         run.newRainbowRewards.floors[run.newRainbowRewards.floors.length - 1] +
         'F初回到達）</span><b>+' +
-        ctx.battle.fmtNum(run.newRainbowRewards.coins) + '枚</b></div>'
+        ctx.battle.fmtNum(run.newRainbowRewards.coins) + '個</b></div>'
       : "") +
     ctx.ptm.ptmFloorRewardCardsHtml(
       (run.newFloorRewards || []).map(function (r) { return r.floor; }),

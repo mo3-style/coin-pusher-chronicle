@@ -19,12 +19,13 @@
    SWが効かない環境でも、ページ側のオンデマンド取得
    （メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-29-93";
+var VERSION = "2026-12-29-94";
 var APP_CACHE = "koin-pwa-" + VERSION;
 /* メディア追加・差替時のみ上げる。-89では大ボス着弾エフェクト
    透過PNG2枚を透過保持版（640×640 RGBA・四隅alpha=0）へ
    差し替えるため上げ、差し替え2枚を MEDIA_REPLACED へ挙げて
-   旧キャッシュから移行させない（他メディアは移行して再取得を防ぐ） */
+   旧キャッシュから移行させない（他メディアは移行して再取得を防ぐ）。
+   Ver.-94は新規追加2件のみ（ロゴ・龍玉）のため据え置き */
 var MEDIA_VERSION = "2026-12-29-89";
 var MEDIA_CACHE = "koin-media-" + MEDIA_VERSION;
 /* 今回のメディア差替で旧キャッシュから移行してはいけないファイル。
@@ -83,6 +84,7 @@ var MEDIA_ASSETS = [
   "home/ui_silver_coin_emblem.webp",
   "title/bg_title.webp",
   "title/guide_sensei.webp",
+  "title/logo_title.webp",
   "icon-180.png",
   "icon-192.png",
   "icon-512.png",
@@ -173,6 +175,7 @@ var MEDIA_ASSETS = [
   "ui-stage-clear.webp",
   "ui/boss_warning.webp",
   "ui/boss_warning_gold.webp",
+  "ui/dragon_orb.webp",
   "img/colette_sensei.webp"
 ];
 

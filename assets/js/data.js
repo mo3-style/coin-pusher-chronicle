@@ -321,7 +321,7 @@ var STAGE_BOXES = {
   snow_middle:      { boxes: [ { color:"blue", id:"yukidama" },   { color:"blue", id:"tsurarako" },  { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_jewelurn" } ],   comp: "snowhammer" },
   snow_upper:       { boxes: [ { color:"blue", id:"yukidama" },   { color:"blue", id:"tsurarako" },  { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], comp: "frostia" },
   /* エリア5・6（Ver.1.1 Phase2）：コンプ報酬はキャラではなく
-     虹のコイン500枚（compRainbow。初回全枠開放時のみ1回、
+     龍玉500個（compRainbow。初回全枠開放時のみ1回、
      compClaimed で重複防止、DEV仮モード中は付与・保存なし） */
   forest_beginner:  { boxes: [ { color:"blue", id:"mosslin" },    { color:"red", id:"n_coinie" },    { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
   forest_middle:    { boxes: [ { color:"blue", id:"mosslin" },    { color:"blue", id:"tsutamaru" },  { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], compRainbow: 500 },
@@ -329,8 +329,8 @@ var STAGE_BOXES = {
   desert_beginner:  { boxes: [ { color:"blue", id:"snatch" },     { color:"red", id:"n_pakabock" },  { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
   desert_middle:    { boxes: [ { color:"blue", id:"snatch" },     { color:"blue", id:"sabotenda" },  { color:"red", id:"n_coinie" },      { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
   desert_upper:     { boxes: [ { color:"blue", id:"snatch" },     { color:"blue", id:"sabotenda" },  { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], compRainbow: 500 },
-  /* エリア7・8（Ver.1.1 Phase3）：コンプ虹500。エリア8上級のみ
-     W報酬＝SRエクリプティ＋虹500（comp＋compRainbow併記） */
+  /* エリア7・8（Ver.1.1 Phase3）：コンプ龍玉500。エリア8上級のみ
+     W報酬＝SRエクリプティ＋龍玉500（comp＋compRainbow併記） */
   sky_beginner:     { boxes: [ { color:"blue", id:"pikabot" },    { color:"red", id:"n_coinie" },    { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
   sky_middle:       { boxes: [ { color:"blue", id:"pikabot" },    { color:"blue", id:"kumoppi" },    { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], compRainbow: 500 },
   sky_upper:        { boxes: [ { color:"blue", id:"pikabot" },    { color:"blue", id:"kumoppi" },    { color:"red", id:"n_coinie" },      { color:"gold", id:"n_kinpikaryu" } ], compRainbow: 500 },
