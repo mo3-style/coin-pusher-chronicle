@@ -3780,7 +3780,7 @@ ctx.battle.pvRaidAttackTransform = function pvRaidAttackTransform(part, t, hitAt
 };
 
 /* 着弾演出（Ver.-82）：溜め中は一切出さず、着弾2.60秒同期から
-   約0.35秒だけ #fxLayer（fixed・.battle の overflow:hidden 外）へ
+   約0.45秒だけ #fxLayer（fixed・.battle の overflow:hidden 外）へ
    描く。左右腕は顔を避けた盤面上部〜中央の細い赤×白3本爪痕
    スラッシュ（左腕=左上→右下／右腕=右上→左下）、本体は盤面側へ
    突き抜ける牙＆業火ブレス閃光。画面端赤フラッシュ＋強揺れ＋
@@ -3799,16 +3799,20 @@ ctx.battle.pvRaidImpactFx = function pvRaidImpactFx(part) {
     fx.className = "raid-impact-fx " + (part === 1
       ? "raid-breath-fx"
       : "raid-slash-fx " + (part === 0 ? "from-left" : "from-right"));
-    /* Ver.-85 SVG化：左右腕は少し湾曲し先端が鋭く尖った三日月状の
-       3本爪痕（深紅の縁取り＋白熱コア＋火花）、本体は大小不揃いな
-       上下の牙列＋赤黒い衝撃波＆業火フラッシュ。尺0.35秒維持、
-       filterはCSSでSVG全体に1つ集約。eco時は火花なし＋短尺 */
+    /* Ver.-85 SVG化／-86 iOS不可視修正：左右腕は少し湾曲し先端が
+       鋭く尖った三日月状の3本爪痕（深紅の縁取り＋白熱コア＋火花）、
+       本体は大小不揃いな上下の牙列＋赤黒い衝撃波＆業火フラッシュ。
+       filter:drop-shadow はiOS WebKitのclip-path／transform
+       アニメーション中にコンポジット欠落するため一切使わず、発光は
+       太い半透明ストローク／複製パスをSVG内部へ焼き込む。
+       尺0.45秒（ピーク保持区間あり）、eco時は火花なし＋短尺 */
     if (part === 1) {
       fx.innerHTML =
         '<svg viewBox="0 0 250 170" preserveAspectRatio="none" aria-hidden="true">' +
+        '<ellipse cx="125" cy="20" rx="108" ry="27" fill="none" stroke="rgba(255,64,28,.34)" stroke-width="26"/>' +
         '<ellipse cx="125" cy="20" rx="108" ry="27" fill="none" stroke="rgba(96,3,0,.88)" stroke-width="11"/>' +
         '<ellipse cx="125" cy="20" rx="88" ry="19" fill="none" stroke="rgba(255,96,24,.85)" stroke-width="5"/>' +
-        '<path d="M125 168 Q66 98 90 32 Q106 68 125 14 Q144 68 160 32 Q184 98 125 168 Z" fill="rgba(238,74,14,.90)"/>' +
+        '<path d="M125 168 Q66 98 90 32 Q106 68 125 14 Q144 68 160 32 Q184 98 125 168 Z" fill="rgba(238,74,14,.90)" stroke="rgba(255,64,28,.55)" stroke-width="13" stroke-linejoin="round"/>' +
         '<path d="M125 150 Q92 100 108 48 Q118 76 125 40 Q132 76 142 48 Q158 100 125 150 Z" fill="rgba(255,196,84,.95)"/>' +
         '<path d="M125 128 Q108 96 117 62 Q122 82 125 60 Q128 82 133 62 Q142 96 125 128 Z" fill="#fff6e2"/>' +
         '<path d="M24 0 L46 0 L40 46 L57 5 L74 0 L72 64 L90 7 L110 0 L117 54 L131 3 L149 0 L155 68 L171 7 L189 0 L187 47 L205 5 L222 0 L216 40 L231 0 L238 0 L238 14 Q125 -12 12 14 L12 0 Z" fill="#fff6e2" stroke="#ffb03a" stroke-width="2.5" stroke-linejoin="round"/>' +
@@ -3825,9 +3829,15 @@ ctx.battle.pvRaidImpactFx = function pvRaidImpactFx(part) {
       fx.style.top = (br.bottom - 6).toFixed(1) + "px";
     } else {
       var claw = function (y, bend, thick) {
-        return '<path d="M4 ' + y + ' Q170 ' + (y - bend) + ' 336 ' + (y + 10) +
+        var outer = 'M4 ' + y + ' Q170 ' + (y - bend) + ' 336 ' + (y + 10) +
           ' Q172 ' + (y + thick) + ' 16 ' + (y + thick + 6) +
-          ' Q6 ' + (y + thick / 2) + ' 4 ' + y + ' Z" fill="rgba(150,10,4,.94)"/>' +
+          ' Q6 ' + (y + thick / 2) + ' 4 ' + y + ' Z';
+        return '<path d="' + outer + '" fill="none" ' +
+          'stroke="rgba(255,64,28,.42)" stroke-width="13" ' +
+          'stroke-linejoin="round"/>' +
+          '<path d="' + outer + '" fill="rgba(150,10,4,.94)" ' +
+          'stroke="rgba(255,96,24,.75)" stroke-width="3" ' +
+          'stroke-linejoin="round"/>' +
           '<path d="M40 ' + (y + thick * 0.30) + ' Q182 ' + (y - bend * 0.55) +
           ' 306 ' + (y + 8) + ' Q184 ' + (y + thick * 0.74) + ' 54 ' +
           (y + thick * 0.80) + ' Q42 ' + (y + thick * 0.55) + ' 40 ' +
@@ -3855,7 +3865,7 @@ ctx.battle.pvRaidImpactFx = function pvRaidImpactFx(part) {
     var edge = document.createElement("div");
     edge.className = "raid-impact-fx raid-edge-flash";
     layer.appendChild(edge);
-    setTimeout(function () { fx.remove(); edge.remove(); }, eco ? 300 : 430);
+    setTimeout(function () { fx.remove(); edge.remove(); }, eco ? 360 : 530);
   }
   if (part === 1) ctx.audio.raidBiteSound();
   else ctx.audio.raidClawSound();
@@ -3872,15 +3882,15 @@ ctx.battle.pvApplyRaidBoss = function pvApplyRaidBoss() {
   if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs();
   var wasRaid = !!ctx.state.pvRaidActive;
   if (!wasRaid) ctx.state.pvRaidPrevBgm = ctx.battle.currentBattleBgmId();
-  /* Ver.-85：攻撃カウント初期段階配置 左腕16／本体30／右腕44
-     （連続ロック解消。通常・PTMのカウント仕様は不変） */
+  /* Ver.-85／-86：攻撃カウント初期段階配置 左腕25／本体50／右腕75
+     （-86で間隔をさらに緩和し連続ロックを解消。通常・PTM不変） */
   var defs = [
     { name: "左腕", rarity: "SR", hp: 30000, atk: 260, boss: false,
-      midboss: true, pattern: "rush", turn: 16 },
+      midboss: true, pattern: "rush", turn: 25 },
     { name: "紅蓮の古龍", rarity: "SSR", hp: 60000, atk: 420, boss: true,
-      midboss: false, pattern: "shot", turn: 30 },
+      midboss: false, pattern: "shot", turn: 50 },
     { name: "右腕", rarity: "SR", hp: 30000, atk: 260, boss: false,
-      midboss: true, pattern: "rush", turn: 44 }
+      midboss: true, pattern: "rush", turn: 75 }
   ];
   ctx.state.enemies = defs.map(function (d) {
     return { hp: d.hp, maxHp: d.hp, turn: d.turn, turnMax: d.turn,
@@ -5124,10 +5134,12 @@ ctx.battle.killEnemy = function killEnemy(idx) {
    waveTransition / finishPhase で防ぐ */
 ctx.battle.beginWaveClear = function beginWaveClear(lastIdx) {
   if (ctx.state.waveTransition || ctx.state.finishPhase > 0 || ctx.state.battleOver) return;
-  /* Ver.-85大ボス戦1WAVE完結（pvRaidActive限定）：通常敵の
-     次WAVE（ROUND 2）へは進めず、締め表示→大ボス解除→
-     同WAVE通常構成へ戻して終了する。通常クエスト・PTMは
-     この分岐を通らず副作用ゼロ */
+  /* Ver.-85／-86大ボス戦1ラウンド完結（pvRaidActive限定）：
+     通常敵の次WAVE（ROUND 2）や同WAVE通常構成へは再開させず、
+     EMERGENCY CLEAR!!＋長尺ファンファーレの余韻の後、大ボス
+     状態を解除してホーム画面へ復帰する。報酬・主セーブ・
+     スリープ保存は devTestActive() 遮断のまま。通常クエスト・
+     PTMはこの分岐を通らず副作用ゼロ */
   if (ctx.state.pvRaidActive) {
     ctx.battle.endRound();
     ctx.battle.cancelAllEnemyAttacks();
@@ -5146,14 +5158,23 @@ ctx.battle.beginWaveClear = function beginWaveClear(lastIdx) {
     ctx.battle.battleLater(function () {
       if (raidGen !== ctx.state.battleGeneration || ctx.state.battleOver) return;
       ctx.battle.hideBattleBanner();
-      ctx.battle.pvClearRaidVisual(); /* 左上表示・BGMもここで復元 */
+      ctx.battle.pvClearRaidVisual(); /* 左上EMERGENCY表示を復元 */
       ctx.state.waveTransition = false;
       ctx.state.isWaveTransitioning = false;
       ctx.state.waveTransitionSince = 0;
-      ctx.battle.initWave(ctx.state.wave, true, false, false);
-      ctx.battle.beginRound();
-      ctx.battle.flushBallToastQueue();
-    }, 2400, true);
+      ctx.state.allDownSince = 0;
+      /* 残存する遅延処理・攻撃を持ち込まずホームへ復帰する */
+      ctx.state.battleGeneration++;
+      ctx.battle.endRound();
+      ctx.battle.cancelAllEnemyAttacks();
+      ctx.battle.clearBattleTimers();
+      if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs();
+      ctx.state.targetEnemy = -1;
+      ctx.battle.updateTargetMarker(-1);
+      if (typeof ctx.ui.showHomeScreen === "function") {
+        ctx.ui.showHomeScreen(); /* メニューBGM・下部ナビもここで復帰 */
+      }
+    }, 2600, true);
     return;
   }
   /* 敵全滅の瞬間に除外区間へ入る（通常・最終・PTM共通の単一入口）。
@@ -6032,8 +6053,8 @@ ctx.battle.dispersedResetTurn = function dispersedResetTurn(idx, extra) {
   var e = ctx.state.enemies[idx];
   if (!e) return 18;
   extra = extra || 0;
-  /* Ver.-85大ボス攻撃カウント間隔化（pvRaidActive限定）：
-     リセット値＝他生存部位の最大残カウント＋間隔（腕14／本体16）。
+  /* Ver.-85／-86大ボス攻撃カウント間隔化（pvRaidActive限定）：
+     リセット値＝他生存部位の最大残カウント＋間隔（腕24／本体28）。
      3部位の攻撃が連続ロックにならないテンポにする */
   if (ctx.state.pvRaidActive) {
     var maxOther = 0;
@@ -6042,7 +6063,7 @@ ctx.battle.dispersedResetTurn = function dispersedResetTurn(idx, extra) {
         maxOther = Math.max(maxOther, o.turn || 0);
       }
     });
-    return maxOther + (idx === 1 ? 16 : 14) + extra;
+    return maxOther + (idx === 1 ? 28 : 24) + extra;
   }
   var others = [];
   ctx.state.enemies.forEach(function (o, oi) {
@@ -9933,6 +9954,20 @@ ctx.phys.container.addEventListener("contextmenu", function (e) { e.preventDefau
    ボタン・入力欄等の通常操作要素は対象外とし、敵タップ・
    スキルは pointerdown 駆動のため操作性は落とさない */
 (function initBattleGestureGuard() {
+  /* Ver.-86補強：documentキャプチャフェーズで、バトル画面表示中
+     かつ3本指以上の touchstart／touchmove を一律 preventDefault
+     し、ボタン等のガード対象外要素に3本目の指が触れる穴を塞ぐ
+     （iOS「取り消す／やり直す」バー抑止）。1〜2本指のタップ・
+     ボタン・スキル・敵ターゲット操作には一切干渉しない */
+  var threeFingerGuard = function (e) {
+    if (ctx.state.screen !== "battle") return;
+    if (!e.touches || e.touches.length < 3) return;
+    if (e.cancelable) e.preventDefault();
+  };
+  document.addEventListener("touchstart", threeFingerGuard,
+    { passive: false, capture: true });
+  document.addEventListener("touchmove", threeFingerGuard,
+    { passive: false, capture: true });
   var guard = function (e) {
     if (ctx.state.screen !== "battle") return;
     var t = e.target;

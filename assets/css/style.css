@@ -548,46 +548,51 @@
     #raidBoss .raid-part.attacking .raid-atk-label { animation:none; }
     #raidBoss .raid-embers { display:none; }
   }
-  /* 着弾専用エフェクト（#fxLayer・約0.35秒・Ver.-82）。
+  /* 着弾専用エフェクト（#fxLayer・約0.45秒・Ver.-82／-86）。
      溜め中は生成されず、顔を避けて盤面側だけを切り裂く／貫く */
   .raid-impact-fx { position:fixed; z-index:31; pointer-events:none; }
-  /* Ver.-85：爪痕・牙はSVGパス描画（湾曲三日月爪痕／不揃い牙列）。
-     filterはSVG全体に1つだけ集約しiOS描画負荷を抑える */
+  /* Ver.-85／-86：爪痕・牙はSVGパス描画（湾曲三日月爪痕／不揃い牙列）。
+     iOS WebKitでは clip-path／transform アニメーション中の
+     filter:drop-shadow がコンポジット欠落しSVG全体が不可視になる
+     （-85実機で確認）ため、filterは一切使わず発光・縁取りは
+     太い半透明ストローク／複製パスをSVG内部へ焼き込む */
   .raid-impact-fx svg { display:block; width:100%; height:100%;
-    overflow:visible;
-    filter:drop-shadow(0 0 10px rgba(255,64,28,.92))
-      drop-shadow(0 0 24px rgba(255,32,10,.55)); }
+    overflow:visible; }
   .raid-slash-fx { height:110px;
     transform:translate(-50%,-50%) rotate(var(--raid-rot, 24deg)); }
-  .raid-slash-fx.from-left { animation:raidSlashL .35s ease-out both; }
-  .raid-slash-fx.from-right { animation:raidSlashR .35s ease-out both; }
+  .raid-slash-fx.from-left { animation:raidSlashL .45s ease-out both; }
+  .raid-slash-fx.from-right { animation:raidSlashR .45s ease-out both; }
   @keyframes raidSlashL {
     0% { opacity:0; clip-path:inset(0 100% 0 0); }
-    18% { opacity:1; }
-    45% { opacity:1; clip-path:inset(0 0 0 0); }
+    14% { opacity:1; }
+    38% { opacity:1; clip-path:inset(0 0 0 0); }
+    72% { opacity:1; clip-path:inset(0 0 0 0); }
     100% { opacity:0; clip-path:inset(0 0 0 0); } }
   @keyframes raidSlashR {
     0% { opacity:0; clip-path:inset(0 0 0 100%); }
-    18% { opacity:1; }
-    45% { opacity:1; clip-path:inset(0 0 0 0); }
+    14% { opacity:1; }
+    38% { opacity:1; clip-path:inset(0 0 0 0); }
+    72% { opacity:1; clip-path:inset(0 0 0 0); }
     100% { opacity:0; clip-path:inset(0 0 0 0); } }
   .raid-breath-fx { height:170px; transform-origin:50% 0;
-    animation:raidBreathFlash .35s ease-out both; }
+    animation:raidBreathFlash .45s ease-out both; }
   @keyframes raidBreathFlash {
     0% { opacity:0; transform:scaleY(.28) scaleX(.72); }
-    20% { opacity:1; }
-    48% { opacity:1; transform:scaleY(1.04) scaleX(1); }
+    16% { opacity:1; }
+    40% { opacity:1; transform:scaleY(1.04) scaleX(1); }
+    72% { opacity:1; transform:scaleY(1.08) scaleX(1.02); }
     100% { opacity:0; transform:scaleY(1.12) scaleX(1.04); } }
   /* Ver.-85省電力：火花非表示＋短尺化 */
   body.eco-mode .raid-impact-fx .raid-sparks { display:none; }
   body.eco-mode .raid-slash-fx, body.eco-mode .raid-breath-fx,
-  body.eco-mode .raid-edge-flash { animation-duration:.22s; }
+  body.eco-mode .raid-edge-flash { animation-duration:.28s; }
   .raid-edge-flash { inset:0; opacity:0;
     box-shadow:inset 0 0 46px 18px rgba(255,32,12,.8),
       inset 0 0 110px 40px rgba(200,10,4,.46);
-    animation:raidEdgeFlash .35s ease-out both; }
+    animation:raidEdgeFlash .45s ease-out both; }
   @keyframes raidEdgeFlash {
-    0% { opacity:0; } 18% { opacity:1; } 100% { opacity:0; } }
+    0% { opacity:0; } 14% { opacity:1; } 60% { opacity:.85; }
+    100% { opacity:0; } }
   @media (prefers-reduced-motion: reduce) {
     .raid-slash-fx, .raid-breath-fx, .raid-edge-flash {
       animation-duration:.18s; opacity:.7; }

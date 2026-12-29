@@ -2248,10 +2248,13 @@ function raidClawSound() {
   sweepOsc(3400, 700, t + 0.05, 0.30, 0.07, "triangle");
   noiseHit(t, 0.36, 0.10, 5200, 0.8, 900); // 爪の風切り
   partial(1568, t + 0.03, 0.22, 0.05, "triangle");
-  /* Ver.-85：48〜55Hz帯の重低音アタックで軽い印象を解消
-     （seBusリミッター内でbgm_13・コイン音を潰さない音量） */
-  partial(51, t, 0.42, 0.30, "sine");
-  partial(102, t, 0.26, 0.13, "triangle");
+  /* Ver.-85／-86：51Hz重低音アタック（-86で微増＋尺を締めて
+     キレを出し、6〜8kHzの短い斬撃ノイズで抜け感を強化。
+     seBusリミッター内でbgm_13・コイン音を潰さない音量） */
+  partial(51, t, 0.36, 0.36, "sine");
+  partial(102, t, 0.22, 0.14, "triangle");
+  noiseHit(t, 0.07, 0.10, 7000, 1.1, 5200); // 斬撃の高域アタック
+  partial(6800, t, 0.05, 0.045, "triangle");
 }
 function raidBiteSound() {
   if (!soundOn || !audioReady()) return;
@@ -2261,6 +2264,10 @@ function raidBiteSound() {
   sweepOsc(900, 180, t, 0.4, 0.09, "sawtooth");   // 迫り出しの唸り
   noiseHit(t, 0.4, 0.13, 700, 0.8, 140);          // 牙のクラッシュ
   noiseHit(t + 0.06, 0.25, 0.07, 2400, 0.8, 500);
+  /* Ver.-86：低域は据え置き、着弾の瞬間に高域の鋭い「ガッ」
+     アタックを追加して抜け感を出す（既存確定SE・通常敵SE不変） */
+  noiseHit(t, 0.06, 0.11, 6200, 1.0, 3800);
+  partial(4200, t, 0.05, 0.05, "square");
 }
 function enemyAttackSound() { // 突進の風切り
   if (!soundOn || !audioReady()) return;
