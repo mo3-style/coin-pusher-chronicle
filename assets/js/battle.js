@@ -4231,7 +4231,8 @@ ctx.battle.pvRaidPartAction = function pvRaidPartAction(part) {
    （一枚絵大ボス）」押下と同一タスク内（resetBattle の暗転掃除を
    通過した直後＝initWave末尾）で暗転＋黄色円形EMERGENCY!!
    （#warnFx.emergency-yellow・z39で暗転z38より前面）＋古の戦角笛
-   （warHornSound約2.6秒）を同期開始し、通常敵・ROUND 1 が
+   （Ver.-92法螺貝se15・3.76秒、失敗時合成フォールバック）を
+   同期開始し、通常敵・ROUND 1 が
    1フレームも描画されないようにする（250ms遅延は廃止。
    DEV_RULES 5.22）。暗転裏で deferBgm 付き pvApplyRaidBoss、
    2100msで暗転解除＋地響き＋bgm_13開始＋FIGHT!!バナー、
@@ -4841,13 +4842,32 @@ ctx.battle.preloadBossWarning = function preloadBossWarning() {
   if (ctx.state.bossWarningPreloaded) return;
   ctx.state.bossWarningPreloaded = true;
   /* WARNING画像はバトル開始時に初めて取得する（起動時・メニューでは
-     読まない。LTE軽快化Ver.2026-12-26-29） */
+     読まない。LTE軽快化Ver.2026-12-26-29）。Ver.-92：黄金ドラゴン
+     （.warn-core-gold）も同じdata-src経路でsrc付与し、decode()まで
+     先行させる（初回の赤→金差し替わりチラつき防止）。読込・decode
+     失敗は握り潰し、下の赤ドラゴンを残して通常表示へ安全に倒す
+     （DEV_RULES 5.25） */
   document.querySelectorAll("#warnFx img[data-src]").forEach(function (img) {
     img.src = img.getAttribute("data-src");
     img.removeAttribute("data-src");
+    if (img.classList.contains("warn-core-gold") &&
+        typeof img.decode === "function") {
+      try {
+        var dp = img.decode();
+        if (dp && dp.catch) dp.catch(function () {});
+      } catch (e) {}
+    }
   });
   var pre = new Image();
   pre.src = "assets/ui/boss_warning.webp";
+  var preGold = new Image();
+  preGold.src = "assets/ui/boss_warning_gold.webp";
+  if (typeof preGold.decode === "function") {
+    try {
+      var gp = preGold.decode();
+      if (gp && gp.catch) gp.catch(function () {});
+    } catch (e) {}
+  }
 };
 
 /* WARNING オーバーレイの表示／非表示（アニメーションは毎回最初から） */

@@ -19,7 +19,7 @@
    SWが効かない環境でも、ページ側のオンデマンド取得
    （メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-29-91";
+var VERSION = "2026-12-29-92";
 var APP_CACHE = "koin-pwa-" + VERSION;
 /* メディア追加・差替時のみ上げる。-89では大ボス着弾エフェクト
    透過PNG2枚を透過保持版（640×640 RGBA・四隅alpha=0）へ
@@ -131,6 +131,7 @@ var MEDIA_ASSETS = [
   "se_12_attack_hit_voice.m4a",
   "se_13_player_damage_voice.m4a",
   "se_14_critical_hit_voice.m4a",
+  "se_15_war_horn.m4a",
   "silence.mp3",
   "monsters/n_coinie.webp",
   "monsters/n_jewelurn.webp",
@@ -171,6 +172,7 @@ var MEDIA_ASSETS = [
   "ui-result-scroll.webp",
   "ui-stage-clear.webp",
   "ui/boss_warning.webp",
+  "ui/boss_warning_gold.webp",
   "img/colette_sensei.webp"
 ];
 

@@ -200,6 +200,11 @@ function scheduleCtxClockProbe() {
 var SAMPLE_URLS = D.SAMPLE_URLS;
 var BGM_URLS = D.BGM_URLS;
 var sampleRaw = {}, sampleBuffers = {}, sampleDecoding = {}, sampleFetching = {};
+/* Ver.-92：取得失敗が判明した素材の記録（fetch失敗で立て、取得・
+   デコード成功で下ろす）。playSampleは常時trueを返すため成功判定に
+   使えず、演出専用SE（se15角笛）の合成フォールバック分岐に使う
+   （DEV_RULES 5.25） */
+var sampleFailed = {};
 var sampleFetchTries = {}, sampleDecodeTries = {}, sampleDecodeToken = {};
 /* LTE軽快化（Ver.2026-12-26-29）：素材SEは起動時に全12件を一括
    取得しない。実際に鳴らす場面（playSample）でその1件だけ取得し、
@@ -218,10 +223,12 @@ function loadSample(name) {
     return r.arrayBuffer();
   }).then(function (ab) {
     sampleFetching[name] = false;
+    sampleFailed[name] = false;
     sampleRaw[name] = ab;
     decodeSample(name);
   }).catch(function () {
     sampleFetching[name] = false;
+    sampleFailed[name] = true; // 取得失敗判明（再試行で成功すれば下りる）
     var tries = (sampleFetchTries[name] || 0) + 1;
     sampleFetchTries[name] = tries;
     // 通信が途切れても諦めず、間隔を空けて取り直す（上限後も次のタップで再開）
@@ -254,6 +261,7 @@ function decodeSample(name, force) {
     done = true;
     clearTimeout(watchdog);
     sampleDecoding[name] = false;
+    sampleFailed[name] = false;
     sampleBuffers[name] = buf;
     delete sampleRaw[name];
   }
@@ -309,6 +317,15 @@ function playSampleElement(name, vol, rate, opts) {
     done = true;
     if (opts.onended) opts.onended();
   }
+  /* Ver.-92：要素再生の失敗（onerror／play()拒否）を完了と分離して
+     通知する。opts.onerror指定時のみ失敗側へ寄せ、既存呼び出し
+     （onendedのみ）は従来通りfinishで解放する（5.25） */
+  function fail() {
+    if (done) return;
+    done = true;
+    if (opts.onerror) opts.onerror();
+    else if (opts.onended) opts.onended();
+  }
   var token = (el._seToken || 0) + 1;
   el._seToken = token;
   function start() {
@@ -317,11 +334,11 @@ function playSampleElement(name, vol, rate, opts) {
     try { el.volume = Math.max(0, Math.min(1, vol * SE_MASTER_GAIN)); } catch (e) {}
     try { el.playbackRate = rate || 1; } catch (e) {}
     el.onended = finish;
-    el.onerror = finish;
+    el.onerror = fail;
     try {
       var p = el.play();
-      if (p && p.catch) p.catch(finish);
-    } catch (e) { finish(); }
+      if (p && p.catch) p.catch(fail);
+    } catch (e) { fail(); }
     if (opts.dur) {
       setTimeout(function () {
         if (el._seToken !== token) return; // 再利用済みの要素は止めない
@@ -2288,7 +2305,9 @@ function enemyChargeSound() {
   sweepOsc(300, 1440, t, 1.95, 0.024, "triangle");
   noiseHit(t, 1.9, 0.017, 500, 0.7, 2600); // 空気が集まるシューッ
 }
-/* 古の戦角笛（ウォーホーン・Ver.-91 いくさの2回吹き試作）：
+/* 古の戦角笛・合成版（ウォーホーン・Ver.-91 いくさの2回吹き。
+   Ver.-92で専用SE se15 が主役となり、本合成は未配置・読込失敗時の
+   フォールバックとして温存する）：
    「ボォおお〜（息継ぎ）ボォおお〜！」と低く太く2回唸る。
    1吹き目0〜0.85s弱め→息継ぎ約0.17s→2吹き目1.02〜2.35s強め→
    余韻2.35〜2.75s（総尺約2.75s）。各吹きはピッチしゃくり上げ
@@ -2297,7 +2316,7 @@ function enemyChargeSound() {
    2100ms暗転解除→着地・bgm_13・FIGHT!!接続は従来通りで、
    2吹き目の持続と余韻がそのまま乗る。BGM排他・unlockClearBgm
    には触れない（SEはseBusリミッター経由のみ） */
-function warHornSound() {
+function warHornSynthSound() {
   if (!soundOn || !audioReady()) return;
   var t = audioCtx.currentTime;
   function blast(t0, t1, peak, bright) {
@@ -2363,6 +2382,32 @@ function warHornSound() {
   noiseHit(t + 1.05, 1.15, 0.028, 240, 0.8, 110);  // 地鳴りの低域ノイズ
   partial(49, t + 2.30, 0.45, 0.15, "sine", 0.6);   // 余韻（〜2.75s）
   partial(98, t + 2.32, 0.40, 0.07, "triangle", 0.6);
+}
+/* 古の戦角笛（Ver.-92 法螺貝se_15・3.76秒無加工）：playSampleの
+   常時true返却を成功判定に使わず3分岐する（DEV_RULES 5.25）。
+   ①デコード済みバッファあり→playSample("se15",1.0)
+   ②取得失敗が判明済み→即warHornSynthSound()（無音にしない）
+   ③未確定→要素再生を試み、onerror／play()拒否を分離検知して
+     失敗時だけ合成へフォールバック（二重発音はonceガード）。
+   尺3.76秒は加工せず、2100ms暗転解除・着地・bgm_13・FIGHT!!→
+   約3050ms beginRoundの既存接続へ余韻を重ねる。BGM排他・
+   unlockClearBgmには触れない */
+function warHornSound() {
+  if (!soundOn) return;
+  ensureAudioReady(false);
+  if (sampleBuffers.se15) { playSample("se15", 1.0); return; }
+  if (sampleFailed.se15) { warHornSynthSound(); return; }
+  loadSample("se15"); // 次回に間に合うよう取得・デコードも進める
+  if (sampleRaw.se15) decodeSample("se15", true);
+  var fellBack = false;
+  playSampleElement("se15", 1.0, 1, {
+    onerror: function () {
+      if (fellBack) return;
+      fellBack = true;
+      sampleFailed.se15 = true;
+      warHornSynthSound();
+    }
+  });
 }
 /* 大ボス部位アクション（Ver.-79・PV先行）：鋭い斬撃SE（爪）と
    重撃SE（噛みつき）。既存SEと同じ合成方式・新規ファイルなし */
@@ -2734,6 +2779,7 @@ return {
     cutinSound: cutinSound,
     enemyChargeSound: enemyChargeSound,
     warHornSound: warHornSound,
+    warHornSynthSound: warHornSynthSound,
     raidClawSound: raidClawSound,
     raidBiteSound: raidBiteSound,
     enemyAttackSound: enemyAttackSound,

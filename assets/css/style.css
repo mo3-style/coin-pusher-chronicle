@@ -510,6 +510,12 @@
     box-shadow:0 4px 12px rgba(0,0,0,.5), 0 0 12px rgba(255,60,40,.8);
     text-shadow:0 1.5px 0 rgba(120,0,0,.8);
     animation:raidTargetBob .55s ease-in-out infinite alternate; }
+  /* Ver.-92 本体ターゲット時のみTARGETを12px上へ逃がし、ツノ・額
+     から少し離す（bottom基準の絶対配置のためmargin-bottomで
+     実際に持ち上げ、margin-top:-12pxも併記。浮遊アニメーションの
+     transformとは競合しない。左右腕時は不変） */
+  #raidBoss .raid-target.raid-target-body {
+    margin-top:-12px; margin-bottom:12px; }
   #raidBoss .raid-part-0 .raid-target { left:36%; }
   #raidBoss .raid-part-2 .raid-target { left:64%; }
   #raidBoss .raid-target i { width:0; height:0; border-left:5px solid transparent;
@@ -1904,6 +1910,13 @@
     clip-path:circle(32% at 50% 50%);
     filter:drop-shadow(0 0 7px rgba(255,120,40,.75)); }
   #warnFx .warn-core img { transform:scale(1.05) rotate(0deg); }
+  /* Ver.-92 黄金ドラゴン（boss_warning_gold.webp）：通常は非表示で
+     赤ドラゴンへ絶対配置で重ね、黄色EMERGENCY!!時のみ表示する。
+     通常ボス赤・赤.emergencyには一切影響しない。filter／
+     mix-blend-modeは使わない（DEV_RULES 5.17・5.25）。未配置・
+     読込失敗時は下の赤ドラゴンがそのまま残る */
+  #warnFx .warn-core img.warn-core-gold { display:none; }
+  #warnFx.emergency-yellow .warn-core img.warn-core-gold { display:block; }
   #warnFx.show .warn-core img { animation:warnCore 2.1s ease-in-out both; }
   @keyframes warnCore {
     0%, 12% { transform:translate(0,0) rotate(0deg) scale(1.05); }

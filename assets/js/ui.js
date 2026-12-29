@@ -6347,7 +6347,15 @@ document.getElementById("devSkillMaxBtn").addEventListener("click", function () 
 document.getElementById("devPvBtn").addEventListener("click", function () {
   if (!D.ENABLE_DEV_TAB) return;
   ctx.audio.ensureAudio(true);
-  ctx.save.setDevTestFlag("pv", !ctx.state.pvStudio);
+  var turningOn = !ctx.state.pvStudio;
+  ctx.save.setDevTestFlag("pv", turningOn);
+  /* Ver.-92：PVスタジオON時（ジェスチャー内）に法螺貝角笛se15の
+     取得・デコードと黄金ドラゴンの事前decodeを済ませ、押下同期の
+     直前演出（5.22）で初回から確実に出す（5.21・5.25）。冪等 */
+  if (turningOn) {
+    ctx.audio.loadSample("se15");
+    ctx.battle.preloadBossWarning();
+  }
   ctx.ui.refreshAfterDevToggle();
 });
 [["pvStartBtn", false], ["pvStartRaidBtn", true]].forEach(function (pair) {
@@ -6363,6 +6371,7 @@ document.getElementById("devPvBtn").addEventListener("click", function () {
          パネル自動収納（復帰ドットのみ）。通常開始・他ボタンでは
          pvHudHidden を立てない */
       ctx.battle.preloadBossWarning();
+      ctx.audio.loadSample("se15"); // Ver.-92 角笛事前デコード（冪等）
       ctx.battle.pvLoadRaidImages();
       ctx.audio.unlockClearBgm();
       ctx.state.pvIntroDeferBgm = true;

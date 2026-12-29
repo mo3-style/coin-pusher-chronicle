@@ -54,7 +54,8 @@ var SAMPLE_URLS = {
   se08: "assets/se_08_skill_daipan_impact.m4a",
   se09: "assets/se_09_skill_stop_time.m4a",
   se10: "assets/se_10_mission_complete.m4a",
-  se11: "assets/se_11_boss_warning_roar.m4a"
+  se11: "assets/se_11_boss_warning_roar.m4a",
+  se15: "assets/se_15_war_horn.m4a" /* Ver.-92 法螺貝戦角笛（3.76秒・無加工） */
 };
 var BGM_URLS = { // 軽量AAC版（64kbps・faststart、Ver.2026-12-26-29で96→64kbps）。鳴らす曲だけ取得する
   bgm05: "assets/bgm_05_clear_hero_reward_loop.m4a",
