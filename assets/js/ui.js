@@ -180,11 +180,16 @@ ctx.ui.syncMenuState = function syncMenuState() {
     var b = document.getElementById(id);
     if (b) b.disabled = !D.ENABLE_DEV_TAB || !ctx.state.pvStudio;
   });
+  /* 特大カットイン（PV用・Ver.-80）：DEVメニュー側ボタンは
+     スタジオON時のみ有効（公開版では常時無効） */
+  document.querySelectorAll(".pv-cutin-btn").forEach(function (b) {
+    b.disabled = !D.ENABLE_DEV_TAB || !ctx.state.pvStudio;
+  });
   var pvStatus = document.getElementById("devPvStatus");
   if (pvStatus) {
     pvStatus.textContent = ctx.state.pvStudio
-      ? "PV撮影中：主セーブ・スリープ保存・報酬・実績への書き込み停止中。バトル中は右端のPV操作パネルで切り替えられます"
-      : "バトル中は右端のPV操作パネルでコイン補充・カカシ化・スキル連発・緊急ミッション演出・部位アクションを切り替えられます";
+      ? "PV撮影中：主セーブ・スリープ保存・報酬・実績への書き込み停止中。特大カットインはこの画面／バトル中の右端PV操作パネルから再生できます"
+      : "バトル中は右端のPV操作パネルでコイン補充・カカシ化・スキル連発・緊急ミッション演出・部位アクション・特大カットインを切り替えられます";
   }
   var dataResetBtn = document.getElementById("dataResetBtn");
   if (dataResetBtn) {
@@ -6332,6 +6337,15 @@ document.getElementById("pvRetakeBtn").addEventListener("click", function () {
     if (!ctx.battle.pvStudioActive()) return;
     ctx.audio.ensureAudio(true);
     ctx.battle.pvRaidPartAction(pair[1]);
+  });
+});
+/* 特大カットイン（PV用・Ver.-80）：DEVメニュー／PV操作パネル
+   共通の再生ボタン。pvStudioActive() 配下でのみ再生する */
+document.querySelectorAll("[data-pv-cutin]").forEach(function (b) {
+  b.addEventListener("click", function () {
+    if (!ctx.battle.pvStudioActive()) return;
+    ctx.audio.ensureAudio(true);
+    ctx.battle.pvPlayCutin(b.getAttribute("data-pv-cutin"));
   });
 });
 document.getElementById("pvHideBtn").addEventListener("click", function () {

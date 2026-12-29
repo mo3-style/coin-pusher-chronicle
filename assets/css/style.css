@@ -2195,6 +2195,17 @@
      復帰ドット（#pvDot）だけ残す */
   #pvHud { position:fixed; right:calc(4px + env(safe-area-inset-right, 0px));
     top:50%; transform:translateY(-50%); z-index:25; width:118px;
+    max-height:calc(100dvh - 24px); overflow-y:auto;
+    overscroll-behavior:contain; scrollbar-width:none; }
+  #pvHud::-webkit-scrollbar { display:none; }
+  #pvHud .pv-cutin-title { margin-top:4px; padding-top:6px;
+    border-top:1px solid rgba(242,201,76,.45); }
+  .pv-cutin-grid { display:grid; grid-template-columns:1fr 1fr;
+    gap:8px; margin:8px 0 2px; }
+  .pv-cutin-grid .pv-cutin-btn { min-height:44px; padding-inline:4px;
+    font-size:13.5px; line-height:1.3; }
+  /* 旧#pvHud定義の残り（display:flex等）は次行から継続する */
+  #pvHud {
     display:flex; flex-direction:column; gap:5px; padding:8px 7px;
     border-radius:14px; background:rgba(10,14,34,.82);
     border:1.5px solid rgba(242,201,76,.75);
@@ -2221,6 +2232,211 @@
     border:2px solid rgba(255,255,255,.85); opacity:.55; cursor:pointer;
     padding:0; }
   #pvDot[hidden] { display:none; }
+
+  /* ===== 9:16特大カットイン（Ver.-80・DEV専用PV撮影） =====
+     ゲーム画面・HUD・DEV操作パネルをすべて覆う最前面（z-index:55、
+     #err:60 より下でエラー表示は隠さない）フルスクリーン専用
+     オーバーレイ。中央ステージは縦9:16固定で、縦長スマホでは
+     全画面いっぱい、横長画面では左右が黒帯になり、そのまま
+     9:16で切り出せる。文字・余白は cqw（ステージ幅基準）で
+     スケールし、機種差・画面比差で崩れない。
+     属性色は通常カットイン #cutin の el-* と同一パレット */
+  #pvCutin { position:fixed; inset:0; z-index:55; background:#000;
+    display:grid; place-items:center; overflow:hidden;
+    --pv-ci-dur:1200ms; --ci-a:#f9a825; --ci-b:#ffd54f; --ci-c:#fff8e1;
+    --ci-glow:rgba(255,205,60,.55); cursor:pointer;
+    -webkit-tap-highlight-color:transparent; }
+  #pvCutin[hidden] { display:none; }
+  #pvCutin.el-fire  { --ci-a:#d84315; --ci-b:#ff9100; --ci-c:#ffe082; --ci-glow:rgba(255,110,0,.6); }
+  #pvCutin.el-water { --ci-a:#0d47a1; --ci-b:#00acc1; --ci-c:#a7ffeb; --ci-glow:rgba(0,190,255,.55); }
+  #pvCutin.el-wood  { --ci-a:#1b5e20; --ci-b:#00c853; --ci-c:#ccff90; --ci-glow:rgba(60,230,120,.5); }
+  #pvCutin.el-light { --ci-a:#f9a825; --ci-b:#ffd54f; --ci-c:#fffde7; --ci-glow:rgba(255,215,80,.65); }
+  #pvCutin.el-dark  { --ci-a:#311b92; --ci-b:#8e24aa; --ci-c:#ea80fc; --ci-glow:rgba(180,80,255,.6); }
+  .pv-ci-stage { position:relative; overflow:hidden; background:#000;
+    width:min(100vw, calc(100dvh * 9 / 16));
+    height:min(100dvh, calc(100vw * 16 / 9));
+    container-type:inline-size; }
+  /* 黒暗転フェーズ：中身を即座に消して純黒の余白にする */
+  #pvCutin.black .pv-ci-stage { visibility:hidden; }
+  .pv-ci-bg { position:absolute; inset:0; opacity:0;
+    background:
+      radial-gradient(115% 62% at 50% 42%, var(--ci-c) 0%,
+        var(--ci-b) 26%, var(--ci-a) 55%, #070812 88%),
+      linear-gradient(180deg, #05060f, #05060f); }
+  #pvCutin.play .pv-ci-bg { animation:pvCiBg var(--pv-ci-dur) ease-out both; }
+  @keyframes pvCiBg { 0% { opacity:0; } 8%, 90% { opacity:1; }
+    100% { opacity:0; } }
+  /* 集中線：中心から放射する全面スピード線 */
+  .pv-ci-rays { position:absolute; left:50%; top:44%; width:240%;
+    aspect-ratio:1; opacity:0; pointer-events:none;
+    transform:translate(-50%,-50%);
+    background:repeating-conic-gradient(from 0deg at 50% 50%,
+      rgba(255,255,255,.16) 0deg 1.1deg, transparent 1.1deg 6.5deg);
+    -webkit-mask-image:radial-gradient(circle, transparent 12%,
+      #000 34%, #000 72%, transparent 96%);
+    mask-image:radial-gradient(circle, transparent 12%,
+      #000 34%, #000 72%, transparent 96%); }
+  #pvCutin.play .pv-ci-rays { animation:pvCiRays var(--pv-ci-dur) linear both; }
+  @keyframes pvCiRays {
+    0% { opacity:0; transform:translate(-50%,-50%) rotate(0deg) scale(.92); }
+    14%, 86% { opacity:1; }
+    100% { opacity:0; transform:translate(-50%,-50%) rotate(7deg) scale(1.05); } }
+  /* 横スピード線（通常カットインと同系統・全面） */
+  .pv-ci-lines { position:absolute; inset:0; opacity:0; pointer-events:none;
+    background:
+      linear-gradient(90deg, transparent 0 30%, rgba(255,255,255,.85) 62%, transparent 92%),
+      linear-gradient(90deg, transparent 0 55%, rgba(255,255,255,.55) 82%, transparent 100%),
+      linear-gradient(90deg, transparent 0 18%, rgba(255,255,255,.7) 48%, transparent 78%),
+      linear-gradient(90deg, transparent 0 68%, rgba(255,255,255,.45) 90%, transparent 100%);
+    background-size:340px 2px, 520px 3px, 260px 2px, 640px 2px;
+    background-position:0 12%, 120px 34%, 40px 58%, 200px 82%;
+    background-repeat:repeat-x; }
+  #pvCutin.play .pv-ci-lines {
+    animation:pvCiLines .42s linear infinite, pvCiFade var(--pv-ci-dur) ease-out both; }
+  @keyframes pvCiLines {
+    from { background-position:0 12%, 120px 34%, 40px 58%, 200px 82%; }
+    to { background-position:-340px 12%, -400px 34%, -220px 58%, -440px 82%; } }
+  @keyframes pvCiFade { 0% { opacity:0; } 12%, 88% { opacity:.9; }
+    100% { opacity:0; } }
+  /* 斜め閃光帯：立ち絵の背後を斜めに横切る属性色の帯 */
+  .pv-ci-band { position:absolute; left:-14%; right:-14%; top:44%;
+    height:36%; opacity:0; pointer-events:none;
+    transform:translateY(-50%) rotate(-7deg);
+    background:linear-gradient(90deg, transparent 0%, var(--ci-a) 16%,
+      var(--ci-b) 50%, var(--ci-a) 84%, transparent 100%);
+    border-top:3px solid var(--ci-c); border-bottom:3px solid var(--ci-c);
+    box-shadow:0 0 54px var(--ci-glow), inset 0 0 70px rgba(255,255,255,.25); }
+  #pvCutin.play .pv-ci-band { animation:pvCiBand var(--pv-ci-dur) ease-out both; }
+  @keyframes pvCiBand {
+    0% { opacity:0; transform:translateY(-50%) rotate(-7deg) translateX(-36%) scaleX(.55); }
+    15%, 85% { opacity:1; transform:translateY(-50%) rotate(-7deg) translateX(0) scaleX(1); }
+    100% { opacity:0; transform:translateY(-50%) rotate(-7deg) translateX(36%) scaleX(.55); } }
+  /* 属性パーティクル（通常カットインと同系統の尾引き粒） */
+  .pv-ci-particles i { position:absolute; left:104%; top:50%;
+    width:7cqw; height:1.4cqw; border-radius:99px; opacity:0;
+    pointer-events:none;
+    background:linear-gradient(90deg, transparent, var(--ci-b) 55%, var(--ci-c));
+    box-shadow:0 0 12px var(--ci-glow); }
+  #pvCutin.el-water .pv-ci-particles i { width:3cqw; height:3cqw;
+    background:transparent; border:.55cqw solid var(--ci-c);
+    border-radius:50%; box-shadow:0 0 10px var(--ci-glow),
+    inset 0 0 8px var(--ci-glow); }
+  #pvCutin.el-light .pv-ci-particles i { width:3.8cqw; height:3.8cqw;
+    border-radius:0; background:var(--ci-c);
+    clip-path:polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%,
+      38% 62%, 0 50%, 38% 38%); }
+  #pvCutin.el-dark .pv-ci-particles i { width:3.4cqw; height:3.4cqw;
+    border-radius:2px;
+    background:linear-gradient(90deg, transparent, var(--ci-b) 45%, var(--ci-c));
+    clip-path:polygon(0 50%, 55% 12%, 100% 50%, 55% 88%); }
+  #pvCutin.play .pv-ci-particles i { animation:pvCiParticle .58s linear infinite; }
+  @keyframes pvCiParticle {
+    0% { transform:translate(0,0) scale(.7); opacity:0; }
+    10% { opacity:1; }
+    85% { opacity:1; }
+    100% { transform:translate(-128cqw, var(--ci-dy,-14px)) scale(1.15); opacity:0; } }
+  .pv-ci-particles i:nth-child(1)  { top:6%;  --ci-dy:-26px; animation-duration:.46s; animation-delay:-.05s; }
+  .pv-ci-particles i:nth-child(2)  { top:19%; --ci-dy:18px;  animation-duration:.72s; animation-delay:-.31s; }
+  .pv-ci-particles i:nth-child(3)  { top:11%; --ci-dy:-8px;  animation-duration:.54s; animation-delay:-.18s; }
+  .pv-ci-particles i:nth-child(4)  { top:33%; --ci-dy:30px;  animation-duration:.88s; animation-delay:-.44s; }
+  .pv-ci-particles i:nth-child(5)  { top:27%; --ci-dy:-34px; animation-duration:.5s;  animation-delay:-.09s; }
+  .pv-ci-particles i:nth-child(6)  { top:48%; --ci-dy:12px;  animation-duration:.64s; animation-delay:-.52s; }
+  .pv-ci-particles i:nth-child(7)  { top:41%; --ci-dy:-18px; animation-duration:.44s; animation-delay:-.26s; }
+  .pv-ci-particles i:nth-child(8)  { top:63%; --ci-dy:26px;  animation-duration:.8s;  animation-delay:-.13s; }
+  .pv-ci-particles i:nth-child(9)  { top:56%; --ci-dy:-12px; animation-duration:.58s; animation-delay:-.38s; }
+  .pv-ci-particles i:nth-child(10) { top:78%; --ci-dy:8px;   animation-duration:.48s; animation-delay:-.02s; }
+  .pv-ci-particles i:nth-child(11) { top:70%; --ci-dy:-30px; animation-duration:.68s; animation-delay:-.47s; }
+  .pv-ci-particles i:nth-child(12) { top:90%; --ci-dy:16px;  animation-duration:.52s; animation-delay:-.22s; }
+  .pv-ci-particles i:nth-child(13) { top:15%; --ci-dy:22px;  animation-duration:.92s; animation-delay:-.56s; }
+  .pv-ci-particles i:nth-child(14) { top:84%; --ci-dy:-20px; animation-duration:.6s;  animation-delay:-.34s; }
+  /* 特大立ち絵：画面幅97%で勢いよくスライドイン＆微ズーム */
+  .pv-ci-figure { position:absolute; left:50%; top:45%; z-index:3;
+    margin:0; width:97%; aspect-ratio:1; opacity:0;
+    transform:translate(-50%,-50%); will-change:transform,opacity; }
+  #pvCutin.play .pv-ci-figure { animation:pvCiFigure var(--pv-ci-dur) ease-out both; }
+  @keyframes pvCiFigure {
+    0% { opacity:0; transform:translate(calc(-50% - 78cqw),-50%) scale(.92) rotate(-2deg); }
+    16% { opacity:1; transform:translate(-50%,-50%) scale(1) rotate(0deg);
+      animation-timing-function:cubic-bezier(.16,.9,.3,1); }
+    55% { opacity:1; transform:translate(-50%,-51%) scale(1.035); }
+    84% { opacity:1; transform:translate(-50%,-51%) scale(1.07); }
+    100% { opacity:0; transform:translate(calc(-50% + 78cqw),-51%) scale(1.07) rotate(1.5deg); } }
+  #pvCutinImg { width:100%; height:100%; display:block; object-fit:contain;
+    filter:drop-shadow(0 0 30px var(--ci-glow))
+      drop-shadow(0 18px 22px rgba(0,0,0,.6)); }
+  /* 上部プレート：モンスター名＋レア度（ゴールド枠×濃茶） */
+  .pv-ci-head { position:absolute; left:50%; top:5.5%; z-index:6;
+    display:flex; align-items:center; gap:2.6cqw; opacity:0;
+    transform:translateX(-50%); white-space:nowrap;
+    padding:2.2cqw 5cqw; border-radius:4cqw;
+    border:.8cqw solid transparent;
+    background:
+      linear-gradient(180deg, rgba(58,36,16,.96), rgba(29,18,6,.97)) padding-box,
+      linear-gradient(160deg, #fff3c4 0%, var(--ci-b) 30%, #8a6a1c 55%,
+        var(--ci-c) 78%, #6b4e08 100%) border-box;
+    box-shadow:0 3cqw 8cqw rgba(0,0,0,.6), 0 0 6cqw var(--ci-glow),
+      inset 0 0 0 .4cqw rgba(255,227,140,.35); }
+  #pvCutin.play .pv-ci-head { animation:pvCiHead var(--pv-ci-dur) ease-out both; }
+  @keyframes pvCiHead {
+    0% { opacity:0; transform:translate(-50%,-7cqw); }
+    18%, 85% { opacity:1; transform:translate(-50%,0); }
+    100% { opacity:0; transform:translate(-50%,-5cqw); } }
+  #pvCutinName { font-size:8.4cqw; font-weight:900; letter-spacing:.04em;
+    line-height:1.1; color:#fff3b0;
+    text-shadow:0 .6cqw 0 #b8860b, 0 1.1cqw 0 rgba(120,70,0,.9),
+      0 0 4.5cqw var(--ci-glow), 0 2cqw 5cqw rgba(0,0,0,.65); }
+  #pvCutinRarity { padding:.5cqw 3.2cqw .8cqw; border-radius:99px;
+    font-size:4.4cqw; font-weight:900; letter-spacing:.08em; color:#6b4703;
+    background:linear-gradient(180deg,#fff8dc,#ffd54f 60%,#f0a81c);
+    border:.55cqw solid #fff3d0;
+    box-shadow:0 1cqw 3.5cqw rgba(0,0,0,.5), 0 0 4cqw var(--ci-glow); }
+  /* 下部プレート：SKILL!!＋正式スキル名（ゴールド枠×濃茶／属性色） */
+  .pv-ci-plate { position:absolute; left:50%; bottom:6%; z-index:6;
+    width:88%; box-sizing:border-box; opacity:0;
+    transform:translateX(-50%); text-align:center;
+    padding:3cqw 4cqw 3.6cqw; border-radius:4.5cqw;
+    border:.85cqw solid transparent;
+    background:
+      linear-gradient(180deg, rgba(58,36,16,.97), rgba(29,18,6,.98)) padding-box,
+      linear-gradient(160deg, #fff3c4 0%, var(--ci-b) 28%, #8a6a1c 52%,
+        var(--ci-c) 74%, #6b4e08 100%) border-box;
+    box-shadow:0 3.5cqw 9cqw rgba(0,0,0,.65), 0 0 6.5cqw var(--ci-glow),
+      inset 0 .3cqw 0 rgba(255,255,255,.4),
+      inset 0 0 0 .4cqw rgba(255,227,140,.35),
+      inset 0 -2.5cqw 4.5cqw rgba(0,0,0,.45); }
+  .pv-ci-plate::before, .pv-ci-plate::after { content:"";
+    position:absolute; top:1.8cqw; width:1.9cqw; height:1.9cqw;
+    border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #fffbe8, #f2c94c 55%, #8a6a1c);
+    box-shadow:0 .3cqw .8cqw rgba(0,0,0,.7),
+      inset 0 -.3cqw .5cqw rgba(90,60,0,.8); }
+  .pv-ci-plate::before { left:2.4cqw; }
+  .pv-ci-plate::after { right:2.4cqw; }
+  #pvCutin.play .pv-ci-plate { animation:pvCiPlate var(--pv-ci-dur) ease-out both; }
+  @keyframes pvCiPlate {
+    0% { opacity:0; transform:translate(-50%,7cqw); }
+    20%, 85% { opacity:1; transform:translate(-50%,0); }
+    100% { opacity:0; transform:translate(-50%,5cqw); } }
+  .pv-ci-label { font-size:7.2cqw; font-weight:900; font-style:italic;
+    letter-spacing:.06em; line-height:1.05;
+    background:linear-gradient(180deg, #ffffff 4%, #aef3ff 30%, #29b6f6 52%,
+      #ffe082 78%, #f0a81c 100%);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    filter:drop-shadow(0 .55cqw 0 rgba(0,0,0,.9))
+      drop-shadow(.55cqw 0 0 rgba(0,0,0,.75))
+      drop-shadow(-.55cqw 0 0 rgba(0,0,0,.75))
+      drop-shadow(0 -.55cqw 0 rgba(0,0,0,.75))
+      drop-shadow(0 0 3.5cqw var(--ci-glow))
+      drop-shadow(0 1.3cqw 2.5cqw rgba(0,0,0,.55)); }
+  #pvCutinSkillName { font-size:11.5cqw; font-weight:900; line-height:1.2;
+    letter-spacing:.1em; color:#fff;
+    text-shadow:0 .6cqw 0 rgba(60,35,0,.95), 0 0 4.5cqw var(--ci-glow),
+      0 2cqw 5cqw rgba(0,0,0,.6); }
+  .pv-ci-flash { position:absolute; inset:0; z-index:8; background:#fff;
+    opacity:0; pointer-events:none; }
+  #pvCutin.play .pv-ci-flash { animation:pvCiFlash var(--pv-ci-dur) ease-out both; }
+  @keyframes pvCiFlash { 0% { opacity:.38; } 12%, 90% { opacity:0; }
+    96% { opacity:.3; } 100% { opacity:0; } }
   #ecoTestBadge.test { color:#ffe9b0; background:rgba(48,28,4,.82);
     border-color:rgba(255,205,90,.85); }
   /* 省電力モード：常時CSSアニメーションを静止（バトル演出・警告点滅は維持） */

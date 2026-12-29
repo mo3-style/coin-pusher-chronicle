@@ -3911,6 +3911,162 @@ ctx.battle.pvRetake = function pvRetake() {
   setTimeout(wait, 600);
 };
 
+/* ===== 9:16特大カットイン（Ver.2026-12-29-80・PV専用） =====
+   動画編集でそのまま差し込める全画面サイズの特大スキルカットイン。
+   通常プレイのカットイン（#cutin／playCutin）には一切触れず、
+   専用オーバーレイ #pvCutin で別再生する。入口は pvStudioActive()
+   （ENABLE_DEV_TAB && pvStudio＝devTestActive() 保護下）のみで、
+   公開版（ENABLE_DEV_TAB=false）ではボタン無効＋ここでも早期return
+   するため挙動・セーブへ影響しない。
+   構成：開始前 約0.3秒の黒暗転（切り出し余白）→ 本編 約1.2秒 →
+   終了後 約0.3秒の黒暗転 → 自動復帰。5体連続再生は各キャラ間に
+   約0.5秒の黒暗転を挟む。再生中タップ／Escで即キャンセル復帰。
+   立ち絵・スキル名・属性色は既存定義（MONSTERS の battleSprite／
+   skillName、大海震=水・獄炎引力=炎の演出色上書き）をそのまま使う。
+   音は本編開始で既存カットインSE（cutinSound）、プレートが決まる
+   約0.82秒地点でスキル別SE（skillSeByEffect）を重ねる。
+   バトル中は overlayScreenOpen を立てて物理・敵カウント・PTM
+   タイマーを凍結し（終了／キャンセル時に元の値へ復元）、撮影素材へ
+   バトル進行音が混ざらないようにする */
+var PV_CUTIN_ORDER = ["light_sr", "helberos", "krakes", "dark_sr", "water_sr"];
+var PV_CUTIN_MAIN_MS = 1200;   // 本編 約1.2秒（1.1〜1.3秒帯）
+var PV_CUTIN_EDGE_MS = 300;    // 前後の黒暗転 約0.3秒
+var PV_CUTIN_GAP_MS = 500;     // 連続再生のキャラ間 黒暗転 約0.5秒
+ctx.state.pvCutinToken = 0;
+ctx.state.pvCutinTimers = [];
+ctx.state.pvCutinPrevOverlay = false;
+
+ctx.battle.pvCutinLater = function pvCutinLater(token, fn, ms) {
+  var t = setTimeout(function () {
+    if (token !== ctx.state.pvCutinToken) return;
+    fn();
+  }, ms);
+  ctx.state.pvCutinTimers.push(t);
+  return t;
+};
+
+/* 黒暗転フェーズ：オーバーレイは出したまま中身だけ消す */
+ctx.battle.pvCutinBlack = function pvCutinBlack() {
+  var root = document.getElementById("pvCutin");
+  if (!root) return;
+  root.classList.remove("play", "el-fire", "el-water", "el-wood",
+    "el-light", "el-dark");
+  root.classList.add("black");
+};
+
+/* 本編1体分：立ち絵・名前・スキル名・属性色を差し替えて再生 */
+ctx.battle.pvCutinShow = function pvCutinShow(token, monId) {
+  var root = document.getElementById("pvCutin");
+  var mon = D.MONSTERS[monId];
+  if (!root || !mon) return;
+  var img = document.getElementById("pvCutinImg");
+  if (img) {
+    img.src = mon.battleSprite; // ゲーム本体の公式透過立ち絵そのまま
+    img.alt = mon.name + " " + mon.skillName;
+  }
+  document.getElementById("pvCutinName").textContent = mon.name;
+  document.getElementById("pvCutinRarity").textContent =
+    ctx.save.rarityLabel(mon);
+  document.getElementById("pvCutinSkillName").textContent = mon.skillName;
+  root.style.setProperty("--pv-ci-dur", PV_CUTIN_MAIN_MS + "ms");
+  root.classList.remove("black", "play", "el-fire", "el-water",
+    "el-wood", "el-light", "el-dark");
+  void root.offsetWidth; // CSSアニメーションを最初から再生する
+  /* 演出色は通常カットインと同一規則（大海震=水・獄炎引力=炎） */
+  var el = mon.effect === "seaQuake" ? "water"
+    : mon.effect === "magnet" ? "fire" : mon.element;
+  root.classList.add("el-" + el, "play");
+  ctx.audio.cutinSound(); // 出現の瞬間に既存スキル発動SE
+  ctx.battle.pvCutinLater(token, function () {
+    if (typeof ctx.audio.skillSeByEffect === "function") {
+      ctx.audio.skillSeByEffect(mon.effect); // スキル別SEを重ねる
+    }
+  }, 820);
+};
+
+/* 終了／キャンセル共通の復帰処理（トークンで古いタイマーを無効化） */
+ctx.battle.pvCutinStop = function pvCutinStop() {
+  ctx.state.pvCutinToken++;
+  ctx.state.pvCutinTimers.forEach(function (t) { clearTimeout(t); });
+  ctx.state.pvCutinTimers = [];
+  var wasPlaying = !!ctx.state.pvCutinPlaying;
+  ctx.state.pvCutinPlaying = false;
+  var root = document.getElementById("pvCutin");
+  if (root) {
+    root.hidden = true;
+    root.classList.remove("black", "play", "el-fire", "el-water",
+      "el-wood", "el-light", "el-dark");
+  }
+  if (wasPlaying) {
+    ctx.state.overlayScreenOpen = !!ctx.state.pvCutinPrevOverlay;
+  }
+  ctx.battle.pvSyncHud();
+};
+
+/* 再生入口：id はモンスターID、"all" は5体を規定順で連続再生 */
+ctx.battle.pvPlayCutin = function pvPlayCutin(id) {
+  if (!ctx.battle.pvStudioActive()) return false;
+  if (ctx.state.pvCutinPlaying) return false;
+  var ids = id === "all" ? PV_CUTIN_ORDER.slice()
+    : PV_CUTIN_ORDER.indexOf(id) >= 0 ? [id] : null;
+  if (!ids) return false;
+  var root = document.getElementById("pvCutin");
+  if (!root) return false;
+  /* 立ち絵を先読みして本編開始時の読み込み待ちをなくす */
+  ids.forEach(function (mid) {
+    var mon = D.MONSTERS[mid];
+    if (mon) { var pre = new Image(); pre.src = mon.battleSprite; }
+  });
+  ctx.state.pvCutinPlaying = true;
+  ctx.state.pvCutinPrevOverlay = !!ctx.state.overlayScreenOpen;
+  ctx.state.overlayScreenOpen = true; // バトル進行を凍結（復帰時に戻す）
+  var token = ++ctx.state.pvCutinToken;
+  root.hidden = false;
+  ctx.battle.pvCutinBlack(); // 開始前 約0.3秒の黒暗転（余白）
+  var at = PV_CUTIN_EDGE_MS;
+  ids.forEach(function (mid, i) {
+    if (i > 0) {
+      ctx.battle.pvCutinLater(token, function () {
+        ctx.battle.pvCutinBlack(); // キャラ間 約0.5秒の黒暗転
+      }, at);
+      at += PV_CUTIN_GAP_MS;
+    }
+    (function (m, startAt) {
+      ctx.battle.pvCutinLater(token, function () {
+        ctx.battle.pvCutinShow(token, m);
+      }, startAt);
+    })(mid, at);
+    at += PV_CUTIN_MAIN_MS;
+  });
+  ctx.battle.pvCutinLater(token, function () {
+    ctx.battle.pvCutinBlack(); // 終了後 約0.3秒の黒暗転
+  }, at);
+  ctx.battle.pvCutinLater(token, function () {
+    ctx.battle.pvCutinStop(); // スタジオ画面へ自動復帰
+  }, at + PV_CUTIN_EDGE_MS);
+  return true;
+};
+
+/* 再生中タップ／Escで即キャンセル復帰（オーバーレイ表示中のみ有効） */
+(function () {
+  var root = document.getElementById("pvCutin");
+  if (root) {
+    root.addEventListener("pointerdown", function (e) {
+      if (!ctx.state.pvCutinPlaying) return;
+      e.preventDefault();
+      e.stopPropagation();
+      ctx.battle.pvCutinStop();
+    });
+  }
+  document.addEventListener("keydown", function (e) {
+    if (!ctx.state.pvCutinPlaying) return;
+    if (e.key === "Escape" || e.key === "Esc") {
+      e.preventDefault();
+      ctx.battle.pvCutinStop();
+    }
+  }, true);
+})();
+
 /* PV HUDの表示同期：スタジオON＋バトル中だけ出し、HUD非表示時は
    パネルとDEVバッジを隠して極小復帰ドットだけ残す */
 ctx.battle.pvSyncHud = function pvSyncHud() {
@@ -3952,6 +4108,7 @@ ctx.battle.pvTick = function pvTick() {
   }
   if (!ctx.battle.pvStudioActive() || ctx.state.screen !== "battle" ||
       menuOpen || ctx.state.sleepPaused || ctx.state.battleOver ||
+      ctx.state.pvCutinPlaying ||
       ctx.state.finishPhase > 0) return;
   if (ctx.state.pvCoinRefill && !ctx.state.openingActive &&
       !ctx.state.warnSeqActive && !ctx.state.waveTransition &&

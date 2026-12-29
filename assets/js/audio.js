@@ -2352,9 +2352,14 @@ function bossLandSound() {
   noiseHit(t, 0.32, 0.14, 380, 0.7, 90);
   sweepOsc(420, 90, t, 0.30, 0.07, "sawtooth");
 }
-/* カットイン終了（効果発動）と同時のスキル別SE（効果タイプで振り分け） */
+/* カットイン終了（効果発動）と同時のスキル別SE（効果タイプで振り分け）。
+   Ver.-80：PV用特大カットインから編成レーンなしで同じSEを鳴らせる
+   よう、効果タイプ指定の入口 skillSeByEffect へ分離した（振り分け・
+   音量・素材は従来と完全同一） */
 function skillSe(lane) {
-  var fx = hooks.partyMonster(lane).effect;
+  skillSeByEffect(hooks.partyMonster(lane).effect);
+}
+function skillSeByEffect(fx) {
   if (fx === "wall" || fx === "leftWall" || fx === "rightWall" ||
       fx === "phantomWall") { if (!playSample("se07", 0.9)) skillSound(); } // 両壁・左壁・右壁・幻影壁
   else if (fx === "endPusher") { if (!playSample("se06", 0.9)) endPusherSound(); }
@@ -2602,6 +2607,7 @@ return {
     warningSound: warningSound,
     bossLandSound: bossLandSound,
     skillSe: skillSe,
+    skillSeByEffect: skillSeByEffect,
     healSound: healSound,
     curseSound: curseSound,
     coinRainSound: coinRainSound,
