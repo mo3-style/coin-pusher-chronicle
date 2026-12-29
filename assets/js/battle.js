@@ -581,6 +581,10 @@ ctx.battle.startOpeningSetup = function startOpeningSetup() {
         }, Math.max(280, treasurePopDelay - 60));
       }
     }
+  } else if (ctx.state.pvRaidActive || ctx.state.pvRaidPending) {
+    /* Ver.-88：大ボス戦は1ラウンド専用表記（通常・PTM不変） */
+    ctx.battle.showBattleBanner("EMERGENCY!!",
+      "紅蓮の古龍が立ちはだかる！", false, "bb-emergency");
   } else {
     ctx.battle.showBattleBanner("ROUND 1", "FIGHT!!", false, "bb-round");
   }
@@ -1001,6 +1005,7 @@ ctx.battle.resetGimmicks = function resetGimmicks() {
   ctx.battle.clearBombs();
   ctx.state.swellT = 0; ctx.state.swellDir = 1; ctx.state.swellAnnouncedCycle = -1;
   ctx.state.tremorT = 0; ctx.state.tremorWarned = false;
+  ctx.state.eruptionSignUntil = 0;
   ctx.state.gimmickLastClock = (typeof ctx.state.enemyAtkClock === "number") ? ctx.state.enemyAtkClock : null;
   ctx.state.battleInserted = false; ctx.state.swellCamX = 0;
   ctx.battle.resetSnowState();
@@ -2535,6 +2540,10 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
       ctx.battle.showGimmickSign("スカラベ玉 あと" + Math.max(0, Math.ceil(shortest)) +
         "秒！手前に落として解除！",
         "sand" + (shortest <= 3 ? " urgent" : ""), 400);
+    } else if (anyMagma && ctx.ptm.gimmickMagmaActive() &&
+        ctx.state.battleInserted) {
+      /* Ver.-88：噴火カウントと2段合成するため表示は下の噴火
+         ブロックへ委ねる（フューズ残秒はそちらで再計算） */
     } else if (anyMagma) {
       ctx.battle.showGimmickSign("マグマ玉 あと" + Math.max(0, Math.ceil(shortest)) +
         "秒！熱いうちに手前へ落とせ！",
@@ -2615,9 +2624,8 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
     if (!ctx.state.tremorWarned && ctx.state.tremorT >= period - 1.0) {
       ctx.state.tremorWarned = true;
       document.body.classList.add("tremor-warn");
-      if (!ctx.battle.activeBomb()) {
-        ctx.battle.showGimmickSign("≪ 噴火の揺れ ≫", "tremor", 1100);
-      }
+      /* Ver.-88：予告サインは🌋噴火まで○秒の赤点滅（残り5秒以下）
+         へ統一し、カウント表示を上書きしない */
       if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
     }
     if (ctx.state.tremorT >= period) {
@@ -2653,7 +2661,10 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
           { duration: 900, easing: "ease-out" });
       }
       if (typeof ctx.audio.taipanSound === "function") ctx.audio.taipanSound();
-      if (!ctx.battle.activeBomb()) ctx.battle.showGimmickSign("噴火！コインが吹っ飛ぶ！", "tremor", 1700);
+      /* Ver.-88：噴火瞬間は約1.7秒「噴火！」を優先表示し、
+         その後カウント表示へ復帰する */
+      ctx.state.eruptionSignUntil = now + 1700;
+      ctx.battle.showGimmickSign("噴火！コインが吹っ飛ぶ！", "tremor", 1700);
       ctx.battle.eruptionBlast(1);
       /* 余震：着地しかけたコインがもう一度跳ねる（弱め）。
          WAVE移行・クリアに入っていたら発動しない */
@@ -2666,6 +2677,34 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
           ctx.battle.eruptionBlast(0.5);
         }
       }, 520);
+    }
+    /* Ver.-88🌋噴火まで○秒：満月カウントと同一 #gimmickSign・
+       同一フォーマットで常時表示（エリア3・PTMマグマ階共通。
+       表示条件は噴火タイマーと同一＝最初の投入後・inBattle中。
+       歯車一時停止・攻撃ロック・スリープ復元は tremorT 連動で
+       既存3点セットと完全整合）。残り5秒以下は .magma.urgent
+       赤点滅。マグマ玉フューズ同時は2段合成。噴火瞬間の
+       「噴火！」約1.7秒のみ優先し直後にカウントへ復帰 */
+    if (!(ctx.state.eruptionSignUntil && now < ctx.state.eruptionSignUntil)) {
+      var eruptRemain = period - ctx.state.tremorT;
+      var eruptLine = "🌋噴火まで" +
+        Math.max(1, Math.ceil(eruptRemain)) + "秒";
+      var magmaBombs = ctx.battle.activeBombs().filter(function (b) {
+        return b.isMagma;
+      });
+      if (magmaBombs.length) {
+        var fuseShort = Math.min.apply(null, magmaBombs.map(function (b) {
+          return b.bombRemain;
+        }));
+        ctx.battle.showGimmickSign(
+          "マグマ玉 あと" + Math.max(0, Math.ceil(fuseShort)) +
+            "秒！熱いうちに手前へ落とせ！\n" + eruptLine,
+          "magma" + ((fuseShort <= 3 || eruptRemain <= 5) ? " urgent" : ""),
+          400);
+      } else {
+        ctx.battle.showGimmickSign(eruptLine,
+          "magma" + (eruptRemain <= 5 ? " urgent" : ""), 400);
+      }
     }
     return;
   }
@@ -3601,20 +3640,44 @@ ctx.battle.pvStudioActive = function pvStudioActive() {
 };
 
 ctx.battle.pvLoadRaidImages = function pvLoadRaidImages() {
-  /* Ver.-87：着弾エフェクト透過PNG2枚を大ボス突入前にプリロード
-     する（本体3レイヤーの成否と独立。読み込み失敗・未完了でも
-     エラーにせず、着弾時は赤フラッシュ＋ダメージ数値が通常通り
-     動作するフォールバック） */
+  /* Ver.-87／-88：着弾エフェクト透過PNG2枚（軽量化640×640）を
+     大ボス突入前にプリロードし、img.decode() を先行実行して
+     Promiseを保持する。デコード済み<img>は #fxLayer 内へ非表示
+     保持し、着弾時は新規生成せず再利用する（1発目不発対策）。
+     本体3レイヤーの成否と独立。読み込み失敗・未完了でもエラーに
+     せず、着弾時は赤フラッシュ＋ダメージ数値が通常通り動作する
+     フォールバック。各2枚プール（左右腕の近接着弾にも対応） */
   if (!ctx.state.pvRaidFxPreloaded) {
     ctx.state.pvRaidFxPreloaded = true;
-    ctx.state.pvRaidFxImgs = [
-      "assets/monsters/fx_raid_claw.png",
-      "assets/monsters/fx_raid_bite.png"
-    ].map(function (src) {
-      var im = new Image();
-      im.src = src;
-      return im;
+    var fxLayer = document.getElementById("fxLayer");
+    ctx.state.pvRaidFxPool = {};
+    [["claw", "assets/monsters/fx_raid_claw.png"],
+     ["bite", "assets/monsters/fx_raid_bite.png"]].forEach(function (pair) {
+      ctx.state.pvRaidFxPool[pair[0]] = [0, 1].map(function () {
+        var im = new Image();
+        im.alt = "";
+        im.draggable = false;
+        im.className = "raid-fx-pool-img";
+        im.setAttribute("aria-hidden", "true");
+        im.style.display = "none";
+        var entry = { img: im, decoded: false, failed: false,
+                      busy: false, promise: null };
+        im.onerror = function () { entry.failed = true; };
+        im.src = pair[1];
+        if (fxLayer) fxLayer.appendChild(im); /* 非表示保持 */
+        if (typeof im.decode === "function") {
+          try {
+            entry.promise = im.decode().then(function () {
+              entry.decoded = true;
+            }).catch(function () { /* 未完了・失敗はフォールバック */ });
+          } catch (err) { entry.promise = null; }
+        }
+        return entry;
+      });
     });
+    /* 旧参照互換（先頭プール画像） */
+    ctx.state.pvRaidFxImgs = [ctx.state.pvRaidFxPool.claw[0].img,
+      ctx.state.pvRaidFxPool.bite[0].img];
   }
   if (ctx.state.pvRaidImgState === "loading" ||
       ctx.state.pvRaidImgState === "done") return;
@@ -3811,43 +3874,94 @@ ctx.battle.pvRaidImpactFx = function pvRaidImpactFx(part) {
     var br = battleEl ? battleEl.getBoundingClientRect()
       : { left: 0, width: window.innerWidth,
           bottom: window.innerHeight * 0.32 };
-    var fx = document.createElement("div");
-    fx.className = "raid-impact-fx " + (part === 1
-      ? "raid-breath-fx"
-      : "raid-slash-fx " + (part === 0 ? "from-left" : "from-right"));
-    /* Ver.-87 透過PNG化：左腕／右腕は爪痕スラッシュ
-       fx_raid_claw.png（元絵は右上→左下。左腕は scaleX(-1) で
-       反転して左上→右下にし、攻撃腕へ斬撃方向を合わせる）、
-       本体は噛みつき＆業火バースト fx_raid_bite.png。発光は
-       画像へ焼き込み済みのため filter は付けない（DEV_RULES
-       5.17）。尺約0.52〜0.55秒でピーク保持区間あり、eco時は
-       軽量な短尺フェード。読み込み失敗時は画像だけ外し、
-       赤フラッシュ＋ダメージ数値は通常通り動作する */
-    var img = document.createElement("img");
-    img.alt = "";
-    img.draggable = false;
-    img.onerror = function () { fx.remove(); };
-    img.src = part === 1 ? "assets/monsters/fx_raid_bite.png"
-      : "assets/monsters/fx_raid_claw.png";
-    fx.appendChild(img);
-    if (part === 1) {
-      var bw = Math.min(br.width * 0.8, 310);
-      fx.style.width = bw.toFixed(1) + "px";
-      fx.style.left = (br.left + br.width / 2).toFixed(1) + "px";
-      fx.style.top = (br.bottom + 58).toFixed(1) + "px";
-    } else {
-      var sw = Math.min(br.width * 0.94, 370);
-      fx.style.width = sw.toFixed(1) + "px";
-      fx.style.left = (br.left + br.width *
-        (part === 0 ? 0.46 : 0.54)).toFixed(1) + "px";
-      fx.style.top = (br.bottom + 52).toFixed(1) + "px";
-      fx.style.setProperty("--raid-flip", part === 0 ? "-1" : "1");
+    /* Ver.-87／-88 透過PNG：左腕／右腕は爪痕 fx_raid_claw.png
+       （元絵は右上→左下。左腕は scaleX(-1) 反転）、本体は
+       噛みつき＆業火 fx_raid_bite.png。filter は付けない
+       （DEV_RULES 5.17）。ピーク保持カーブ0%透明→12%不透明→
+       55%保持→100%フェード、尺爪約0.60秒／牙約0.65秒・除去
+       700ms（eco約0.35秒）。デコード済みプール画像を再利用し、
+       decode未完了でもダメージ・SEは即時（下記）、FX表示開始
+       のみ decode完了待ち上限250ms（タイムアウト・失敗時は
+       赤フラッシュ＋ダメージ数値のフォールバック） */
+    var kind = part === 1 ? "bite" : "claw";
+    var pool = ctx.state.pvRaidFxPool && ctx.state.pvRaidFxPool[kind];
+    var entry = null;
+    if (pool) {
+      for (var pi = 0; pi < pool.length; pi++) {
+        if (!pool[pi].busy && !pool[pi].failed) { entry = pool[pi]; break; }
+      }
     }
-    layer.appendChild(fx);
     var edge = document.createElement("div");
     edge.className = "raid-impact-fx raid-edge-flash";
     layer.appendChild(edge);
-    setTimeout(function () { fx.remove(); edge.remove(); }, eco ? 400 : 660);
+    setTimeout(function () { edge.remove(); }, eco ? 400 : 700);
+    var showFx = function () {
+      if (!ctx.state.pvRaidActive) {
+        if (entry) entry.busy = false;
+        return;
+      }
+      var fx = document.createElement("div");
+      fx.className = "raid-impact-fx " + (part === 1
+        ? "raid-breath-fx"
+        : "raid-slash-fx " + (part === 0 ? "from-left" : "from-right"));
+      var img;
+      if (entry) {
+        img = entry.img;
+        img.className = "";
+        img.style.display = "";
+        img.removeAttribute("aria-hidden");
+      } else {
+        /* プール枯渇・未構築時のフォールバック（従来の新規生成） */
+        img = document.createElement("img");
+        img.alt = "";
+        img.draggable = false;
+        img.onerror = function () { fx.remove(); };
+        img.src = part === 1 ? "assets/monsters/fx_raid_bite.png"
+          : "assets/monsters/fx_raid_claw.png";
+      }
+      fx.appendChild(img);
+      if (part === 1) {
+        var bw = Math.min(br.width * 0.8, 310);
+        fx.style.width = bw.toFixed(1) + "px";
+        fx.style.left = (br.left + br.width / 2).toFixed(1) + "px";
+        fx.style.top = (br.bottom + 58).toFixed(1) + "px";
+      } else {
+        var sw = Math.min(br.width * 0.94, 370);
+        fx.style.width = sw.toFixed(1) + "px";
+        fx.style.left = (br.left + br.width *
+          (part === 0 ? 0.46 : 0.54)).toFixed(1) + "px";
+        fx.style.top = (br.bottom + 52).toFixed(1) + "px";
+        fx.style.setProperty("--raid-flip", part === 0 ? "-1" : "1");
+      }
+      layer.appendChild(fx);
+      setTimeout(function () {
+        fx.remove();
+        if (entry) {
+          /* プールへ非表示で戻して次回再利用する */
+          entry.busy = false;
+          img.className = "raid-fx-pool-img";
+          img.setAttribute("aria-hidden", "true");
+          img.style.display = "none";
+          if (layer.isConnected !== false) layer.appendChild(img);
+        }
+      }, eco ? 400 : 700);
+    };
+    if (entry) {
+      entry.busy = true;
+      if (entry.decoded || (entry.img.complete && entry.img.naturalWidth > 0)) {
+        entry.decoded = true;
+        showFx();
+      } else if (entry.promise) {
+        var shown = false;
+        var once = function () { if (!shown) { shown = true; showFx(); } };
+        entry.promise.then(once);
+        setTimeout(once, 250); /* decode待ち上限250ms */
+      } else {
+        showFx();
+      }
+    } else {
+      showFx();
+    }
   }
   if (part === 1) ctx.audio.raidBiteSound();
   else ctx.audio.raidClawSound();
@@ -3954,6 +4068,18 @@ ctx.battle.pvClearRaidVisual = function pvClearRaidVisual() {
   if (vig) vig.hidden = true;
   var fxLayer = document.getElementById("fxLayer");
   if (fxLayer) {
+    /* Ver.-88：プール画像は消さず #fxLayer 内非表示保持へ戻す */
+    if (ctx.state.pvRaidFxPool) {
+      ["claw", "bite"].forEach(function (kind) {
+        (ctx.state.pvRaidFxPool[kind] || []).forEach(function (entry) {
+          entry.busy = false;
+          entry.img.className = "raid-fx-pool-img";
+          entry.img.setAttribute("aria-hidden", "true");
+          entry.img.style.display = "none";
+          fxLayer.appendChild(entry.img);
+        });
+      });
+    }
     fxLayer.querySelectorAll(".raid-impact-fx").forEach(function (n) {
       n.remove();
     });
@@ -3983,8 +4109,9 @@ ctx.battle.pvClearRaidVisual = function pvClearRaidVisual() {
   }
   /* Ver.-81／-82：解除遷移（true→false）でのみ元のBGMへ安全復帰。
      クリア確定・ゲームオーバー後はクリア曲／メニュー曲を上書きしない */
+  /* Ver.-88：討伐クリアBGM継続中（pvKeepClearBgm）は旧BGMへ戻さない */
   if (wasRaid && ctx.state.screen === "battle" && !ctx.state.battleOver &&
-      ctx.state.finishPhase === 0) {
+      ctx.state.finishPhase === 0 && !ctx.state.pvKeepClearBgm) {
     ctx.audio.setBgm(ctx.state.pvRaidPrevBgm ||
       ctx.battle.currentBattleBgmId());
     ctx.state.pvRaidPrevBgm = null;
@@ -4493,7 +4620,7 @@ ctx.battle.showBattleBanner = function showBattleBanner(title, sub, action, vari
   document.getElementById("bbSub").textContent = sub || "";
   banner.classList.remove("show", "action", "bb-round", "bb-final",
     "bb-mission", "bb-clear", "bb-floor", "bb-center-hold",
-    "bb-docked", "bb-fading");
+    "bb-emergency", "bb-emergency-clear", "bb-docked", "bb-fading");
   void banner.offsetWidth;
   banner.classList.add("show");
   if (action) banner.classList.add("action");
@@ -4530,7 +4657,7 @@ ctx.battle.hideBattleBanner = function hideBattleBanner() {
   var banner = document.getElementById("battleBanner");
   banner.classList.remove("show", "action", "bb-round", "bb-final",
     "bb-mission", "bb-clear", "bb-floor", "bb-center-hold",
-    "bb-docked", "bb-fading");
+    "bb-emergency", "bb-emergency-clear", "bb-docked", "bb-fading");
   /* バナー終了後にチュートリアルの吹き出し／ミニガイドを戻す */
   if (ctx.state.tutorial && typeof ctx.ui.syncTutorialBanner === "function") {
     ctx.ui.syncTutorialBanner();
@@ -5123,6 +5250,13 @@ ctx.battle.beginWaveClear = function beginWaveClear(lastIdx) {
      スリープ保存は devTestActive() 遮断のまま。通常クエスト・
      PTMはこの分岐を通らず副作用ゼロ */
   if (ctx.state.pvRaidActive) {
+    /* Ver.-88討伐演出格上げ（MISSION COMPLETE同格）：討伐瞬間に
+       コンボ即消去＋BGMフェード＋クリア曲先読み＋トドメフラッシュ、
+       +450msでse10＋リザルトBGM（clear=bgm_05）＋EMERGENCY
+       CLEAR!バナー＋キラキラ、+2150msで上部へ縮小（bb-docked）、
+       +3750msでフェード→リザルトBGM継続のままホーム復帰。
+       報酬・主セーブ・スリープ保存へは接続せず devTestActive()
+       遮断維持。左上EMERGENCY表示は pvClearRaidVisual で復元 */
     ctx.battle.endRound();
     ctx.battle.cancelAllEnemyAttacks();
     if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs();
@@ -5133,14 +5267,38 @@ ctx.battle.beginWaveClear = function beginWaveClear(lastIdx) {
     ctx.state.targetEnemy = -1;
     ctx.battle.updateTargetMarker(-1);
     ctx.battle.pvSyncRaidHud();
-    ctx.battle.showBattleBanner("EMERGENCY CLEAR!!",
-      "紅蓮の古龍を討伐した！", false, "bb-emergency");
-    ctx.audio.waveClearSound(true);
+    ctx.state.hitCombo = 0; ctx.state.hitComboRemain = 0;
+    if (ctx.state.comboEl) {
+      ctx.state.comboEl.classList.remove("show", "warn-hidden");
+    }
+    ctx.state.pvKeepClearBgm = true;
+    ctx.audio.fadeOutBgm(250);
+    ctx.audio.preloadClearBgm();
+    ctx.battle.spawnFinishFlash(lastIdx);
     var raidGen = ctx.state.battleGeneration;
     ctx.battle.battleLater(function () {
       if (raidGen !== ctx.state.battleGeneration || ctx.state.battleOver) return;
-      ctx.battle.hideBattleBanner();
-      ctx.battle.pvClearRaidVisual(); /* 左上EMERGENCY表示を復元 */
+      if (!ctx.audio.playSample("se10", 1.0)) ctx.audio.waveClearSound(true);
+      ctx.audio.scheduleBgm("clear", 500);
+      ctx.battle.showBattleBanner("EMERGENCY CLEAR!",
+        "紅蓮の古龍を討伐した！", false, "bb-emergency-clear");
+      ctx.battle.startClearSparkles();
+    }, 450, true);
+    ctx.battle.battleLater(function () {
+      if (raidGen !== ctx.state.battleGeneration || ctx.state.battleOver) return;
+      var banner = document.getElementById("battleBanner");
+      if (banner) banner.classList.add("bb-docked");
+    }, 2150, true);
+    ctx.battle.battleLater(function () {
+      if (raidGen !== ctx.state.battleGeneration || ctx.state.battleOver) return;
+      var banner = document.getElementById("battleBanner");
+      if (banner) banner.classList.add("bb-fading");
+      ctx.battle.stopClearSparkles(false);
+      /* bb-fading（約0.45秒遷移）を見せてからホームへ */
+      ctx.battle.battleLater(function () {
+        if (raidGen !== ctx.state.battleGeneration || ctx.state.battleOver) return;
+        ctx.battle.hideBattleBanner();
+      ctx.battle.pvClearRaidVisual(); /* 左上EMERGENCY表示を復元・旧BGM復帰は抑止 */
       ctx.state.waveTransition = false;
       ctx.state.isWaveTransitioning = false;
       ctx.state.waveTransitionSince = 0;
@@ -5154,10 +5312,13 @@ ctx.battle.beginWaveClear = function beginWaveClear(lastIdx) {
       ctx.state.targetEnemy = -1;
       ctx.battle.updateTargetMarker(-1);
       if (typeof ctx.ui.showHomeScreen === "function") {
-        ctx.ui.showHomeScreen(); /* メニューBGM・下部ナビもここで復帰 */
+        /* keepClearBgm：リザルトBGMを途切れさせずホームでも継続。
+           次の画面遷移でメニュー曲へ戻る */
+        ctx.ui.showHomeScreen(true);
       }
-    }, 3300, true); /* Ver.-87：金BOX落下とファンファーレ最終音の
-       余韻が収まるまで約3.3秒待ってからホーム復帰（旧約2.6秒） */
+        ctx.state.pvKeepClearBgm = false;
+      }, 400, true);
+    }, 3750, true);
     return;
   }
   /* 敵全滅の瞬間に除外区間へ入る（通常・最終・PTM共通の単一入口）。

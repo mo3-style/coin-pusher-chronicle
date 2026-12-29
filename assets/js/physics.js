@@ -552,7 +552,7 @@ function updateSeaQuake(dt) {
 /* ===== 獄炎引力立体球体塊（仮想コア＋相対固定、Ver.2026-12-26-35） =====
    上段プッシャー前面上端と同じ高さ（中心Y=shelfTop()=1.00）に半径
    0.90（覚醒0.95）の仮想磁力コアを置き、範囲内の銀コイン・3色珠・
-   スキルBOX・結晶（通常20個／覚醒26個、覚醒は範囲も拡大。ボム即解除で
+   スキルBOX・結晶（通常20個／覚醒30個、覚醒は範囲も拡大。ボム即解除で
    生まれたコインも含む。マグマ玉・黒曜石は対象外）を約0.35秒で
    コア周囲360度のランダムな3D角度へ吸着させ、宇宙デブリの球体塊に
    する。お宝（珠・BOX・結晶）はコインより外側・表面寄り（中心距離
@@ -691,7 +691,7 @@ function pinMagnetMembers(core, attractT) {
 }
 function startMagnetCore(awk, bornCoins) {
   if (state.magnetCore) releaseMagnetCore(false); // 再発動は旧コアを安全解除
-  var cap = awk ? 26 : 20;
+  var cap = awk ? 30 : 20; /* Ver.-88：覚醒上限26→30（半径0.95・通常20不変） */
   var range = awk ? 2.65 : 2.15;
   var core = {
     x: 0, y: shelfTop(), z: -0.90, vz: 0, roll: 0,

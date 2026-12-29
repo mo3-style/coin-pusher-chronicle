@@ -19,20 +19,18 @@
    SWが効かない環境でも、ページ側のオンデマンド取得
    （メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-29-87";
+var VERSION = "2026-12-29-88";
 var APP_CACHE = "koin-pwa-" + VERSION;
-/* メディア追加・差替時のみ上げる。-81では大ボス「紅蓮の古龍」
-   新3レイヤー（本体＝前腕まで／左右＝手のみ）へ差し替えるため
-   上げ、差し替え3枚を MEDIA_REPLACED へ挙げて旧キャッシュから
+/* メディア追加・差替時のみ上げる。-88では大ボス着弾エフェクト
+   透過PNG2枚を軽量化版（640×640）へ差し替えるため上げ、
+   差し替え2枚を MEDIA_REPLACED へ挙げて旧キャッシュから
    移行させない（他メディアは移行して再取得を防ぐ） */
-var MEDIA_VERSION = "2026-12-29-81";
+var MEDIA_VERSION = "2026-12-29-88";
 var MEDIA_CACHE = "koin-media-" + MEDIA_VERSION;
 /* 今回のメディア差替で旧キャッシュから移行してはいけないファイル。
-   -87は既存アセットの差し替えではなく新規追加（着弾エフェクト
-   透過PNG2枚）のため空とし、MEDIA_VERSION も据え置いて既存
-   アセットの再ダウンロードを避ける（新規2枚は MEDIA_ASSETS へ
-   登録し、通常はオンデマンド取得でメディア層へ保存される） */
-var MEDIA_REPLACED = [];
+   -88は着弾エフェクト透過PNG2枚の軽量化差し替えのため、この
+   2ファイルだけ再取得し、他メディアは既存キャッシュから移行する */
+var MEDIA_REPLACED = ["monsters/fx_raid_claw.png", "monsters/fx_raid_bite.png"];
 /* 本体シェル。CSS/JSはページと同じ ?v= 付きURLで保存し、
    起動直後の取得をHTTPキャッシュでまかなえるようにする */
 var SHELL_ASSETS = [

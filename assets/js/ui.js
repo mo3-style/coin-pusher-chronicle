@@ -998,7 +998,7 @@ ctx.ui.startFromTitle = function startFromTitle() {
   }, { waitBgm: "menu" });
 };
 
-ctx.ui.showHomeScreen = function showHomeScreen() {
+ctx.ui.showHomeScreen = function showHomeScreen(keepClearBgm) {
   /* PTM案内中にホームへ戻ったら畳む（本番未完了なら下で step1
      から再発火し、再体験ならそのまま終了する。Ver.-54） */
   if (ctx.state.ptmTutorial && ctx.state.ptmTutorial.step !== 1 &&
@@ -1008,7 +1008,10 @@ ctx.ui.showHomeScreen = function showHomeScreen() {
   if (ctx.state.postGachaGuide) ctx.ui.completePostGachaGuide();
   ctx.ui.cancelResultOpening();
   ctx.audio.ensureAudio(true);
-  ctx.audio.enterMenuBgm(); // ホームでもメニュー曲を途切れさせない
+  /* Ver.-88：大ボス討伐後はリザルトBGM（clear）をホームでも
+     継続し、enterMenuBgm() をスキップする。次の画面遷移で
+     メニュー曲へ戻る（通常のホーム復帰は従来通り） */
+  if (!keepClearBgm) ctx.audio.enterMenuBgm(); // ホームでもメニュー曲を途切れさせない
   ctx.ui.closePartyGachaScreens();
   if (typeof ctx.ptm.ptmHideScreens === "function") ctx.ptm.ptmHideScreens();
   document.getElementById("missionScreen").classList.remove("show");
