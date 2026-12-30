@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-30-106" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-30-107" />
 </head>
 <body>
 <div id="app">
@@ -521,14 +521,18 @@
         <div class="ptm-title"><small>ANCIENT DRAGON TOWER</small>古龍の塔</div>
         <span class="ptm-best">最高到達 <b id="ptmLobbyBest">--F</b></span>
       </div>
+      <div class="ptm-lobby-scroll" id="ptmLobbyScroll">
       <div class="ptm-rules" id="ptmRules">毎回 <b>1F</b> からスタート！ 制限時間 <b>3:00</b> 内にどこまで高く登れるか挑戦しよう！<br>
         仲間AI3チームと12マスの部屋を同時探索。門番を倒して上り階段を見つけよう（<b>3フロアごとにギミック発動</b>）。スタミナ消費なし・何度でも挑戦可能。</div>
       <div id="ptmLobbyRewards"></div>
       <button class="ptm-lobby-wallet" id="ptmLobbyWallet" type="button"
         aria-label="所持コインと覚醒の結晶。タップで＋覚醒画面へ"></button>
       <div id="ptmLobbyTeams"></div>
-      <button class="ptm-start-btn" id="ptmStartBtn" type="button">1Fから出撃！<small>制限時間 3:00 ／ 古龍の塔</small></button>
-      <div class="ptm-lobby-note">2P〜4PはNPCチームのままでも即出撃できます。チーム名は名前の✎をタップで変更可能。手持ちが増えたら「控え編成」に切り替えて育成の見返りを狙おう。</div>
+      </div>
+      <div class="ptm-lobby-foot">
+        <button class="ptm-start-btn" id="ptmStartBtn" type="button">1Fから出撃！<small>制限時間 3:00 ／ 古龍の塔</small></button>
+        <div class="ptm-lobby-note">2P〜4PはNPCチームのままでも即出撃できます。チーム名は名前の✎をタップで変更可能。手持ちが増えたら「控え編成」に切り替えて育成の見返りを狙おう。</div>
+      </div>
     </div>
   </section>
 
@@ -968,11 +972,11 @@
     </div>
     <div class="ts-logo-wrap">
       <img draggable="false" class="ts-logo" id="titleLogo"
-        src="assets/title/logo_title.webp?v=2026-12-30-106"
+        src="assets/title/logo_title.webp?v=2026-12-30-107"
         alt="COIN PUSHER CHRONICLE" decoding="async">
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-30-106）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-30-107）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1362,6 +1366,7 @@
       <button id="menuTabDev" class="menu-tab" type="button" role="tab"
         aria-selected="false" aria-controls="menuPanelDev" data-menu-tab="dev">検証</button>
     </div>
+    <div class="menu-scroll" id="menuScroll">
     <div id="menuConfirm" class="menu-confirm" hidden role="alertdialog"
       aria-labelledby="menuConfirmTitle" aria-describedby="menuConfirmBody">
       <p id="menuConfirmTitle" class="menu-confirm-title"></p>
@@ -1590,6 +1595,17 @@
         </div>
         <p id="devRaidStatus" class="menu-note" aria-live="polite"></p>
       </div>
+      <div class="opt-section" aria-label="Ver.1.2 Phase 2C 報酬・交換所確認">
+        <h3>Ver.1.2 Phase 2C 報酬・交換所確認（セーブ非保存）</h3>
+        <div class="menu-btns menu-action-row">
+          <button id="devShopGrant100Btn" type="button" disabled>翠龍貨テスト付与 +100</button>
+          <button id="devShopGrant1000Btn" type="button" disabled>翠龍貨テスト付与 +1000</button>
+        </div>
+        <button id="devShopResetClaimedBtn" class="menu-wide-btn" type="button" disabled>初回龍玉受取リセット（Lv1〜10）</button>
+        <button id="devShopOpenBtn" class="menu-wide-btn" type="button" disabled>専用交換所を直接オープン</button>
+        <button id="devShopResetStockBtn" class="menu-wide-btn" type="button" disabled>交換所在庫リセット</button>
+        <p id="devShopStatus" class="menu-note" aria-live="polite"></p>
+      </div>
       <div class="opt-section" aria-label="3色珠テスト">
         <h3>① 3色珠テスト</h3>
         <div class="opt-row">
@@ -1663,6 +1679,7 @@
         </div>
       </details>
     </section>
+    </div>
   </div>
 </div>
 
@@ -1696,6 +1713,7 @@
     <div class="em-actions">
       <button id="emergencyRecommendBtn" class="em-recommend" type="button">おすすめ編成（属性有利）</button>
       <button id="emergencyClearBtn" class="em-clear-all" type="button">全枠クリア</button>
+      <button id="emergencyShopOpenBtn" class="em-shop-open" type="button">翠龍貨交換所</button>
     </div>
     <p class="em-validation" id="emergencyValidation" aria-live="polite"></p>
     <p class="em-target-note">各隊の狙い部位を指定できます。※本体は前哨でHP30%まで</p>
@@ -1788,10 +1806,37 @@
       <div class="em-result-graph" id="emergencyResultGraph"
         aria-label="4隊の貢献ダメージ"></div>
       <p class="em-result-note" id="emergencyResultNote"></p>
-      <p class="em-result-reward" id="emergencyResultReward"></p>
+      <div class="em-result-reward" id="emergencyResultReward" aria-live="polite"></div>
     </div>
     <div class="em-result-foot">
+      <button id="emergencyResultShopBtn" type="button">交換所へ</button>
       <button id="emergencyResultHomeBtn" type="button">ホームへ戻る</button>
+    </div>
+  </div>
+</div>
+
+<!-- 緊急ミッション専用交換所（Ver.1.2 Phase 2C）：
+     flex＋safe-area、所持翠龍貨＋閉じるヘッダー固定・中身だけ
+     スクロール。通貨はCSS/SVG、相棒顔.m-slot非使用（5.29）、
+     追加画像ゼロ。検証中はオーバーライドウォレットのみ更新 -->
+<div id="emergencyShop" role="dialog" aria-modal="true"
+  aria-label="翠龍貨交換所" hidden>
+  <div class="em-shop-card">
+    <div class="em-shop-head">
+      <div class="em-shop-title">
+        <h2>翠龍貨交換所</h2>
+        <p>紅蓮の古龍の討伐報酬と交換できます</p>
+      </div>
+      <div class="em-shop-wallet" aria-live="polite">
+        <span class="em-emerald-coin" aria-hidden="true"><i></i></span>
+        <span>所持 <b id="emergencyShopCoins">0</b></span>
+      </div>
+      <button id="emergencyShopCloseBtn" class="em-close" type="button"
+        aria-label="交換所を閉じる">✕</button>
+    </div>
+    <div class="em-shop-scroll" id="emergencyShopScroll">
+      <p class="em-shop-status" id="emergencyShopStatus" aria-live="polite"></p>
+      <div id="emergencyShopList"></div>
     </div>
   </div>
 </div>
@@ -1886,12 +1931,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-30-106" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-30-106" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-30-106" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-30-106" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-30-106" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-30-106" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-30-107" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-30-107" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-30-107" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-30-107" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-30-107" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-30-107" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -2612,6 +2657,43 @@ ctx.save.normalizeEmergency = function normalizeEmergency(raw, inventory, partyI
   return out;
 };
 
+/* 翠龍貨・初回龍玉・交換所在庫（Ver.1.2 Phase 2C）：
+   トップレベル3フィールドで管理し、スリープ保存へ入れない。
+   既存セーブ欠損は0／[]／{}へ補完。受取Lvは1〜10の重複なし
+   昇順、在庫はdata.js EMERGENCY_SHOPの実在IDだけを上限内へ
+   正規化する。検証用ウォレットにも同じ正規化を使う */
+ctx.save.normalizeEmergencyRewardFields =
+function normalizeEmergencyRewardFields(target, raw) {
+  var out = (target && typeof target === "object") ? target : {};
+  var src = (raw && typeof raw === "object") ? raw : out;
+  var coins = Number(src.emergencyCoins);
+  out.emergencyCoins = isFinite(coins)
+    ? Math.max(0, Math.floor(coins)) : 0;
+  var claimed = [];
+  if (Array.isArray(src.emergencyRainbowClaimedLvs)) {
+    src.emergencyRainbowClaimedLvs.forEach(function (value) {
+      var lv = Math.floor(Number(value));
+      if (lv >= 1 && lv <= 10 && claimed.indexOf(lv) < 0) {
+        claimed.push(lv);
+      }
+    });
+  }
+  claimed.sort(function (a, b) { return a - b; });
+  out.emergencyRainbowClaimedLvs = claimed;
+  var stock = {};
+  var rawStock = (src.emergencyShopStock &&
+    typeof src.emergencyShopStock === "object")
+    ? src.emergencyShopStock : {};
+  (D.EMERGENCY_SHOP || []).forEach(function (item) {
+    var n = Math.floor(Number(rawStock[item.id]));
+    if (!isFinite(n) || n <= 0) return;
+    if (typeof item.limit === "number") n = Math.min(item.limit, n);
+    if (n > 0) stock[item.id] = n;
+  });
+  out.emergencyShopStock = stock;
+  return out;
+};
+
 ctx.save.initialSaveData = function initialSaveData() {
   var inventory = {};
   ctx.save.INITIAL_PARTY.forEach(function (id) {
@@ -2655,6 +2737,10 @@ ctx.save.initialSaveData = function initialSaveData() {
            /* 緊急ミッション（Ver.1.2 Phase 2A）：発生状態・天井・
               余剰15枠配属。スリープ保存側には入れない */
            emergency: ctx.save.defaultEmergency(),
+           /* 翠龍貨・Lv1〜10初回龍玉受取・専用交換所在庫
+              （Ver.1.2 Phase 2C。スリープ保存不投入） */
+           emergencyCoins: 0, emergencyRainbowClaimedLvs: [],
+           emergencyShopStock: {},
            awakened: {}, coins: 0,
            rank: 1, exp: 0, expNext: 150,
            boxDropV2Migrated: true,
@@ -2800,6 +2886,7 @@ ctx.save.sanitizeSaveData = function sanitizeSaveData(raw) {
     });
     data.ptmRainbowClaimedFloors.sort(function (a, b) { return a - b; });
   }
+  ctx.save.normalizeEmergencyRewardFields(data, raw);
   data.area4ClearStoryDone = raw.area4ClearStoryDone === true;
   data.area4RainbowGiftClaimed = raw.area4RainbowGiftClaimed === true;
   data.ch1EndingDone = raw.ch1EndingDone === true;
@@ -2941,6 +3028,11 @@ ctx.save.devRestoreSaveState = function devRestoreSaveState() {
     hpMult: 1, timeSec: 120, skipVanguard: false, allyMult: 1
   };
   ctx.state.emergencyResultPreview = false;
+  /* Phase 2C検証ウォレット・交換所も復元時に破棄する */
+  ctx.state.emergencyDevWallet = null;
+  ctx.state.emergencyShopDevMode = false;
+  var emergencyShop = document.getElementById("emergencyShop");
+  if (emergencyShop) emergencyShop.hidden = true;
   ctx.state.emergencyDevProfiles = {};
   ctx.state.emergencyReconcileNotice = 0;
   if (!bak) return;
@@ -3158,6 +3250,7 @@ ctx.save.persistSave = function persistSave() {
   ctx.save.saveData.emergency =
     ctx.save.normalizeEmergency(ctx.save.saveData.emergency);
   ctx.save.normalizeRainbowFields(); // 龍玉／引換券／実績を保存前に正規化
+  ctx.save.normalizeEmergencyRewardFields(ctx.save.saveData);
   try { localStorage.setItem(ctx.save.SAVE_KEY, JSON.stringify(ctx.save.saveData)); }
   catch (e) { /* 保存できなくてもゲームは止めない */ }
 };
@@ -4118,7 +4211,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-30-106";
+  var VERSION = "2026-12-30-107";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は

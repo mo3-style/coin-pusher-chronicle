@@ -3708,8 +3708,9 @@ function makeCoinMats(key, base, ring, emblem, side, tint) {
   coinMats[key] = [sideM, face, face];
   coinFaceMats[key] = face;
 }
-// コインは基本すべて銀。金コインや色付きコインは出さない
+// 通常コインはすべて銀。翠龍貨だけ討伐報酬専用の緑Canvas面を使う
 makeCoinMats("silver", ["#f4f6f8","#c9d1d9","#8d99a6"], "#7e8b99", "#9fb0c0", "#b8c2cc", 0xffffff);
+makeCoinMats("emerald", ["#d9ffe8","#35d67f","#087a45"], "#d7ffe4", "#064e32", "#15965c", 0xffffff);
 /* 銀ドラゴンの浮き彫り画像を読み込んで表裏に貼る。
    読み込み前／失敗時は上の描画テクスチャのまま表示される */
 (function loadCoinFaces() {
@@ -3964,16 +3965,17 @@ guide.visible = false; scene.add(guide);
 })();
 
 /* ================= 配置・投入 ================= */
-function spawnCoin(x, y, z, tilt) {
-  var mesh = new THREE.Mesh(coinGeo, coinMats.silver); // 投下も初期配置もすべて銀
+function spawnCoin(x, y, z, tilt, color) {
+  var coinColor = color === "emerald" ? "emerald" : "silver";
+  var mesh = new THREE.Mesh(coinGeo, coinMats[coinColor]);
   mesh.castShadow = true; mesh.receiveShadow = true;
   scene.add(mesh);
   var q = tilt
     ? qMul(qFromAxisAngle(1,0,0,(Math.random()-0.5)*tilt),
            qFromAxisAngle(0,0,1,(Math.random()-0.5)*tilt))
     : qFromAxisAngle(0,1,0, Math.random()*Math.PI*2);
-  var b = makeBody("coin", x, y, z, q, mesh);
-  b.color = "silver";
+  var b = makeBody("coin", x, y, z, q, mesh, coinColor);
+  b.color = coinColor;
   return b;
 }
 function spawnBox(x, y, z) {
@@ -4421,9 +4423,9 @@ function landingPoint(jx, z) {
   }
   return screenPointForWorld(jx, support + P.thick / 2 + 0.38, z);
 }
-function spawnDroppedCoin(jx, z, worldY, vy) {
+function spawnDroppedCoin(jx, z, worldY, vy, color) {
   releaseUpperGuard(); // 新規コインが上段へ来たら通常物理へ切り替える
-  var b2 = spawnCoin(jx, worldY, z, 0); // すべて銀
+  var b2 = spawnCoin(jx, worldY, z, 0, color);
   /* ごく微小な傾き揺らぎ（約2度）で、同じ場所へのタワー積みを崩す */
   b2.q = qMul(qFromAxisAngle(1, 0, 0, (Math.random() - 0.5) * 0.07),
               qMul(qFromAxisAngle(0, 0, 1, (Math.random() - 0.5) * 0.07), b2.q));

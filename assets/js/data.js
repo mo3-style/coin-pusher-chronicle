@@ -804,38 +804,63 @@ var EMERGENCY_BOSS = {
 /* 2回目以降の発生条件：通常クエストクリア時30%＋天井5回
    （4回連続未発生なら5回目で確定発生、発生時に天井リセット） */
 var EMERGENCY_SPAWN = { rate: 0.30, ceiling: 5 };
-/* ===== 緊急ミッション本戦数値（Ver.1.2 Phase 2B・一元管理） =====
-   k = lv - 1（lv 1〜99）。Phase 2D の最終バランス調整は
-   ここの係数だけを変更する（Ver.-106でHP・カウント・前哨倍率を
-   同時設計）。本体HP = 60000 + 6000k + 440k^2（Lv1 60000／
-   Lv5 91040／Lv10 149640／Lv99 4873760）、両腕HP =
-   round(本体HP×0.30)（Lv1 各18000・総96000／Lv5 各27312・
-   総145664／Lv10 各44892・総239424／Lv99 各1462128・
-   総7798016）、
-   本体ATK = round(680 + 9k + 0.03k^2)、両腕ATK = round(本体×0.75)。
-   緊急限定カウントは初期 左腕65／本体100／右腕135、再チャージ
-   他生存最大残+60（腕）／+70（本体）。PVスタジオの25/50/75・
-   +24/+28とは完全分離し、HP引上げ時はカウント・ATKと同時設計
-   すること（5.33）。
-   前哨ダメージ = Σ(実覚醒 effAtk × 属性倍率) × allyDamageRate。
-   前哨で本体は max(1, ceil(本体最大HP×allyBodyFloorRate)) 未満へ
-   減らさず、トドメは必ずプレイヤーへ渡す。部位破壊で本体被
-   ダメージ +partBreakBonusRate／腕（最大+0.60）。前哨破壊は
-   封印＋倍率＋決戦開始時ゲージ+partBreakGaugeBonusのみ、
-   BOX確定＋銀コイン partBreakCoinBonus 枚は決戦中プレイヤー
-   破壊限定（-105ボーナス分離） */
+/* ===== 緊急ミッション本戦数値（Ver.1.2 Phase 2C・一元管理） =====
+   k = lv - 1（lv 1〜99）。脱・5本指連打ループ新バランス：
+   本体HP = 25000 + 2000k + 80k^2（Lv1 25000／Lv5 34280／
+   Lv10 49480／Lv99 989320）、両腕HP = round(本体HP×0.30)
+   （Lv1 各7500・総40000／Lv5 各10284・総54848／Lv10 各14844・
+   総79168／Lv99 各296796・総1582912）、本体ATK =
+   round(620 + 18k + 0.05k^2)（Lv1 620／Lv5 693／Lv10 786／
+   Lv99 2864）、両腕ATK = round(本体×0.75)。
+   緊急限定カウントは初期 左腕25／本体40／右腕55、再チャージ
+   他生存最大残+25（腕）／+35（本体）。PVスタジオの25/50/75・
+   +24/+28とは完全分離し、HP・カウント・ATK・前哨倍率は
+   同時設計すること（5.33）。
+   前哨ダメージ = Σ(実覚醒 effAtk × 属性倍率) × allyDamageRate
+   （1.8）。前哨で本体は max(1, ceil(本体最大HP×
+   allyBodyFloorRate)) 未満へ減らさず、トドメは必ずプレイヤー
+   へ渡す。部位破壊で本体被ダメージ +partBreakBonusRate／腕
+   （最大+0.60）。前哨破壊は封印＋倍率＋決戦開始時ゲージ
+   +partBreakGaugeBonusのみ、BOX確定＋銀コイン
+   partBreakCoinBonus 枚は決戦中プレイヤー破壊限定。
+   翠龍貨はLv1〜10基本30+10k（累計750）、Lv11以降
+   120+5(lv-10)（Lv99 565）、実際に破壊した腕1本につき+5。
+   Lv1〜10初回討伐の龍玉は300個（表示龍玉・内部rainbow）。
+   専用交換所の単価・上限もここで一元管理する（5.34） */
 var EMERGENCY_RAID = {
-  bodyHpBase: 60000, bodyHpPerLv: 6000, bodyHpQuad: 440,
+  bodyHpBase: 25000, bodyHpPerLv: 2000, bodyHpQuad: 80,
   armHpRate: 0.30,
-  bodyAtkBase: 680, bodyAtkPerLv: 9, bodyAtkQuad: 0.03,
+  bodyAtkBase: 620, bodyAtkPerLv: 18, bodyAtkQuad: 0.05,
   armAtkRate: 0.75,
-  allyDamageRate: 4.0, allyBodyFloorRate: 0.30,
+  allyDamageRate: 1.8, allyBodyFloorRate: 0.30,
   timeLimitSec: 120,
   partBreakBonusRate: 0.30,
   partBreakCoinBonus: 6, partBreakGaugeBonus: 2,
-  turnLeftArm: 65, turnBody: 100, turnRightArm: 135,
-  rechargeArm: 60, rechargeBody: 70
+  turnLeftArm: 25, turnBody: 40, turnRightArm: 55,
+  rechargeArm: 25, rechargeBody: 35,
+  rewardBaseLv1: 30, rewardBasePerLv: 10,
+  rewardBaseLv10: 120, rewardBaseAfterLv10PerLv: 5,
+  rewardPartBreak: 5,
+  firstClearRainbow: 300, firstClearRainbowMaxLv: 10,
+  rewardVisualMax: 25
 };
+var EMERGENCY_SHOP = [
+  { id: "leviard", kind: "monster", price: 600, limit: 3 },
+  { id: "volgadra", kind: "monster", price: 600, limit: 3 },
+  { id: "lunafenrir", kind: "monster", price: 600, limit: 3 },
+  { id: "treantlord", kind: "monster", price: 300, limit: 5 },
+  { id: "sphinxa", kind: "monster", price: 300, limit: 5 },
+  { id: "raijinger", kind: "monster", price: 300, limit: 5 },
+  { id: "kinoking", kind: "monster", price: 120, limit: 5 },
+  { id: "dryad", kind: "monster", price: 120, limit: 5 },
+  { id: "scarabeus", kind: "monster", price: 120, limit: 5 },
+  { id: "anubion", kind: "monster", price: 120, limit: 5 },
+  { id: "valkyria", kind: "monster", price: 120, limit: 5 },
+  { id: "thunderdrake", kind: "monster", price: 120, limit: 5 },
+  { id: "deathknight", kind: "monster", price: 120, limit: 5 },
+  { id: "chaoswitch", kind: "monster", price: 120, limit: 5 },
+  { id: "gachaTickets", kind: "ticket", price: 20, limit: null }
+];
 /* 相棒2・3隊目の名前プリセット候補（脱<input>カスタム用） */
 var ALLY_NAME_PRESETS = ["アレス", "ミラ", "レオ", "カイ", "ルナ",
   "ソラ", "ハル", "リク", "ユキ", "ジン"];
@@ -916,6 +941,7 @@ window.CPC.DATA = {
   EMERGENCY_BOSS: EMERGENCY_BOSS,
   EMERGENCY_SPAWN: EMERGENCY_SPAWN,
   EMERGENCY_RAID: EMERGENCY_RAID,
+  EMERGENCY_SHOP: EMERGENCY_SHOP,
   ALLY_NAME_PRESETS: ALLY_NAME_PRESETS,
   PTM_GIMMICK_INFO: PTM_GIMMICK_INFO,
   PTM_ICONS: PTM_ICONS,

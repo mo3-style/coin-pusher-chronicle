@@ -7806,3 +7806,222 @@
       animation:none; }
     .em-result-bar i { transition:none; }
   }
+
+  /* ===== Ver.1.2 Phase 2C：翠龍貨・交換所・UI固定 ===== */
+  .em-emerald-coin { position:relative; flex:none; display:inline-grid;
+    place-items:center; width:24px; height:24px; border-radius:50%;
+    vertical-align:-6px;
+    background:radial-gradient(circle at 34% 28%, #eafff1,
+      #65e89b 42%, #15965c 72%, #075c36);
+    border:2px solid #d7ffe4;
+    box-shadow:inset 0 0 0 2px rgba(6,78,50,.55),
+      0 2px 7px rgba(0,0,0,.45); }
+  .em-emerald-coin i { width:11px; height:11px; display:block;
+    background:#eafff1;
+    clip-path:polygon(50% 0,62% 36%,100% 50%,62% 64%,50% 100%,
+      38% 64%,0 50%,38% 36%); }
+  .em-actions { flex-wrap:wrap; }
+  .em-shop-open { flex:1 1 100%; min-height:44px; cursor:pointer;
+    font-family:inherit; font-size:14.5px; font-weight:900;
+    color:#eafff1; border-radius:13px; border:2.5px solid #8ff0b5;
+    background:linear-gradient(180deg,#15965c,#087a45 58%,#054d2d);
+    box-shadow:0 4px 0 #032d1a, inset 0 1px 0 rgba(255,255,255,.55);
+    touch-action:manipulation; }
+  .em-shop-open:active { transform:translateY(2px) scale(.99);
+    filter:brightness(1.14); }
+  .em-result-reward { border-style:solid;
+    border-color:rgba(101,232,155,.75);
+    background:linear-gradient(180deg,rgba(8,82,48,.55),
+      rgba(8,5,3,.58)); }
+  .em-reward-main { display:flex; align-items:center; gap:8px;
+    font-size:19px; font-weight:900; color:#eafff1; }
+  .em-reward-main b { color:#65e89b; font-size:23px;
+    font-variant-numeric:tabular-nums; }
+  .em-reward-detail { margin-top:3px; font-size:13px;
+    font-weight:800; color:#d9ffe8;
+    font-variant-numeric:tabular-nums; }
+  .em-reward-rainbow { margin-top:8px; padding:7px 10px;
+    border-radius:99px; text-align:center; font-weight:900;
+    color:#5c0a0a; background:linear-gradient(90deg,#fff3b0,
+      #ffd75e,#aee3ff); border:1.5px solid #fff; }
+  .em-result-foot { display:flex; gap:9px; }
+  #emergencyResultShopBtn { flex:1; min-height:54px;
+    font-family:inherit; font-size:16px; font-weight:900;
+    letter-spacing:.05em; color:#eafff1; border-radius:14px;
+    border:2.5px solid #8ff0b5; cursor:pointer;
+    background:linear-gradient(180deg,#15965c,#087a45 58%,#054d2d);
+    box-shadow:0 4px 0 #032d1a, inset 0 1px 0 rgba(255,255,255,.55);
+    touch-action:manipulation; }
+  #emergencyResultHomeBtn { flex:1.25; width:auto; }
+  #emergencyResultShopBtn:active {
+    transform:translateY(2px) scale(.99); filter:brightness(1.14); }
+
+  /* 専用交換所：ヘッダー固定・中身だけスクロール（5.32/5.34） */
+  #emergencyShop { position:fixed; inset:0; z-index:45;
+    display:flex; justify-content:center; align-items:stretch;
+    box-sizing:border-box; background:rgba(4,24,15,.76);
+    backdrop-filter:blur(3px);
+    padding:max(10px, env(safe-area-inset-top, 0px)) 10px
+      max(10px, env(safe-area-inset-bottom, 0px),
+        var(--bottom-padding, 0px)); }
+  #emergencyShop[hidden] { display:none; }
+  .em-shop-card { display:flex; flex-direction:column;
+    width:min(560px,100%); max-height:100%; min-height:0;
+    overflow:hidden; box-sizing:border-box; border-radius:18px;
+    color:#eafff1; border:3px solid #35d67f;
+    background:linear-gradient(180deg,#123d29,#0a2a1c 36%,#061a11);
+    box-shadow:0 22px 60px rgba(0,0,0,.72),
+      inset 0 1px 0 rgba(255,255,255,.35); }
+  .em-shop-head { flex:none; display:flex; align-items:center;
+    gap:8px; padding:13px 12px 11px;
+    border-bottom:1.5px solid rgba(101,232,155,.45);
+    background:rgba(3,31,19,.48); }
+  .em-shop-title { flex:1 1 auto; min-width:0; }
+  .em-shop-title h2 { margin:0; font-size:21px; font-weight:900;
+    letter-spacing:.05em; color:#fff;
+    text-shadow:0 2px 0 rgba(0,0,0,.85); white-space:nowrap; }
+  .em-shop-title p { margin:2px 0 0; font-size:11.5px;
+    font-weight:800; color:#b9f4cf; line-height:1.35; }
+  .em-shop-wallet { flex:none; display:flex; align-items:center;
+    gap:6px; padding:6px 10px; border-radius:99px;
+    font-size:13px; font-weight:900; color:#eafff1;
+    background:rgba(3,31,19,.72);
+    border:1.5px solid rgba(143,240,181,.8);
+    font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .em-shop-wallet b { color:#65e89b; font-size:16px; }
+  .em-shop-scroll { flex:1 1 auto; min-height:0; overflow-y:auto;
+    overflow-x:hidden; padding:10px 12px 14px; box-sizing:border-box;
+    scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  .em-shop-scroll::-webkit-scrollbar { display:none; }
+  .em-shop-status { margin:0 2px 10px; font-size:12.5px;
+    font-weight:800; line-height:1.5; color:#d9ffe8;
+    overflow-wrap:break-word; }
+  .em-shop-group { margin-top:14px; }
+  .em-shop-group:first-of-type { margin-top:2px; }
+  .em-shop-group h3 { margin:0 2px 8px; font-size:15px;
+    font-weight:900; letter-spacing:.08em; color:#8ff0b5; }
+  .em-shop-grid { display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+  .em-shop-item { min-width:0; display:flex; flex-direction:column;
+    align-items:center; padding:9px 7px 8px; border-radius:14px;
+    text-align:center; background:rgba(255,255,255,.07);
+    border:1.5px solid rgba(143,240,181,.42);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.16); }
+  .em-shop-item.sold-out { opacity:.62; }
+  .em-shop-visual { width:min(92px,100%); aspect-ratio:1;
+    display:grid; place-items:center; }
+  .em-shop-visual .mon-card { width:100%; height:100%; }
+  .em-shop-ticket { width:78px; height:78px; display:grid;
+    place-items:center; border-radius:16px; transform:rotate(-5deg);
+    color:#5c3a02; background:linear-gradient(145deg,#fff3b0,
+      #f2c94c 58%,#d99a16); border:3px dashed #fff3d0;
+    box-shadow:0 8px 18px rgba(0,0,0,.45); }
+  .em-shop-ticket i { font-style:normal; font-size:34px;
+    font-weight:900; }
+  .em-shop-name { margin-top:7px; max-width:100%; font-size:14px;
+    font-weight:900; color:#fff; white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis; }
+  .em-shop-meta, .em-shop-owned, .em-shop-limit {
+    margin-top:2px; font-size:11.5px; font-weight:800;
+    line-height:1.35; color:#b9f4cf;
+    font-variant-numeric:tabular-nums; }
+  .em-shop-owned { color:#fff; }
+  .em-shop-limit { color:#ffe9a8; }
+  .em-shop-buy { width:100%; min-height:48px; margin-top:auto;
+    padding:5px 4px; cursor:pointer; font-family:inherit;
+    display:flex; align-items:center; justify-content:center;
+    flex-wrap:wrap; gap:3px 5px; border-radius:12px;
+    font-size:16px; font-weight:900; color:#eafff1;
+    border:2px solid #8ff0b5;
+    background:linear-gradient(180deg,#15965c,#087a45 58%,#054d2d);
+    box-shadow:0 3px 0 #032d1a, inset 0 1px 0 rgba(255,255,255,.5);
+    font-variant-numeric:tabular-nums; touch-action:manipulation; }
+  .em-shop-buy .em-emerald-coin { width:21px; height:21px;
+    vertical-align:0; }
+  .em-shop-buy small { flex:1 1 100%; font-size:10.5px;
+    line-height:1; color:#d9ffe8; }
+  .em-shop-buy:active:not(:disabled) {
+    transform:translateY(2px) scale(.98); filter:brightness(1.15); }
+  .em-shop-buy:disabled { opacity:.48; cursor:default;
+    filter:grayscale(.45); }
+  @media (max-width:430px) {
+    .em-shop-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .em-shop-title h2 { font-size:19px; }
+    .em-shop-wallet { padding:5px 8px; font-size:12px; }
+  }
+
+  /* メニュー：見出し＋×＋タブ固定、中身だけスクロール */
+  #menuModal { padding:max(12px, env(safe-area-inset-top, 0px)) 12px
+      max(12px, env(safe-area-inset-bottom, 0px),
+        var(--bottom-padding, 0px)); box-sizing:border-box; }
+  #menuModal.open { display:flex; align-items:center;
+    justify-content:center; }
+  #menuModal .menu-card { display:flex; flex-direction:column;
+    width:min(430px,100%); height:min(90dvh,100%); max-height:100%;
+    min-height:0; overflow:hidden; padding:0; box-sizing:border-box; }
+  #menuModal .menu-head { flex:none; margin:0;
+    padding:16px 18px 9px; }
+  #menuModal .menu-tabs { flex:none; display:flex;
+    grid-template-columns:none; gap:6px; margin:0 18px 11px;
+    padding:4px; border-radius:14px;
+    background:rgba(10,16,36,.55);
+    border:2px solid rgba(188,214,255,.35); box-shadow:none; }
+  #menuModal .menu-tabs button { flex:1; min-height:42px;
+    padding:4px 2px; border-radius:10px; font-size:15px;
+    letter-spacing:.1em; color:#bcd6ff; background:transparent;
+    border:2px solid transparent; display:block; }
+  #menuModal .menu-tabs button.active { color:#3a2c05;
+    border-color:#ffe9b0;
+    background:linear-gradient(180deg,#ffe9b0,#f2c94c 55%,#d9a83c);
+    box-shadow:0 3px 10px rgba(0,0,0,.4),
+      inset 0 2px 2px rgba(255,255,255,.8); }
+  #menuModal .menu-scroll { flex:1 1 auto; min-height:0;
+    overflow-y:auto; overflow-x:hidden; padding:0 18px 14px;
+    box-sizing:border-box; scrollbar-width:none;
+    -webkit-overflow-scrolling:touch; }
+  #menuModal .menu-scroll::-webkit-scrollbar { display:none; }
+
+  /* 総動員リレー突撃：HPバー3本・カウントを避けて盤面側へ。
+     上端max(230px,34dvh)、全体縦約190pxへ圧縮する */
+  #emergencyVanguard { display:grid; place-items:start center;
+    box-sizing:border-box;
+    padding-top:max(230px, 34dvh); }
+  .em-vg-band { top:calc(max(230px, 34dvh) + 2px); height:186px; }
+  .em-vg-slash { top:calc(max(230px, 34dvh) + 95px); height:150px; }
+  .em-vg-inner { width:min(540px,96vw); height:190px;
+    padding:5px 8px 4px; }
+  .em-vg-head { gap:8px; height:44px; }
+  .em-vg-face { width:44px; height:44px; border-width:2.5px; }
+  .em-vg-team { font-size:clamp(24px,7vw,28px); line-height:1.05; }
+  .em-vg-speech { margin-top:2px; padding:1px 9px;
+    font-size:11.5px; line-height:1.25; }
+  .em-vg-sub { margin-top:2px; height:14px; font-size:11.5px;
+    line-height:14px; white-space:nowrap; overflow:hidden;
+    text-overflow:ellipsis; }
+  .em-vg-mons { margin-top:2px; height:88px; }
+  .em-vg-mon { height:88px; justify-content:flex-end; }
+  .em-vg-mon img { height:84px; max-height:84px; }
+  .em-vg-mon-name { margin-top:-15px; position:relative; z-index:1; }
+  .em-vg-damage { margin-top:1px; min-height:32px; height:32px;
+    font-size:28px; line-height:32px; }
+  .em-vg-skip { position:absolute; right:8px; bottom:1px;
+    margin:0; font-size:10px; }
+  @media (max-width:380px) {
+    .em-vg-face { width:44px; height:44px; }
+    .em-vg-speech { font-size:11px; }
+    .em-vg-mon img { height:84px; max-height:84px; }
+    .em-vg-mon-name { font-size:9.5px; padding:1px 3px; }
+  }
+
+  /* 古龍の塔ロビー：ヘッダー固定・中身スクロール・出発下部固定。
+     IDとptm.js結線は不変、下部ナビの上へフッターを置く */
+  #ptmLobbyScreen .ptm-inner { overflow:hidden;
+    padding-bottom:calc(var(--bottom-nav-h) + 8px); }
+  #ptmLobbyScreen .ptm-head { flex:none; }
+  .ptm-lobby-scroll { flex:1 1 auto; min-height:0;
+    display:flex; flex-direction:column; gap:7px;
+    overflow-y:auto; overflow-x:hidden; scrollbar-width:none;
+    -webkit-overflow-scrolling:touch; }
+  .ptm-lobby-scroll::-webkit-scrollbar { display:none; }
+  .ptm-lobby-foot { flex:none; display:flex; flex-direction:column;
+    gap:5px; padding-top:2px; }

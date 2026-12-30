@@ -78,6 +78,8 @@ ctx.ui.selectMenuTab = function selectMenuTab(name) {
     }
   });
   ctx.state.menuTab = name;
+  var scroll = document.getElementById("menuScroll");
+  if (scroll) scroll.scrollTop = 0;
 };
 
 /* メニュー内の確認パネル（やり直し・中断・珠進捗リセット用。
@@ -90,8 +92,8 @@ ctx.ui.askMenuConfirm = function askMenuConfirm(title, body, okLabel, fn) {
   document.getElementById("menuConfirmOk").textContent = okLabel || "実行する";
   ctx.state.menuConfirmFn = fn;
   box.hidden = false;
-  var card = box.closest(".menu-card");
-  if (card) card.scrollTop = 0;
+  var scroll = document.getElementById("menuScroll");
+  if (scroll) scroll.scrollTop = 0;
 };
 
 ctx.ui.hideMenuConfirm = function hideMenuConfirm() {
@@ -331,8 +333,8 @@ ctx.ui.openMenuModal = function openMenuModal() {
   ctx.ui.syncMenuState();
   ctx.ui.setInputsEnabled(el, true); /* 開くときのみ有効化（Ver.-85） */
   el.classList.add("open");
-  var card = el.querySelector(".menu-card");
-  if (card) card.scrollTop = 0;
+  var scroll = document.getElementById("menuScroll");
+  if (scroll) scroll.scrollTop = 0;
 };
 
 /* skipResume=true は撤退・やり直し・データ初期化など、閉じた後に
@@ -5558,6 +5560,8 @@ function reconcileEmergencyAssignments() {
       /* 非検証時の残留オーバーライド破棄・初期化 */
       ctx.state.emergencyDevOverride = null;
       ctx.state.emergencyDevSpareBonusMode = 0;
+      ctx.state.emergencyDevWallet = null;
+      ctx.state.emergencyShopDevMode = false;
       ctx.state.emergencyDevProfiles = {};
       ctx.state.emergencyReconcileNotice = 0;
     }
@@ -5849,6 +5853,12 @@ ctx.ui.renderEmergencyScreen = function renderEmergencyScreen() {
     (elem.color || "#888") + '">' + (elem.label || "") + '属性</span>' +
     '<span class="em-boss-lv">Lv' + em.lv + '</span>' +
     '<span class="em-boss-sub">配属 ' + filled + '／15枠</span>';
+  var shopBtn = document.getElementById("emergencyShopOpenBtn");
+  if (shopBtn) {
+    shopBtn.textContent = "翠龍貨交換所（所持" +
+      ctx.battle.fmtNum(
+        ctx.ui.effectiveEmergencyWallet().emergencyCoins) + "）";
+  }
   var relayLabels = profiles.map(function (p) { return p.teamName; })
     .concat(["あなた"]);
   var doneCount = Math.max(0, boss.relayTotal - em.relayLeft);
@@ -6370,6 +6380,286 @@ ctx.ui.devEmergencyToggleBonus = function devEmergencyToggleBonus() {
   ctx.ui.syncMenuState();
 };
 
+/* ===== 翠龍貨ウォレット・専用交換所（Ver.1.2 Phase 2C） =====
+   通常はトップレベルセーブ、検証中はメモリ上の
+   emergencyDevWallet のみを更新する。検証ウォレットは実セーブの
+   現在値から複製して開始し、翠龍貨・初回龍玉受取・在庫・
+   モンスター所持数・引換券・龍玉のどれも本番へ書き戻さない。
+   devRestore／非検証時の残留掃除で破棄する（5.32/5.34） */
+ctx.state.emergencyDevWallet = null;
+ctx.state.emergencyShopDevMode = false;
+ctx.ui.emergencyShopItem = function emergencyShopItem(id) {
+  var found = null;
+  (D.EMERGENCY_SHOP || []).forEach(function (item) {
+    if (item.id === id) found = item;
+  });
+  return found;
+};
+ctx.ui.normalizeEmergencyWallet =
+function normalizeEmergencyWallet(wallet) {
+  var out = (wallet && typeof wallet === "object") ? wallet : {};
+  ctx.save.normalizeEmergencyRewardFields(out);
+  ["rainbowCoins", "gachaTickets"].forEach(function (key) {
+    var n = Number(out[key]);
+    out[key] = isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  });
+  if (!out.inventoryCounts ||
+      typeof out.inventoryCounts !== "object") {
+    out.inventoryCounts = {};
+  }
+  (D.EMERGENCY_SHOP || []).forEach(function (item) {
+    if (item.kind !== "monster") return;
+    var n = Math.floor(Number(out.inventoryCounts[item.id]));
+    out.inventoryCounts[item.id] =
+      isFinite(n) ? Math.max(0, n) : 0;
+  });
+  return out;
+};
+ctx.ui.ensureEmergencyDevWallet =
+function ensureEmergencyDevWallet() {
+  if (ctx.state.emergencyDevWallet) {
+    return ctx.ui.normalizeEmergencyWallet(
+      ctx.state.emergencyDevWallet);
+  }
+  var sd = ctx.save.saveData || {};
+  ctx.save.normalizeEmergencyRewardFields(sd);
+  ctx.save.normalizeRainbowFields();
+  var wallet = {
+    emergencyCoins: sd.emergencyCoins,
+    emergencyRainbowClaimedLvs:
+      sd.emergencyRainbowClaimedLvs.slice(),
+    emergencyShopStock: JSON.parse(JSON.stringify(
+      sd.emergencyShopStock || {})),
+    rainbowCoins: sd.rainbowCoins,
+    gachaTickets: sd.gachaTickets,
+    inventoryCounts: {}
+  };
+  (D.EMERGENCY_SHOP || []).forEach(function (item) {
+    if (item.kind === "monster") {
+      wallet.inventoryCounts[item.id] =
+        ctx.save.realOwnedCount(item.id);
+    }
+  });
+  ctx.state.emergencyDevWallet =
+    ctx.ui.normalizeEmergencyWallet(wallet);
+  return ctx.state.emergencyDevWallet;
+};
+ctx.ui.emergencyWalletDevMode = function emergencyWalletDevMode() {
+  return !!ctx.state.emergencyShopDevMode ||
+    ctx.ui.emergencyDevActive();
+};
+ctx.ui.effectiveEmergencyWallet =
+function effectiveEmergencyWallet(forceDev) {
+  if (forceDev || ctx.ui.emergencyWalletDevMode()) {
+    return ctx.ui.ensureEmergencyDevWallet();
+  }
+  var sd = ctx.save.saveData;
+  ctx.save.normalizeEmergencyRewardFields(sd);
+  ctx.save.normalizeRainbowFields();
+  return sd;
+};
+ctx.ui.emergencyShopOwnedCount =
+function emergencyShopOwnedCount(item, wallet, dev) {
+  if (!item) return 0;
+  if (item.kind === "ticket") return wallet.gachaTickets || 0;
+  return dev
+    ? ((wallet.inventoryCounts || {})[item.id] || 0)
+    : ctx.save.realOwnedCount(item.id);
+};
+/* 交換処理：翠龍貨不足・上限到達では何も変更しない。
+   モンスターはcount加算（未所持は新規加入）、引換券は
+   gachaTickets加算。検証時はウォレット内だけで完結する */
+ctx.ui.exchangeEmergencyShopItem =
+function exchangeEmergencyShopItem(id) {
+  var item = ctx.ui.emergencyShopItem(id);
+  if (!item) return { ok: false, error: "交換対象が見つかりません" };
+  var dev = ctx.ui.emergencyWalletDevMode();
+  var wallet = ctx.ui.effectiveEmergencyWallet(dev);
+  if (dev) ctx.ui.normalizeEmergencyWallet(wallet);
+  var bought = wallet.emergencyShopStock[item.id] || 0;
+  if (typeof item.limit === "number" && bought >= item.limit) {
+    return { ok: false, error: "交換上限に達しています",
+             item: item, bought: bought, remaining: 0,
+             balance: wallet.emergencyCoins };
+  }
+  if (wallet.emergencyCoins < item.price) {
+    return { ok: false, error: "翠龍貨が足りません",
+             item: item, bought: bought,
+             remaining: typeof item.limit === "number"
+               ? item.limit - bought : null,
+             balance: wallet.emergencyCoins };
+  }
+  wallet.emergencyCoins -= item.price;
+  wallet.emergencyShopStock[item.id] = bought + 1;
+  var ownedAfter = 0;
+  if (item.kind === "ticket") {
+    wallet.gachaTickets = (wallet.gachaTickets || 0) + 1;
+    ownedAfter = wallet.gachaTickets;
+  } else if (dev) {
+    wallet.inventoryCounts[item.id] =
+      (wallet.inventoryCounts[item.id] || 0) + 1;
+    ownedAfter = wallet.inventoryCounts[item.id];
+  } else {
+    var inv = ctx.save.saveData.inventory;
+    if (!inv[item.id] || !inv[item.id].owned) {
+      inv[item.id] = { owned: true, count: 1, level: 1, exp: 0 };
+    } else {
+      inv[item.id].count =
+        ctx.save.normalizeOwnedCount(inv[item.id]) + 1;
+    }
+    ownedAfter = inv[item.id].count;
+  }
+  if (dev) ctx.ui.normalizeEmergencyWallet(wallet);
+  else ctx.save.persistSave();
+  return { ok: true, item: item, bought: bought + 1,
+           remaining: typeof item.limit === "number"
+             ? item.limit - bought - 1 : null,
+           balance: wallet.emergencyCoins,
+           ownedAfter: ownedAfter, dev: dev };
+};
+ctx.ui.emeraldCoinHtml = function emeraldCoinHtml() {
+  return '<span class="em-emerald-coin" aria-hidden="true"><i></i></span>';
+};
+ctx.ui.renderEmergencyShop = function renderEmergencyShop(statusText) {
+  var root = document.getElementById("emergencyShop");
+  if (!root) return;
+  var dev = ctx.ui.emergencyWalletDevMode();
+  var wallet = ctx.ui.effectiveEmergencyWallet(dev);
+  document.getElementById("emergencyShopCoins").textContent =
+    ctx.battle.fmtNum(wallet.emergencyCoins);
+  var status = document.getElementById("emergencyShopStatus");
+  if (status) {
+    status.textContent = statusText ||
+      (dev ? "検証ウォレットで交換中（本番セーブには反映されません）"
+           : "翠龍貨は紅蓮の古龍を討伐すると獲得できます");
+  }
+  var groups = [
+    { key: "SSR", title: "SSRモンスター" },
+    { key: "SR", title: "SRモンスター" },
+    { key: "R", title: "Rモンスター" },
+    { key: "ticket", title: "引換券" }
+  ];
+  document.getElementById("emergencyShopList").innerHTML =
+    groups.map(function (group) {
+      var items = (D.EMERGENCY_SHOP || []).filter(function (item) {
+        if (group.key === "ticket") return item.kind === "ticket";
+        var mon = ctx.save.MONSTERS[item.id];
+        return item.kind === "monster" && mon &&
+          mon.rarity === group.key;
+      });
+      if (!items.length) return "";
+      return '<section class="em-shop-group"><h3>' + group.title +
+        '</h3><div class="em-shop-grid">' +
+        items.map(function (item) {
+          var bought = wallet.emergencyShopStock[item.id] || 0;
+          var remaining = typeof item.limit === "number"
+            ? Math.max(0, item.limit - bought) : null;
+          var soldOut = remaining === 0;
+          var afford = wallet.emergencyCoins >= item.price;
+          var owned = ctx.ui.emergencyShopOwnedCount(
+            item, wallet, dev);
+          var visual, name, meta;
+          if (item.kind === "ticket") {
+            visual = '<span class="em-shop-ticket" aria-hidden="true">' +
+              '<i>券</i></span>';
+            name = "ガチャ引換券";
+            meta = "龍玉ガチャ交換所で使用";
+          } else {
+            var mon = ctx.save.MONSTERS[item.id];
+            var info = ctx.save.ELEMENT_INFO[mon.element] || {};
+            visual = ctx.ui.monCardHtml(mon,
+              ctx.ui.monCompactFootHtml(mon), true);
+            name = mon.name;
+            meta = ctx.save.rarityLabel(mon) + "・" +
+              (info.label || "") + "属性";
+          }
+          var limitText = remaining === null
+            ? "交換上限なし"
+            : soldOut ? "交換上限に到達"
+            : "残り" + remaining + "回交換可能";
+          var buttonText = soldOut ? "上限到達"
+            : afford ? "交換する" : "翠龍貨不足";
+          return '<article class="em-shop-item' +
+            (soldOut ? " sold-out" : "") + '">' +
+            '<div class="em-shop-visual">' + visual + '</div>' +
+            '<div class="em-shop-name">' +
+              ctx.ui.escapeHtmlText(name) + '</div>' +
+            '<div class="em-shop-meta">' +
+              ctx.ui.escapeHtmlText(meta) + '</div>' +
+            '<div class="em-shop-owned">所持 ' +
+              ctx.battle.fmtNum(owned) +
+              (item.kind === "ticket" ? "枚" : "体") + '</div>' +
+            '<div class="em-shop-limit">' + limitText + '</div>' +
+            '<button type="button" class="em-shop-buy" ' +
+              'data-emergency-shop-item="' + item.id + '"' +
+              (soldOut || !afford ? " disabled" : "") +
+              ' aria-label="' + ctx.ui.escapeHtmlText(name) +
+              'を翠龍貨' + item.price + '枚で交換">' +
+              ctx.ui.emeraldCoinHtml() + '<span>' +
+              ctx.battle.fmtNum(item.price) + '</span>' +
+              '<small>' + buttonText + '</small></button>' +
+            '</article>';
+        }).join("") + '</div></section>';
+    }).join("");
+};
+ctx.ui.openEmergencyShop = function openEmergencyShop(devMode) {
+  ctx.state.emergencyShopDevMode = !!devMode ||
+    ctx.ui.emergencyDevActive();
+  var root = document.getElementById("emergencyShop");
+  if (!root) return false;
+  ctx.ui.renderEmergencyShop();
+  root.hidden = false;
+  document.getElementById("emergencyShopScroll").scrollTop = 0;
+  return true;
+};
+ctx.ui.closeEmergencyShop = function closeEmergencyShop() {
+  var root = document.getElementById("emergencyShop");
+  if (root) root.hidden = true;
+  ctx.state.emergencyShopDevMode = false;
+};
+ctx.ui.syncDevShop = function syncDevShop() {
+  var blocked = ctx.ui.devRaidBlocked();
+  ["devShopGrant100Btn", "devShopGrant1000Btn",
+   "devShopResetClaimedBtn", "devShopOpenBtn",
+   "devShopResetStockBtn"].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.disabled = blocked;
+  });
+  var status = document.getElementById("devShopStatus");
+  if (!status) return;
+  if (blocked) {
+    status.textContent =
+      "バトル／古龍の塔ラン／リザルト／紙芝居／PV中は操作できません";
+    return;
+  }
+  var wallet = ctx.state.emergencyDevWallet;
+  status.textContent = wallet
+    ? "検証ウォレット：翠龍貨" +
+      ctx.battle.fmtNum(wallet.emergencyCoins) +
+      "／初回龍玉受取済みLv[" +
+      wallet.emergencyRainbowClaimedLvs.join(",") +
+      "]／在庫" + JSON.stringify(wallet.emergencyShopStock) +
+      "（本番セーブ不書込・devRestoreで破棄）"
+    : "未作成（付与・交換所オープン・リセットで検証ウォレットを作成。本番セーブ不書込）";
+};
+ctx.ui.devShopGrant = function devShopGrant(amount) {
+  if (ctx.ui.devRaidBlocked()) return;
+  var wallet = ctx.ui.ensureEmergencyDevWallet();
+  wallet.emergencyCoins += Math.max(0, Math.floor(amount) || 0);
+  ctx.ui.normalizeEmergencyWallet(wallet);
+  ctx.ui.syncMenuState();
+};
+ctx.ui.devShopResetClaimed = function devShopResetClaimed() {
+  if (ctx.ui.devRaidBlocked()) return;
+  ctx.ui.ensureEmergencyDevWallet().emergencyRainbowClaimedLvs = [];
+  ctx.ui.syncMenuState();
+};
+ctx.ui.devShopResetStock = function devShopResetStock() {
+  if (ctx.ui.devRaidBlocked()) return;
+  ctx.ui.ensureEmergencyDevWallet().emergencyShopStock = {};
+  ctx.ui.syncMenuState();
+};
+
 /* ===== 緊急ミッション本戦（Ver.1.2 Phase 2B） =====
    出撃・結果反映・専用リザルト・検証タブ Phase 2B フック。
    検証フックはすべてメモリ上のみ（devRestore で破棄）で、
@@ -6384,6 +6674,7 @@ ctx.ui.devRaidBlocked = function devRaidBlocked() {
   return ctx.ui.devEmergencyBlocked();
 };
 ctx.ui.syncDevRaid = function syncDevRaid() {
+  if (typeof ctx.ui.syncDevShop === "function") ctx.ui.syncDevShop();
   var hooks = ctx.state.emergencyDevRaid;
   var blocked = ctx.ui.devRaidBlocked();
   var hpBtn = document.getElementById("devRaidHpBtn");
@@ -6512,6 +6803,11 @@ ctx.ui.startEmergencySortie = function startEmergencySortie() {
     deferOpening: true, openingDone: false,
     vanguardApplied: [false, false, false], vanguardResults: [],
     contributions: [0, 0, 0, 0], pendingGaugeBonus: [],
+    brokenArms: [], rewardBase: 0, rewardPart: 0, rewardTotal: 0,
+    rewardBrokenArms: 0, rewardSpawned: 0,
+    rewardVisualCollected: 0, rewardVisualLost: 0,
+    rewardAbsorbed: 0, rewardAbsorbedDone: false,
+    firstRainbow: false, emergencyCoinsAfter: null,
     resultApplied: false, finished: false, result: null,
     coinsGained: 0, lvBefore: em.lv, lvAfter: em.lv, stats: null
   };
@@ -6551,6 +6847,7 @@ ctx.ui.startEmergencySortie = function startEmergencySortie() {
   document.getElementById("allyCustomPanel").hidden = true;
   document.getElementById("emergencyNoticeModal").hidden = true;
   document.getElementById("emergencyResult").hidden = true;
+  ctx.ui.closeEmergencyShop();
   document.getElementById("homeScreen").classList.remove("show");
   document.getElementById("missionScreen").classList.remove("show");
   document.getElementById("resultScreen").classList.remove("show");
@@ -6590,8 +6887,33 @@ function applyEmergencyRaidResult(session, result) {
   session.lvAfter = result === "win"
     ? Math.min(99, session.lv + 1) : session.lv;
   var coins = Math.max(0, Math.floor(ctx.state.fallenCount) || 0);
-  if (session.dev || ctx.ui.emergencyDevActive()) {
-    session.coinsGained = 0; // 本番コイン不書込
+  var dev = !!(session.dev || ctx.ui.emergencyDevActive());
+  var wallet = ctx.ui.effectiveEmergencyWallet(dev);
+  if (dev) ctx.ui.normalizeEmergencyWallet(wallet);
+  session.firstRainbow = false;
+  if (result === "win") {
+    /* 翠龍貨総数はfinishRaidで先に確定済み。視覚落下の回収
+       成否にかかわらず、ここで1回だけ全額を加算する */
+    wallet.emergencyCoins += Math.max(0,
+      Math.floor(session.rewardTotal) || 0);
+    var R = D.EMERGENCY_RAID || {};
+    var maxLv = R.firstClearRainbowMaxLv || 10;
+    if (session.lv >= 1 && session.lv <= maxLv &&
+        wallet.emergencyRainbowClaimedLvs.indexOf(session.lv) < 0) {
+      wallet.emergencyRainbowClaimedLvs.push(session.lv);
+      wallet.emergencyRainbowClaimedLvs.sort(function (a, b) {
+        return a - b;
+      });
+      wallet.rainbowCoins = (wallet.rainbowCoins || 0) +
+        (R.firstClearRainbow || 300);
+      session.firstRainbow = true;
+    }
+  }
+  if (dev) ctx.ui.normalizeEmergencyWallet(wallet);
+  else ctx.save.normalizeEmergencyRewardFields(wallet);
+  session.emergencyCoinsAfter = wallet.emergencyCoins;
+  if (dev) {
+    session.coinsGained = 0; // 本番銀コイン不書込
     var over = ctx.ui.ensureEmergencyDevOverride();
     over.active = false;
     over.lv = session.lvAfter;
@@ -6648,8 +6970,32 @@ ctx.ui.showEmergencyResult = function showEmergencyResult(session, result) {
           " の紅蓮の古龍が現れます。仲間3隊の編成を整えて備えましょう。")
     : "次回再発生時は同Lv" + session.lvAfter +
       "・HP満タンでリベンジできます。仲間3隊の配属や主人公編成を見直してみましょう。";
-  document.getElementById("emergencyResultReward").textContent =
-    "討伐報酬（翠龍貨・交換所）は次フェーズ実装予定です。";
+  var rewardEl = document.getElementById("emergencyResultReward");
+  if (win) {
+    var coinsAfter = typeof session.emergencyCoinsAfter === "number"
+      ? session.emergencyCoinsAfter
+      : ctx.ui.effectiveEmergencyWallet(
+          !!(session.dev || ctx.state.emergencyResultPreview))
+          .emergencyCoins;
+    rewardEl.innerHTML =
+      '<div class="em-reward-main">' + ctx.ui.emeraldCoinHtml() +
+      '<span>翠龍貨 <b>+' +
+      ctx.battle.fmtNum(session.rewardTotal || 0) + '</b></span></div>' +
+      '<div class="em-reward-detail">内訳：討伐 ' +
+      ctx.battle.fmtNum(session.rewardBase || 0) +
+      '＋部位破壊 ' + ctx.battle.fmtNum(session.rewardPart || 0) +
+      '（' + (session.rewardBrokenArms || 0) + '部位）</div>' +
+      '<div class="em-reward-detail">所持翠龍貨 ' +
+      ctx.battle.fmtNum(coinsAfter) + '枚</div>' +
+      (session.firstRainbow
+        ? '<div class="em-reward-rainbow">初回討伐ボーナス：龍玉 ×300</div>'
+        : "");
+  } else {
+    rewardEl.innerHTML =
+      '<div class="em-reward-main">' + ctx.ui.emeraldCoinHtml() +
+      '<span>翠龍貨 <b>+0</b></span></div>' +
+      '<div class="em-reward-detail">討伐成功で翠龍貨を獲得できます。</div>';
+  }
   var root = document.getElementById("emergencyResult");
   root.hidden = false;
   document.getElementById("emergencyResultScroll").scrollTop = 0;
@@ -6657,6 +7003,11 @@ ctx.ui.showEmergencyResult = function showEmergencyResult(session, result) {
 /* リザルトからホーム復帰：bgm_06（メニュー曲）へ確実復帰。
    即時再挑戦ボタンは置かない。プレビュー時は閉じるだけ */
 ctx.ui.emergencyResultHome = function emergencyResultHome() {
+  if (ctx.state.emergencyRaid &&
+      typeof ctx.battle.absorbEmergencyReward === "function") {
+    ctx.battle.absorbEmergencyReward(ctx.state.emergencyRaid);
+  }
+  ctx.ui.closeEmergencyShop();
   document.getElementById("emergencyResult").hidden = true;
   if (ctx.state.emergencyResultPreview) {
     ctx.state.emergencyResultPreview = false;
@@ -6683,7 +7034,19 @@ ctx.ui.devRaidResultPreview = function devRaidResultPreview(win) {
     lvAfter: win ? Math.min(99, em.lv + 1) : em.lv,
     teamNames: profiles.map(function (p) { return p.teamName; }),
     contributions: [4200, 3100, 2600, 6800],
-    coinsGained: 0
+    coinsGained: 0,
+    rewardBase: win
+      ? ctx.battle.emergencyReward(em.lv, 1).base : 0,
+    rewardPart: win
+      ? ctx.battle.emergencyReward(em.lv, 1).part : 0,
+    rewardTotal: win
+      ? ctx.battle.emergencyReward(em.lv, 1).total : 0,
+    rewardBrokenArms: win ? 1 : 0,
+    firstRainbow: !!(win && em.lv >= 1 && em.lv <= 10),
+    emergencyCoinsAfter:
+      ctx.ui.ensureEmergencyDevWallet().emergencyCoins +
+      (win ? ctx.battle.emergencyReward(em.lv, 1).total : 0),
+    dev: true
   };
   ctx.state.emergencyResultPreview = true;
   ctx.ui.showEmergencyResult(session, win ? "win" : "timeout");
@@ -6788,6 +7151,75 @@ ctx.ui.bindEmergencyUi = function bindEmergencyUi() {
       ctx.audio.ensureAudio(true);
       ctx.ui.emergencyResultHome();
     });
+  document.getElementById("emergencyShopOpenBtn")
+    .addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.openEmergencyShop(false);
+    });
+  document.getElementById("emergencyResultShopBtn")
+    .addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.openEmergencyShop(
+        !!ctx.state.emergencyResultPreview);
+    });
+  document.getElementById("emergencyShopCloseBtn")
+    .addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.closeEmergencyShop();
+      ctx.ui.syncMenuState();
+    });
+  document.getElementById("emergencyShop")
+    .addEventListener("pointerdown", function (e) {
+      if (e.target === this) {
+        ctx.ui.closeEmergencyShop();
+        ctx.ui.syncMenuState();
+      }
+    });
+  document.getElementById("emergencyShopList")
+    .addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-emergency-shop-item]");
+      if (!btn || btn.disabled) return;
+      ctx.audio.ensureAudio(true);
+      var result = ctx.ui.exchangeEmergencyShopItem(
+        btn.getAttribute("data-emergency-shop-item"));
+      if (result.ok) {
+        var name = result.item.kind === "ticket"
+          ? "ガチャ引換券"
+          : ctx.save.MONSTERS[result.item.id].name;
+        ctx.ui.renderEmergencyShop(name + "と交換しました" +
+          (result.remaining === null
+            ? ""
+            : "（残り" + result.remaining + "回交換可能）"));
+        if (typeof ctx.audio.skillSound === "function") {
+          ctx.audio.skillSound();
+        }
+        ctx.ui.renderHome();
+        if (!document.getElementById("emergencyScreen").hidden) {
+          ctx.ui.renderEmergencyScreen();
+        }
+      } else {
+        ctx.ui.renderEmergencyShop(result.error);
+      }
+      ctx.ui.syncMenuState();
+    });
+  [["devShopGrant100Btn", function () {
+      ctx.ui.devShopGrant(100);
+    }],
+   ["devShopGrant1000Btn", function () {
+      ctx.ui.devShopGrant(1000);
+    }],
+   ["devShopResetClaimedBtn", ctx.ui.devShopResetClaimed],
+   ["devShopOpenBtn", function () {
+      if (ctx.ui.devRaidBlocked()) return;
+      ctx.ui.openEmergencyShop(true);
+    }],
+   ["devShopResetStockBtn", ctx.ui.devShopResetStock]
+  ].forEach(function (pair) {
+    document.getElementById(pair[0]).addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      pair[1]();
+    });
+  });
   [["devRaidHpBtn", function () {
       var order = [0.1, 1, 3];
       var hooks = ctx.state.emergencyDevRaid;

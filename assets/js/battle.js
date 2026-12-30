@@ -62,11 +62,11 @@ ctx.battle.emergencyRaidStats = function emergencyRaidStats(lv, hpMult) {
   var k = level - 1;
   var mult = (typeof hpMult === "number" && hpMult > 0) ? hpMult : 1;
   var bodyHp = Math.max(1, Math.round(
-    ((R.bodyHpBase || 60000) + (R.bodyHpPerLv || 6000) * k +
-     (R.bodyHpQuad || 440) * k * k) * mult));
+    ((R.bodyHpBase || 25000) + (R.bodyHpPerLv || 2000) * k +
+     (R.bodyHpQuad || 80) * k * k) * mult));
   var armHp = Math.max(1, Math.round(bodyHp * (R.armHpRate || 0.30)));
-  var bodyAtk = Math.round((R.bodyAtkBase || 680) +
-    (R.bodyAtkPerLv || 9) * k + (R.bodyAtkQuad || 0.03) * k * k);
+  var bodyAtk = Math.round((R.bodyAtkBase || 620) +
+    (R.bodyAtkPerLv || 18) * k + (R.bodyAtkQuad || 0.05) * k * k);
   var armAtk = Math.round(bodyAtk * (R.armAtkRate || 0.75));
   return {
     lv: level, bodyHp: bodyHp, armHp: armHp,
@@ -89,7 +89,7 @@ function emergencyAllyRawDamage(teamIds, atkOf, multOf, rateMult) {
     filled++;
     sum += (atkOf(id) || 0) * (multOf(id) || 0);
   });
-  var rate = (R.allyDamageRate || 4.0) *
+  var rate = (R.allyDamageRate || 1.8) *
     ((typeof rateMult === "number") ? rateMult : 1);
   return { damage: Math.floor(sum * rate), filled: filled };
 };
@@ -163,6 +163,109 @@ function emergencyBodyDamageMult(parts) {
     if (part && !part.alive && !part.absent) brokenCount++;
   });
   return 1 + (R.partBreakBonusRate || 0.30) * brokenCount;
+};
+
+/* 翠龍貨獲得式（data.js EMERGENCY_RAID一元管理）：
+   Lv1〜10は30+10k、Lv11以降は120+5(lv-10)。部位ボーナスは
+   前哨／決戦で実際に破壊した腕だけを数え、本体撃破に連動して
+   自動撃破された腕は含めない */
+ctx.battle.emergencyReward = function emergencyReward(lv, brokenCount) {
+  var R = D.EMERGENCY_RAID || {};
+  var level = Math.min(99, Math.max(1, Math.floor(lv) || 1));
+  var base = level <= 10
+    ? (R.rewardBaseLv1 || 30) +
+      (R.rewardBasePerLv || 10) * (level - 1)
+    : (R.rewardBaseLv10 || 120) +
+      (R.rewardBaseAfterLv10PerLv || 5) * (level - 10);
+  var arms = Math.min(2, Math.max(0, Math.floor(brokenCount) || 0));
+  var part = arms * (R.rewardPartBreak || 5);
+  return { base: base, part: part, total: base + part,
+           brokenArms: arms };
+};
+ctx.battle.noteEmergencyBrokenArm =
+function noteEmergencyBrokenArm(idx) {
+  var session = ctx.state.emergencyRaid;
+  if (!session || (idx !== 0 && idx !== 2)) return;
+  if (!Array.isArray(session.brokenArms)) session.brokenArms = [];
+  if (session.brokenArms.indexOf(idx) < 0) {
+    session.brokenArms.push(idx);
+  }
+};
+ctx.battle.emergencyBrokenArmCount =
+function emergencyBrokenArmCount(session) {
+  var seen = {};
+  ((session && session.brokenArms) || []).forEach(function (idx) {
+    if (idx === 0 || idx === 2) seen[idx] = true;
+  });
+  return (seen[0] ? 1 : 0) + (seen[2] ? 1 : 0);
+};
+/* 未回収翠龍貨の一括吸収：総数は勝利確定時に先に確定し、
+   emergencyCoinsへの加算も結果1回ガード内で済ませる。ここでは
+   残った緑コインをcountedゴースト化し、横落ち・残留・時間切れ・
+   歯車・スキップ・遷移のどの経路でも表示総数と加算総数を
+   100%一致させるための吸収済み状態だけを確定する */
+ctx.battle.absorbEmergencyReward =
+function absorbEmergencyReward(session) {
+  if (!session || session.result !== "win" ||
+      !(session.rewardTotal > 0)) return 0;
+  if (session.rewardAbsorbedDone) {
+    return session.rewardAbsorbed || 0;
+  }
+  var now = performance.now();
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.kind === "coin" && b.color === "emerald" &&
+        !b.counted && !b.sideFallen) {
+      b.counted = true; b.countedAt = now;
+      b.removeAt = now + 650; // counted即ゴースト化（5.28）
+      b.asleep = false; b.sleepT = 0;
+    }
+  });
+  session.rewardAbsorbed = Math.max(0,
+    session.rewardTotal - (session.rewardVisualCollected || 0));
+  session.rewardAbsorbedDone = true;
+  return session.rewardAbsorbed;
+};
+/* EMERGENCY CLEAR!中の翠龍貨3D落下。同時落下25枚以下、
+   盤面コインはMAX_COINS(160)-現在枚数の空き枠内だけ生成する。
+   横落ち分は視覚回収目標を減らさず補充し、最終的には
+   absorbEmergencyRewardで未回収分を一括吸収する */
+ctx.battle.startEmergencyRewardRain =
+function startEmergencyRewardRain(session, gen) {
+  if (!session || session.result !== "win" ||
+      !(session.rewardTotal > 0)) return;
+  var R = D.EMERGENCY_RAID || {};
+  var visualMax = Math.min(25, Math.max(1,
+    Math.floor(R.rewardVisualMax) || 25));
+  var tick = function () {
+    if (gen !== ctx.state.battleGeneration ||
+        ctx.state.emergencyRaid !== session ||
+        session.rewardAbsorbedDone) return;
+    var collected = session.rewardVisualCollected || 0;
+    if (collected >= session.rewardTotal) {
+      ctx.battle.absorbEmergencyReward(session);
+      return;
+    }
+    var activeEmerald = 0, boardCoins = 0;
+    ctx.phys.bodies.forEach(function (b) {
+      if (b.kind !== "coin" || b.counted) return;
+      boardCoins++;
+      if (b.color === "emerald" && !b.sideFallen) activeEmerald++;
+    });
+    var capacity = Math.min(
+      visualMax - activeEmerald,
+      ctx.phys.MAX_COINS - boardCoins,
+      session.rewardTotal - collected - activeEmerald);
+    var batch = Math.min(5, Math.max(0, capacity));
+    for (var i = 0; i < batch; i++) {
+      var x = -2.25 + Math.random() * 4.5;
+      var z = -1.55 + Math.random() * 2.25;
+      ctx.phys.spawnDroppedCoin(x, z,
+        3.05 + Math.random() * 0.55, -2.35, "emerald");
+      session.rewardSpawned = (session.rewardSpawned || 0) + 1;
+    }
+    ctx.battle.battleLater(tick, 90, true);
+  };
+  ctx.battle.battleLater(tick, 450, true);
 };
 
 // スリープ保存・再開待ち（進行完全停止）
@@ -952,7 +1055,7 @@ ctx.battle.dropCoin = function dropCoin(x, isBonus, origin) {
     var victim = null;
     for (var i = 0; i < ctx.phys.bodies.length; i++) {
       var b = ctx.phys.bodies[i];
-      if (b.kind === "coin" && !b.counted && !b.sideFallen && b.asleep && b.p[1] < 1.2) { victim = b; break; }
+      if (b.kind === "coin" && b.color !== "emerald" && !b.counted && !b.sideFallen && b.asleep && b.p[1] < 1.2) { victim = b; break; }
     }
     if (!victim) return false;
     ctx.phys.scene.remove(victim.mesh);
@@ -4277,7 +4380,7 @@ ctx.battle.applyRaidBoss = function applyRaidBoss(mode, opts) {
   if (!wasRaid) ctx.state.pvRaidPrevBgm = ctx.battle.currentBattleBgmId();
   ctx.battle.setRaidMode(mode);
   /* 攻撃カウント初期配置：PVは左腕25／本体50／右腕75を完全維持。
-     緊急限定はVer.-106で左腕65／本体100／右腕135（data一元） */
+     緊急限定はVer.-107で左腕25／本体40／右腕55（data一元） */
   var R = D.EMERGENCY_RAID || {};
   var stats = mode === "emergency"
     ? ctx.battle.emergencyRaidStats(ctx.state.emergencyRaid.lv,
@@ -4287,13 +4390,13 @@ ctx.battle.applyRaidBoss = function applyRaidBoss(mode, opts) {
   var defs = mode === "emergency" ? [
     { name: "左腕", rarity: "SR", hp: stats.armHp, atk: stats.armAtk,
       boss: false, midboss: true, pattern: "rush",
-      turn: R.turnLeftArm || 65 },
+      turn: R.turnLeftArm || 25 },
     { name: "紅蓮の古龍", rarity: "SSR", hp: stats.bodyHp,
       atk: stats.bodyAtk, boss: true, midboss: false,
-      pattern: "shot", turn: R.turnBody || 100 },
+      pattern: "shot", turn: R.turnBody || 40 },
     { name: "右腕", rarity: "SR", hp: stats.armHp, atk: stats.armAtk,
       boss: false, midboss: true, pattern: "rush",
-      turn: R.turnRightArm || 135 }
+      turn: R.turnRightArm || 55 }
   ] : [
     { name: "左腕", rarity: "SR", hp: 30000, atk: 260, boss: false,
       midboss: true, pattern: "rush", turn: 25 },
@@ -4783,6 +4886,7 @@ function applyEmergencyVanguardTeam(teamIdx) {
   session.contributions[teamIdx] += result.applied;
   if (!session.pendingGaugeBonus) session.pendingGaugeBonus = [];
   result.broken.forEach(function (idx) {
+    ctx.battle.noteEmergencyBrokenArm(idx);
     session.pendingGaugeBonus.push(idx);
     var el = document.getElementById("enemy" + idx);
     if (el) el.classList.add("dead");
@@ -5110,6 +5214,20 @@ ctx.battle.finishRaid = function finishRaid(mode, result) {
   session.finished = true;
   session.phase = "finished";
   session.result = result;
+  var reward = result === "win"
+    ? ctx.battle.emergencyReward(session.lv,
+        ctx.battle.emergencyBrokenArmCount(session))
+    : { base: 0, part: 0, total: 0, brokenArms: 0 };
+  session.rewardBase = reward.base;
+  session.rewardPart = reward.part;
+  session.rewardTotal = reward.total;
+  session.rewardBrokenArms = reward.brokenArms;
+  session.rewardSpawned = session.rewardSpawned || 0;
+  session.rewardVisualCollected =
+    session.rewardVisualCollected || 0;
+  session.rewardVisualLost = session.rewardVisualLost || 0;
+  session.rewardAbsorbed = 0;
+  session.rewardAbsorbedDone = false;
   var gen = ctx.state.battleGeneration;
   /* 結果反映（active/lv/回収銀コイン）は ui 側で1回だけ。
      検証中は emergencyDevOverride のみ・本セーブ不書込（5.32） */
@@ -5133,6 +5251,7 @@ ctx.battle.finishRaid = function finishRaid(mode, result) {
   ctx.battle.syncRaidTimer();
   var showResult = function () {
     if (gen !== ctx.state.battleGeneration) return;
+    ctx.battle.absorbEmergencyReward(session);
     if (typeof ctx.ui.showEmergencyResult === "function") {
       ctx.ui.showEmergencyResult(session, result);
     }
@@ -5145,6 +5264,7 @@ ctx.battle.finishRaid = function finishRaid(mode, result) {
     ctx.audio.fadeOutBgm(250);
     ctx.audio.preloadClearBgm();
     ctx.battle.spawnFinishFlash(1);
+    ctx.battle.startEmergencyRewardRain(session, gen);
     ctx.battle.battleLater(function () {
       if (gen !== ctx.state.battleGeneration) return;
       if (!ctx.audio.playSample("se10", 1.0)) {
@@ -6162,9 +6282,11 @@ ctx.battle.killEnemy = function killEnemy(idx) {
        ボーナス③（BOX確定＋銀6枚＋ゲージ+2）を付与する。
        ①破壊腕は alive=false で攻撃封印・自動再ターゲット済み */
     e.halfCoinDropped = true;
-    /* 本体撃破に連動した腕撃破ではボーナスを出さない */
+    /* 本体撃破に連動した腕撃破ではボーナス・翠龍貨部位分を
+       出さない。実際に破壊した腕だけをセッションへ記録する */
     if (idx !== 1 && ctx.state.enemies[1] &&
         ctx.state.enemies[1].alive) {
+      ctx.battle.noteEmergencyBrokenArm(idx);
       ctx.battle.grantEmergencyPartBreakBonus(idx);
     }
   } else {
@@ -6544,7 +6666,9 @@ ctx.battle.tableRemainCount = function tableRemainCount() {
   var n = ctx.state.pendingRainCoins + (ctx.state.finishMode ? 0 :
     ctx.state.pendingBonusCoins + ctx.state.pendingBallColors.length);
   for (var i = 0; i < ctx.phys.bodies.length; i++) {
-    if (!ctx.phys.bodies[i].counted && !ctx.phys.bodies[i].sideFallen) n++;
+    var remainBody = ctx.phys.bodies[i];
+    if (remainBody.color === "emerald") continue;
+    if (!remainBody.counted && !remainBody.sideFallen) n++;
   }
   return n;
 };
@@ -6570,6 +6694,11 @@ ctx.battle.collectRemainingForFinish = function collectRemainingForFinish() {
       ctx.phys.scene.remove(b.mesh); ctx.phys.bodies.splice(ctx.phys.bodies.indexOf(b), 1); return;
     }
     if (b.counted || b.sideFallen) return;
+    if (b.kind === "coin" && b.color === "emerald") {
+      b.counted = true; b.countedAt = nowMs;
+      b.removeAt = nowMs + 650;
+      return; // 翠龍貨は銀・レーン・ゲージ・コンボへ接続しない
+    }
     b.counted = true; b.countedAt = nowMs;
     b.removeAt = nowMs + 800; // Ver.-95：ゴースト化に合わせ1280→800ms
     b.asleep = false; b.sleepT = 0;
@@ -7161,7 +7290,7 @@ ctx.battle.dispersedResetTurn = function dispersedResetTurn(idx, extra) {
   extra = extra || 0;
   /* 大ボス攻撃カウント間隔化：リセット値＝他生存部位の最大残
      ＋間隔。PVは腕24／本体28を完全維持し、緊急限定は
-     Ver.-106で腕60／本体70（data EMERGENCY_RAID一元） */
+     Ver.-107で腕25／本体35（data EMERGENCY_RAID一元） */
   if (ctx.battle.raidActive()) {
     var maxOther = 0;
     ctx.state.enemies.forEach(function (o, oi) {
@@ -7172,7 +7301,7 @@ ctx.battle.dispersedResetTurn = function dispersedResetTurn(idx, extra) {
     if (ctx.battle.emergencyRaidActive()) {
       var R = D.EMERGENCY_RAID || {};
       return maxOther + (idx === 1
-        ? (R.rechargeBody || 70) : (R.rechargeArm || 60)) + extra;
+        ? (R.rechargeBody || 35) : (R.rechargeArm || 25)) + extra;
     }
     return maxOther + (idx === 1 ? 28 : 24) + extra;
   }
@@ -8964,7 +9093,8 @@ ctx.battle.updateHoldMeter = function updateHoldMeter(now) {
 /* 幻影壁のワープ還元対象：銀コイン・3色珠・スキルBOX・結晶のみ。
    時限ボム・マグマ玉・黒曜石は対象外で通常通り横落ち消去される */
 ctx.battle.isPhantomRescueBody = function isPhantomRescueBody(b) {
-  return b.kind === "coin" || b.kind === "ball" ||
+  return (b.kind === "coin" && b.color !== "emerald") ||
+    b.kind === "ball" ||
     ctx.battle.isSkillBoxBody(b) || !!b.isCrystal;
 };
 /* 横落ちしたか（幻影壁判定用）。物理壁がある側は壁が弾くため通常
@@ -9026,6 +9156,35 @@ ctx.battle.collectFallen = function collectFallen() {
     /* 幻影壁発動中：横落ちした銀コイン・珠・BOX・結晶は消去せず
        既存オブジェクトのまま上段へワープ還元する。ボム・マグマは
        対象外で下の通常横落ち消去へ進む。クールダウン中は還元しない */
+    /* 翠龍貨専用回収：手前落下は視覚回収数だけを増やして
+       countedゴースト化し、銀所持・laneIndexAt・スキルゲージ・
+       コンボ・通常報酬へ一切接続しない。横落ちも総数保証の
+       一括吸収対象として記録するだけにする */
+    if (b.kind === "coin" && b.color === "emerald") {
+      var rewardSession = ctx.state.emergencyRaid;
+      if (!b.counted && !b.sideFallen && !b.dropping) {
+        var emeraldFront = b.p[2] > ctx.phys.FLOOR_FRONT - 0.15 &&
+          Math.abs(b.p[0]) <= 2.75 && b.p[1] < -0.2;
+        var emeraldSide = (Math.abs(b.p[0]) > 3.1 || b.p[1] < -0.6) &&
+          b.p[2] < ctx.phys.FLOOR_FRONT + 0.4;
+        if (emeraldFront) {
+          b.counted = true; b.countedAt = performance.now();
+          b.removeAt = b.countedAt + 800;
+          if (rewardSession) {
+            rewardSession.rewardVisualCollected =
+              (rewardSession.rewardVisualCollected || 0) + 1;
+          }
+          wakeCenters.push(b.p[0], b.p[2]);
+        } else if (emeraldSide) {
+          b.sideFallen = true;
+          b.removeAt = performance.now() + 800;
+          if (rewardSession) {
+            rewardSession.rewardVisualLost =
+              (rewardSession.rewardVisualLost || 0) + 1;
+          }
+        }
+      }
+    }
     if (ctx.phys.state.simTime < ctx.phys.state.phantomWallUntil &&
         ctx.battle.isPhantomRescueBody(b) &&
         ctx.phys.state.simTime >= (b.phantomWarpUntil || 0) &&
@@ -9355,7 +9514,7 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
        含めず、復元へ混入させない（旧保存に残る counted は復元側で
        ゴーストとして安全に消える） */
     bodies: opening ? [] : ctx.phys.bodies.filter(function (b) {
-      return !b.counted;
+      return !b.counted && b.color !== "emerald";
     }).map(function (b) {
       /* 獄炎引力球体塊のメンバーは回転した球面姿勢ではなく解除用
          スロット姿勢で保存する（磁力は復元せず、めり込み・吹き飛び
