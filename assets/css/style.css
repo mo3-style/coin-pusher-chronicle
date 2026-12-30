@@ -2772,6 +2772,9 @@
     border-color:#d1c4e9; text-shadow:0 2px 0 rgba(40,20,90,.8); }
   .menu-note { margin:6px 0 2px; font-size:11.5px; font-weight:700;
     color:#ffd76a; line-height:1.5; }
+  /* Ver.1.2 Phase 1 基盤確認（検証タブ表示専用）：改行保持＋長文折り返し */
+  .menu-note.dev-phase1-note { white-space:pre-wrap;
+    overflow-wrap:anywhere; word-break:break-word; }
   .menu-pwa-row { margin-top:12px; margin-bottom:0; }
   /* 最新バージョン確認（Ver.-66）：#menuPwaBtn の直上行＋結果テキスト */
   .menu-update-row { margin-top:12px; margin-bottom:0; }

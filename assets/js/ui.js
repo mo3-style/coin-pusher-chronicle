@@ -244,6 +244,29 @@ ctx.ui.syncMenuState = function syncMenuState() {
         ((ctx.save.profile && ctx.save.profile.rank >= 10)
           ? "" : "（古龍の塔チュートリアルはRANK 10／仮RANK 10時のみ）");
   }
+  /* 検証：Ver.1.2 Phase 1 基盤確認（表示専用）。相棒3隊の解決結果と
+     実 inventory 集計を textContent で同期する。集計はDEV仮解放
+     （未所持×1表示）と混ざらない実所持ベースであることを明示 */
+  var phase1Status = document.getElementById("devPhase1Status");
+  if (phase1Status && typeof ctx.save.getAllyProfiles === "function" &&
+      typeof ctx.save.getDuplicateSummary === "function") {
+    var allyLines = ctx.save.getAllyProfiles().map(function (prof) {
+      return prof.id + "：" + prof.name + "（" + prof.teamName + "／" +
+        (prof.locked ? "固定" : "可変") + "）顔=" +
+        (prof.faceImage || "なし") +
+        (prof.iconId ? "（iconId=" + prof.iconId + "）" : "");
+    });
+    var dup = ctx.save.getDuplicateSummary();
+    var topText = dup.topSpares.slice(0, 5).map(function (t) {
+      return t.name + "×" + t.count + "（余剰" + t.spare + "）";
+    }).join("、") || "なし";
+    phase1Status.textContent =
+      "相棒3隊：" + allyLines.join(" ／ ") + "\n" +
+      "実所持集計（DEV仮解放を含まない実 inventory）：所持" +
+      dup.ownedKinds + "種類・総数" + dup.totalOwned + "体・重複" +
+      dup.dupKinds + "種類・預け可能余剰" + dup.totalSpares +
+      "体\n余剰上位5件：" + topText;
+  }
   var pvStatus = document.getElementById("devPvStatus");
   if (pvStatus) {
     pvStatus.textContent = ctx.state.pvStudio

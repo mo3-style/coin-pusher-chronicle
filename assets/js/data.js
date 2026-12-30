@@ -772,6 +772,27 @@ var PTM_NPC_TEAMS = [
   { name: "アレス隊",   ids: ["fire_r", "wood_r", "water_n", "light_n", "kamomeppo"] },
   { name: "ミラ隊",     ids: ["penguid", "cocogani", "dark_n", "light_r", "hinotokage"] }
 ];
+/* ===== 共通相棒プロフィール既定定義（Ver.1.2 Phase 1） =====
+   緊急ミッション／古龍の塔で共通利用する相棒3隊の不変ID・既定名・
+   顔・既定編成。既存 PTM_NPC_TEAMS は参照互換のため無変更で残し、
+   defaultIds はその ids と同内容を保持する。faceImage が null の隊は
+   leaderId の既存立ち絵（battleSprite）へフォールバックする。
+   コレット隊は locked で名前・アイコン変更不可（セーブ側も空固定） */
+var ALLY_TEAM_PROFILES = [
+  { id: "colette", defaultName: "コレット", defaultTeamName: "コレット隊",
+    locked: true, leaderId: null,
+    faceImage: "assets/img/colette_sensei.webp",
+    facePos: "50% 18%", faceScale: 2.15,
+    defaultIds: ["light_r", "water_r", "wood_n", "fire_n", "dark_n"] },
+  { id: "ares", defaultName: "アレス", defaultTeamName: "アレス隊",
+    locked: false, leaderId: "fire_r", faceImage: null,
+    facePos: "50% 34%", faceScale: 1.95,
+    defaultIds: ["fire_r", "wood_r", "water_n", "light_n", "kamomeppo"] },
+  { id: "mira", defaultName: "ミラ", defaultTeamName: "ミラ隊",
+    locked: false, leaderId: "penguid", faceImage: null,
+    facePos: "52% 40%", faceScale: 2.2,
+    defaultIds: ["penguid", "cocogani", "dark_n", "light_r", "hinotokage"] }
+];
 var PTM_GIMMICK_INFO = {
   bomb:  { label: "時限ボム", desc: "手前に落として解除！スキルストック+1＆敵全体ダメージ＋コイン5枚" },
   magma: { label: "マグマ玉＆噴火揺れ", desc: "熱いうちに手前へ落とそう！冷えると黒曜石化" },
@@ -845,6 +866,7 @@ window.CPC.DATA = {
   LANE_CSS_COLORS2: LANE_CSS_COLORS2,
   PTM_TACTICS: PTM_TACTICS,
   PTM_NPC_TEAMS: PTM_NPC_TEAMS,
+  ALLY_TEAM_PROFILES: ALLY_TEAM_PROFILES,
   PTM_GIMMICK_INFO: PTM_GIMMICK_INFO,
   PTM_ICONS: PTM_ICONS,
   PTM_BOX_IMG: PTM_BOX_IMG

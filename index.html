@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-30-97" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-30-98" />
 </head>
 <body>
 <div id="app">
@@ -958,11 +958,11 @@
     </div>
     <div class="ts-logo-wrap">
       <img draggable="false" class="ts-logo" id="titleLogo"
-        src="assets/title/logo_title.webp?v=2026-12-30-97"
+        src="assets/title/logo_title.webp?v=2026-12-30-98"
         alt="COIN PUSHER CHRONICLE" decoding="async">
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.1（2026-12-30-97）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-30-98）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1536,6 +1536,10 @@
         <button id="devReplayPtmBtn" class="menu-wide-btn" type="button" disabled>古龍の塔チュートリアル再体験（RANK 10／仮RANK 10時のみ）</button>
         <p id="devReplayStatus" class="menu-note" aria-live="polite">再生専用です。既読フラグ・報酬・セーブは一切書き換えず、終了後はホームへ戻ります（バトル／古龍の塔ラン／他ガイド中は無効）</p>
       </div>
+      <div class="opt-section" aria-label="Ver.1.2 Phase 1 基盤確認">
+        <h3>Ver.1.2 Phase 1 基盤確認</h3>
+        <p id="devPhase1Status" class="menu-note dev-phase1-note" aria-live="polite"></p>
+      </div>
       <div class="opt-section" aria-label="3色珠テスト">
         <h3>① 3色珠テスト</h3>
         <div class="opt-row">
@@ -1716,12 +1720,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-30-97" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-30-97" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-30-97" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-30-97" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-30-97" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-30-97" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-30-98" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-30-98" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-30-98" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-30-98" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-30-98" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-30-98" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -2111,6 +2115,200 @@ ctx.save.nextExpForRank = function nextExpForRank(rank) {
   return 150 + 100 * k + 25 * k * k;
 };
 
+/* ===== Ver.1.2 Phase 1：重複count正規化＋共通相棒プロフィール基盤 =====
+   緊急ミッション（仲間3隊へ2体目以降の余剰を預ける編成）の土台。
+   Phase 1 はデータ基盤＋検証タブ確認表示のみで、通常画面・バトル・
+   古龍の塔・ガチャ・スリープ保存の挙動は変更しない。集計はDEV仮解放
+   （未所持を×1扱い）と混ざらないよう実 saveData.inventory のみを見る。
+   allyProfiles は saveData 配下のため、DEV仮モード中の persistSave
+   遮断と devCaptureSaveState の退避／復元に自動で乗る */
+
+/* count 生値の正規化：欠損・0・負数・NaN・小数を安全な整数へ */
+ctx.save.normalizeOwnedCount = function normalizeOwnedCount(entry) {
+  return Math.max(1, Math.floor(Number(entry && entry.count)) || 1);
+};
+
+/* 実所持数（DEV仮解放を含まない）。未所持は0、所持時は1以上 */
+ctx.save.realOwnedCount = function realOwnedCount(id) {
+  var inv = (ctx.save.saveData && ctx.save.saveData.inventory) || {};
+  var e = inv[id];
+  return (e && e.owned) ? ctx.save.normalizeOwnedCount(e) : 0;
+};
+
+/* 仲間3隊へ預けられる余剰数（プレイヤー本体用の1体目は常に残す） */
+ctx.save.spareMonsterCount = function spareMonsterCount(id) {
+  return Math.max(0, ctx.save.realOwnedCount(id) - 1);
+};
+
+/* 実 inventory の重複集計。topSpares は余剰数降順（同数はID昇順） */
+ctx.save.getDuplicateSummary = function getDuplicateSummary() {
+  var inv = (ctx.save.saveData && ctx.save.saveData.inventory) || {};
+  var ownedKinds = 0, totalOwned = 0, dupKinds = 0, totalSpares = 0;
+  var topSpares = [];
+  Object.keys(inv).forEach(function (id) {
+    var e = inv[id];
+    if (!ctx.save.MONSTERS[id] || !e || !e.owned) return;
+    var count = ctx.save.normalizeOwnedCount(e);
+    var spare = Math.max(0, count - 1);
+    ownedKinds++; totalOwned += count;
+    if (spare > 0) {
+      dupKinds++; totalSpares += spare;
+      topSpares.push({ id: id, name: ctx.save.MONSTERS[id].name,
+                       count: count, spare: spare });
+    }
+  });
+  topSpares.sort(function (a, b) {
+    return (b.spare - a.spare) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  });
+  return { ownedKinds: ownedKinds, totalOwned: totalOwned,
+           dupKinds: dupKinds, totalSpares: totalSpares,
+           topSpares: topSpares };
+};
+
+/* 仲間3隊への配属検証（3隊×最大5枠）。空枠は null／空文字を許容。
+   不正ID・枠数不正・3隊合算が余剰数（count-1）超過を検知する */
+ctx.save.validateRaidAllyAssignments = function validateRaidAllyAssignments(teamIdsList) {
+  var errors = [], usageById = {};
+  if (!Array.isArray(teamIdsList)) {
+    return { ok: false, errors: ["配属データが配列ではありません"],
+             usageById: usageById };
+  }
+  if (teamIdsList.length > 3) {
+    errors.push("隊数が3隊を超えています（" + teamIdsList.length + "隊）");
+  }
+  teamIdsList.forEach(function (team, ti) {
+    if (!Array.isArray(team)) {
+      errors.push((ti + 1) + "隊目の配属が配列ではありません");
+      return;
+    }
+    if (team.length > 5) {
+      errors.push((ti + 1) + "隊目の枠数が5枠を超えています（" +
+        team.length + "枠）");
+    }
+    team.forEach(function (id) {
+      if (id == null || id === "") return; // 空枠
+      if (!ctx.save.MONSTERS[id]) {
+        errors.push("存在しないモンスターIDです: " + String(id));
+        return;
+      }
+      usageById[id] = (usageById[id] || 0) + 1;
+    });
+  });
+  Object.keys(usageById).forEach(function (id) {
+    var spare = ctx.save.spareMonsterCount(id);
+    if (usageById[id] > spare) {
+      errors.push(ctx.save.MONSTERS[id].name + "（" + id + "）の配属数" +
+        usageById[id] + "体が預け可能な余剰数" + spare +
+        "体を超えています（本体用1体目は預けられません）");
+    }
+  });
+  return { ok: errors.length === 0, errors: errors, usageById: usageById };
+};
+
+/* allyProfiles 正規化：colette は常時空固定、ares／mira の name は
+   トリム・制御文字除去・最大12文字、iconId は実在かつ実所持のみ許可 */
+ctx.save.normalizeAllyProfiles = function normalizeAllyProfiles(raw, inventory) {
+  var inv = inventory ||
+    ((ctx.save.saveData && ctx.save.saveData.inventory) || {});
+  var out = {};
+  (D.ALLY_TEAM_PROFILES || []).forEach(function (def) {
+    var src = (raw && typeof raw === "object" &&
+      raw[def.id] && typeof raw[def.id] === "object") ? raw[def.id] : {};
+    if (def.locked) { out[def.id] = { name: "", iconId: "" }; return; }
+    var name = (typeof src.name === "string")
+      ? src.name.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 12)
+      : "";
+    var iconId = (typeof src.iconId === "string" &&
+      ctx.save.MONSTERS[src.iconId] &&
+      inv[src.iconId] && inv[src.iconId].owned) ? src.iconId : "";
+    out[def.id] = { name: name, iconId: iconId };
+  });
+  return out;
+};
+
+/* 相棒1隊の解決結果。不明IDは null。顔は iconId 指定時はその
+   モンスターの立ち絵＋artPos／artScale、未指定時は faceImage
+   （null なら leaderId の立ち絵）＋定義の facePos／faceScale */
+ctx.save.resolveAllyProfile = function resolveAllyProfile(id) {
+  var def = null;
+  (D.ALLY_TEAM_PROFILES || []).forEach(function (d) {
+    if (d.id === id) def = d;
+  });
+  if (!def) return null;
+  var saved = ctx.save.normalizeAllyProfiles(
+    ctx.save.saveData && ctx.save.saveData.allyProfiles)[def.id] ||
+    { name: "", iconId: "" };
+  var faceImage = def.faceImage, facePos = def.facePos,
+      faceScale = def.faceScale;
+  if (saved.iconId && ctx.save.MONSTERS[saved.iconId]) {
+    var iconMon = ctx.save.MONSTERS[saved.iconId];
+    faceImage = iconMon.battleSprite;
+    facePos = iconMon.artPos || def.facePos;
+    faceScale = iconMon.artScale || def.faceScale;
+  } else if (!faceImage && def.leaderId &&
+             ctx.save.MONSTERS[def.leaderId]) {
+    faceImage = ctx.save.MONSTERS[def.leaderId].battleSprite;
+  }
+  return {
+    id: def.id,
+    name: saved.name || def.defaultName,
+    customName: saved.name,
+    teamName: saved.name ? saved.name + "隊" : def.defaultTeamName,
+    defaultName: def.defaultName,
+    defaultTeamName: def.defaultTeamName,
+    locked: !!def.locked,
+    leaderId: def.leaderId,
+    iconId: saved.iconId,
+    faceImage: faceImage,
+    facePos: facePos,
+    faceScale: faceScale,
+    defaultIds: def.defaultIds.slice()
+  };
+};
+
+/* 相棒3隊の解決結果を固定順（colette／ares／mira）で返す */
+ctx.save.getAllyProfiles = function getAllyProfiles() {
+  return (D.ALLY_TEAM_PROFILES || []).map(function (def) {
+    return ctx.save.resolveAllyProfile(def.id);
+  });
+};
+
+/* 相棒プロフィール更新。locked（colette）と不明IDは拒否し、
+   正規化後に persistSave する（DEV仮モード中は既存遮断で
+   本セーブへ書かれず、退避／復元対象に自動で乗る） */
+ctx.save.updateAllyProfile = function updateAllyProfile(id, patch) {
+  var def = null;
+  (D.ALLY_TEAM_PROFILES || []).forEach(function (d) {
+    if (d.id === id) def = d;
+  });
+  if (!def) return { ok: false, error: "不明な相棒IDです: " + String(id) };
+  if (def.locked) {
+    return { ok: false, error: def.defaultName + "は固定のため変更できません" };
+  }
+  if (!patch || typeof patch !== "object") {
+    return { ok: false, error: "更新内容が不正です" };
+  }
+  var current = ctx.save.normalizeAllyProfiles(
+    ctx.save.saveData && ctx.save.saveData.allyProfiles);
+  var next = { name: current[def.id].name, iconId: current[def.id].iconId };
+  if (Object.prototype.hasOwnProperty.call(patch, "name")) next.name = patch.name;
+  if (Object.prototype.hasOwnProperty.call(patch, "iconId")) next.iconId = patch.iconId;
+  current[def.id] = next;
+  ctx.save.saveData.allyProfiles =
+    ctx.save.normalizeAllyProfiles(current);
+  ctx.save.persistSave();
+  return { ok: true, profile: ctx.save.resolveAllyProfile(def.id) };
+};
+
+/* Phase 2 以降の編成UI等から使う共通ヘルパーを window.CPC へ公開 */
+window.CPC.realOwnedCount = ctx.save.realOwnedCount;
+window.CPC.spareMonsterCount = ctx.save.spareMonsterCount;
+window.CPC.getDuplicateSummary = ctx.save.getDuplicateSummary;
+window.CPC.validateRaidAllyAssignments = ctx.save.validateRaidAllyAssignments;
+window.CPC.getAllyProfiles = ctx.save.getAllyProfiles;
+window.CPC.resolveAllyProfile = ctx.save.resolveAllyProfile;
+window.CPC.updateAllyProfile = ctx.save.updateAllyProfile;
+
 ctx.save.initialSaveData = function initialSaveData() {
   var inventory = {};
   ctx.save.INITIAL_PARTY.forEach(function (id) {
@@ -2146,6 +2344,11 @@ ctx.save.initialSaveData = function initialSaveData() {
               ホーム／クエスト復帰時に1回だけ自動再生する */
            ch1EndingDone: false,
            awakeningCrystals: 0, ptmSubParties: null,
+           /* 共通相棒プロフィール（Ver.1.2 Phase 1）：空文字＝
+              デフォルト使用。colette は locked で常時空固定 */
+           allyProfiles: { colette: { name: "", iconId: "" },
+                           ares: { name: "", iconId: "" },
+                           mira: { name: "", iconId: "" } },
            awakened: {}, coins: 0,
            rank: 1, exp: 0, expNext: 150,
            boxDropV2Migrated: true,
@@ -2162,7 +2365,7 @@ ctx.save.sanitizeSaveData = function sanitizeSaveData(raw) {
       if (!ctx.save.MONSTERS[id] || !e || typeof e !== "object" || !e.owned) return;
       data.inventory[id] = {
         owned: true,
-        count: Math.max(1, Math.floor(e.count) || 1),
+        count: Math.max(1, Math.floor(Number(e.count)) || 1),
         level: Math.max(1, Math.floor(e.level) || 1),
         exp: Math.max(0, Math.floor(e.exp) || 0)
       };
@@ -2173,6 +2376,10 @@ ctx.save.sanitizeSaveData = function sanitizeSaveData(raw) {
       data.inventory[id] = { owned: true, count: 1, level: 1, exp: 0 };
     }
   });
+  /* 共通相棒プロフィール（Ver.1.2 Phase 1）：旧セーブで欠損しても
+     安全補完する。iconId の実所持判定は正規化済み inventory で行う */
+  data.allyProfiles = ctx.save.normalizeAllyProfiles(raw.allyProfiles,
+    data.inventory);
   /* 任意パーティ3枠（Ver.-57）：各枠は所持・重複なしの5体へ正規化し、
      不正・不足分は所持キャラで補って空パーティ事故を防ぐ */
   function sanitizePartyIds(list) {
@@ -2631,7 +2838,7 @@ ctx.save.isOwned = function isOwned(id) {
 
 ctx.save.ownedCount = function ownedCount(id) {
   var e = ctx.save.saveData.inventory[id];
-  if (e && e.owned) return e.count;
+  if (e && e.owned) return ctx.save.normalizeOwnedCount(e);
   /* 仮解放中の未所持は所持×1として表示（図鑑詳細の entry 参照も
      落ちないよう、表示側は ownedCount 経由に寄せる） */
   return (D.ENABLE_DEV_TAB && ctx.state.devUnlockAll &&
@@ -2806,7 +3013,7 @@ ctx.save.grantMonster = function grantMonster(id) {
   if (!ctx.save.MONSTERS[id]) return { isNew: false, count: 0 };
   var e = ctx.save.saveData.inventory[id];
   if (e && e.owned) {
-    e.count++;
+    e.count = ctx.save.normalizeOwnedCount(e) + 1;
     ctx.save.persistSave();
     return { isNew: false, count: e.count };
   }
@@ -3569,7 +3776,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-30-97";
+  var VERSION = "2026-12-30-98";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は
