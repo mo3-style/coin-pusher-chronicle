@@ -817,7 +817,7 @@ var EMERGENCY_SPAWN = { rate: 0.30, ceiling: 5 };
    +24/+28とは完全分離し、HP・カウント・ATK・前哨倍率は
    同時設計すること（5.33）。
    前哨ダメージ = Σ(実覚醒 effAtk × 属性倍率) × allyDamageRate
-   （1.8）。前哨で本体は max(1, ceil(本体最大HP×
+   （2.4）。前哨で本体は max(1, ceil(本体最大HP×
    allyBodyFloorRate)) 未満へ減らさず、トドメは必ずプレイヤー
    へ渡す。部位破壊で本体被ダメージ +partBreakBonusRate／腕
    （最大+0.60）。前哨破壊は封印＋倍率＋決戦開始時ゲージ
@@ -832,17 +832,19 @@ var EMERGENCY_RAID = {
   armHpRate: 0.30,
   bodyAtkBase: 620, bodyAtkPerLv: 18, bodyAtkQuad: 0.05,
   armAtkRate: 0.75,
-  allyDamageRate: 1.8, allyBodyFloorRate: 0.30,
+  allyDamageRate: 2.4, allyBodyFloorRate: 0.30,
   timeLimitSec: 120,
   partBreakBonusRate: 0.30,
   partBreakCoinBonus: 6, partBreakGaugeBonus: 2,
   turnLeftArm: 25, turnBody: 40, turnRightArm: 55,
   rechargeArm: 25, rechargeBody: 35,
+  bodyHpBonusThresholds: [0.75, 0.50, 0.25],
+  bodyHpBonusCoins: 10,
   rewardBaseLv1: 30, rewardBasePerLv: 10,
   rewardBaseLv10: 120, rewardBaseAfterLv10PerLv: 5,
   rewardPartBreak: 5,
   firstClearRainbow: 300, firstClearRainbowMaxLv: 10,
-  rewardVisualMax: 25
+  rewardVisualMax: 70
 };
 var EMERGENCY_SHOP = [
   { id: "leviard", kind: "monster", price: 600, limit: 3 },

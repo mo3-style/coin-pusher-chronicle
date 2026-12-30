@@ -74,6 +74,7 @@ var state = {
   leftWallOffCur: -2.85, rightWallOffCur: -2.85,
   leftWallWasActive: false, rightWallWasActive: false,
   shakeUntil: 0, shakeAmp: 0, pusherGlowUntil: 0,
+  clearPusherHold: null, // 緊急CLEAR演出だけの最奥固定（通常・塔・PVでは常にnull）
   upperGuardReleased: false // 上段初期コインの無操作慣性落下ガード解除済みか
 };
 
@@ -1042,8 +1043,55 @@ function startFinishSweep() {
     thrustDur: 0.68, returnDur: 0.38
   };
 }
+/* 緊急CLEAR演出専用：盤面残骸を消し、プッシャーを前面が奥壁と
+   平面になる最奥位置へ滑らかに引いて固定する。位置は必ず
+   syncPusherEnv 経由で更新し、物理コライダーと描画メッシュを
+   同期させる（5.24）。通常・塔・PVでは開始されず、盤面再構築と
+   明示解除で必ずnullへ戻すため通常往復へ副作用を残さない。 */
+function clearPusherRearOffset() {
+  return BACK_WALL_Z - PLATFORM_FRONT;
+}
+function startClearPusherHold() {
+  var target = clearPusherRearOffset();
+  if (state.clearPusherHold &&
+      state.clearPusherHold.phase !== "release") {
+    return state.clearPusherHold.duration || 0.32;
+  }
+  var from = state.pusherOff;
+  var dist = Math.abs(from - target);
+  var duration = Math.max(0.25, Math.min(0.40, 0.25 + dist * 0.075));
+  state.clearPusherHold = {
+    phase: "retract", t: 0, from: from, target: target,
+    vel0: Math.max(-1.20, Math.min(0.80, state.pusherVelCur || 0)),
+    duration: duration
+  };
+  state.seaQuake = null;
+  state.endState = null; state.endQueued = 0;
+  state.sweepState = null;
+  platformTopEnv.muScaleZ = 1.90;
+  return duration;
+}
+function releaseClearPusherHold(immediate) {
+  if (!state.clearPusherHold) return false;
+  if (immediate) {
+    state.clearPusherHold = null;
+    state.pusherPhase = -Math.PI / 2;
+    syncPusherEnv(-0.30, 0);
+    return true;
+  }
+  if (state.clearPusherHold.phase === "release") return true;
+  state.clearPusherHold = {
+    phase: "release", t: 0, from: state.pusherOff, target: -0.30,
+    vel0: 0, duration: 0.35
+  };
+  return true;
+}
+function clearPusherHoldActive() {
+  return !!state.clearPusherHold;
+}
 function clearPusherSkills() {
   clearMagnetCore(); // 盤面再構築では塊も必ず解除する
+  state.clearPusherHold = null; // CLEAR演出固定を次盤面へ持ち越さない
   state.seaQuake = null; // 大海震のプッシャー停止も解除する
   state.godUntil = -1; state.godPusherUntil = -1; state.godBlend = 0; state.stopUntil = -1;
   // 左壁・右壁・幻影壁・スリップも盤面再構築で必ず解除する
@@ -1063,6 +1111,49 @@ function clearPusherSkills() {
   platformTopEnv.muScaleZ = 1.90; // 一掃用に弱めた上面摩擦を通常へ戻す
 }
 function updatePusher(dt) {
+  /* 緊急CLEAR演出固定：開始位置・速度を引き継ぐエルミート補間で
+     最奥へ引き、到達後は速度0で静止する。解除時は通常の引き込み
+     位置へ戻してから位相を静止点へ接続する。 */
+  if (state.clearPusherHold) {
+    var hold = state.clearPusherHold;
+    platformTopEnv.muScaleZ = 1.90;
+    if (state.godBlend > 0) {
+      state.godBlend = Math.max(0, state.godBlend - dt / 0.6);
+    }
+    if (hold.phase === "hold") {
+      syncPusherEnv(hold.target, 0);
+      return;
+    }
+    hold.t += dt;
+    var hu = Math.max(0, Math.min(1, hold.t / hold.duration));
+    var hu2 = hu * hu, hu3 = hu2 * hu;
+    var h00 = 2 * hu3 - 3 * hu2 + 1;
+    var h10 = hu3 - 2 * hu2 + hu;
+    var h01 = -2 * hu3 + 3 * hu2;
+    var off = h00 * hold.from +
+      h10 * hold.duration * hold.vel0 + h01 * hold.target;
+    var vel = ((6 * hu2 - 6 * hu) * hold.from +
+      (3 * hu2 - 4 * hu + 1) * hold.duration * hold.vel0 +
+      (-6 * hu2 + 6 * hu) * hold.target) / hold.duration;
+    if (hold.phase === "retract") {
+      if (off < hold.target) { off = hold.target; vel = 0; }
+    } else if (off > hold.target) {
+      off = hold.target; vel = 0;
+    }
+    if (hu >= 1) {
+      if (hold.phase === "retract") {
+        hold.phase = "hold";
+        syncPusherEnv(hold.target, 0);
+      } else {
+        state.clearPusherHold = null;
+        state.pusherPhase = -Math.PI / 2;
+        syncPusherEnv(-0.30, 0);
+      }
+    } else {
+      syncPusherEnv(off, vel);
+    }
+    return;
+  }
   /* 大海震中は専用状態でプッシャーを現在位置に停止する。位相・
      神威衝ブレンド・終焉衝／一掃の進行も凍結し、終了でそのまま
      続きから再開する（時間凍結 stopUntil には触れないため併用でも
@@ -3691,6 +3782,107 @@ function coinSideTex(color) {
   t.wrapS = THREE.RepeatWrapping; t.repeat.set(4,1); // 全周で約85本のギザギザ
   return t;
 }
+/* 翠龍貨の仮面：銀貨画像の読み込み前／失敗時も星紋章にはせず、
+   翡翠の金属地に彫刻風の弧・鱗・縁ハイライトを描く。画像が
+   読めた場合は下の色変換で銀貨と同一の龍レリーフへ差し替える。 */
+function emeraldCoinFaceTex() {
+  return canvasTex(256, 256, function (g) {
+    var grad = g.createRadialGradient(96, 84, 16, 128, 128, 132);
+    grad.addColorStop(0, "#c9ffe0");
+    grad.addColorStop(0.34, "#4ed69a");
+    grad.addColorStop(0.68, "#0d9862");
+    grad.addColorStop(1, "#045636");
+    g.fillStyle = grad; g.fillRect(0, 0, 256, 256);
+    function ring(r, color, width) {
+      g.strokeStyle = color; g.lineWidth = width;
+      g.beginPath(); g.arc(128, 128, r, 0, Math.PI * 2); g.stroke();
+    }
+    ring(116, "rgba(3,55,35,0.72)", 7);
+    ring(111, "rgba(220,255,235,0.82)", 3);
+    ring(94, "rgba(4,72,45,0.58)", 4);
+    ring(90, "rgba(190,255,218,0.55)", 2);
+    for (var i = 0; i < 36; i++) {
+      var a = i / 36 * Math.PI * 2;
+      var x = 128 + Math.cos(a) * 101, y = 128 + Math.sin(a) * 101;
+      g.fillStyle = "rgba(4,66,41,0.72)";
+      g.beginPath(); g.arc(x + 1, y + 1, 3.2, 0, Math.PI * 2); g.fill();
+      g.fillStyle = "rgba(225,255,238,0.92)";
+      g.beginPath(); g.arc(x, y, 2.7, 0, Math.PI * 2); g.fill();
+    }
+    g.lineCap = "round";
+    for (var s = 0; s < 5; s++) {
+      g.strokeStyle = "rgba(3,58,37,0.62)";
+      g.lineWidth = 7 - s * 0.55;
+      g.beginPath();
+      g.arc(128, 140, 58 - s * 8,
+        Math.PI * (0.18 + s * 0.05), Math.PI * (1.42 - s * 0.04));
+      g.stroke();
+      g.strokeStyle = "rgba(205,255,226,0.58)";
+      g.lineWidth = 2.2;
+      g.beginPath();
+      g.arc(126, 137, 58 - s * 8,
+        Math.PI * (0.20 + s * 0.05), Math.PI * (1.38 - s * 0.04));
+      g.stroke();
+    }
+    g.strokeStyle = "rgba(3,58,37,0.66)"; g.lineWidth = 8;
+    g.beginPath();
+    g.moveTo(88, 164);
+    g.bezierCurveTo(112, 96, 142, 82, 178, 72);
+    g.bezierCurveTo(158, 104, 151, 128, 164, 166);
+    g.stroke();
+    g.strokeStyle = "rgba(215,255,232,0.72)"; g.lineWidth = 2.6;
+    g.beginPath();
+    g.moveTo(86, 160);
+    g.bezierCurveTo(110, 94, 140, 79, 174, 69);
+    g.stroke();
+  });
+}
+function emeraldTextureFromSilver(img) {
+  var w = img.naturalWidth || 256, h = img.naturalHeight || 256;
+  var cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  var g = cv.getContext("2d");
+  g.drawImage(img, 0, 0);
+  var data = g.getImageData(0, 0, w, h);
+  var px = data.data;
+  var stops = [
+    [0.00, 2, 43, 29], [0.24, 5, 84, 52],
+    [0.46, 10, 132, 79], [0.66, 27, 181, 112],
+    [0.82, 91, 226, 158], [0.94, 178, 250, 205],
+    [1.00, 238, 255, 244]
+  ];
+  for (var i = 0; i < px.length; i += 4) {
+    var lum = (0.2126 * px[i] + 0.7152 * px[i + 1] +
+      0.0722 * px[i + 2]) / 255;
+    lum = Math.pow(Math.max(0, Math.min(1, lum)), 0.92);
+    var lo = stops[0], hi = stops[stops.length - 1];
+    for (var s = 1; s < stops.length; s++) {
+      if (lum <= stops[s][0]) { lo = stops[s - 1]; hi = stops[s]; break; }
+    }
+    var span = Math.max(0.0001, hi[0] - lo[0]);
+    var t = Math.max(0, Math.min(1, (lum - lo[0]) / span));
+    px[i] = lo[1] + (hi[1] - lo[1]) * t;
+    px[i + 1] = lo[2] + (hi[2] - lo[2]) * t;
+    px[i + 2] = lo[3] + (hi[3] - lo[3]) * t;
+  }
+  g.putImageData(data, 0, 0);
+  var cx = w / 2, cy = h / 2, r = Math.min(w, h) / 2;
+  g.strokeStyle = "rgba(224,255,238,0.62)";
+  g.lineWidth = Math.max(2, r * 0.018);
+  g.beginPath(); g.arc(cx, cy, r * 0.965, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = "rgba(3,58,37,0.42)";
+  g.lineWidth = Math.max(1.5, r * 0.012);
+  g.beginPath(); g.arc(cx, cy, r * 0.905, 0, Math.PI * 2); g.stroke();
+  var sheen = g.createLinearGradient(0, 0, w, h);
+  sheen.addColorStop(0, "rgba(255,255,255,0.16)");
+  sheen.addColorStop(0.42, "rgba(255,255,255,0)");
+  sheen.addColorStop(1, "rgba(0,45,28,0.14)");
+  g.fillStyle = sheen; g.fillRect(0, 0, w, h);
+  var tex = new THREE.CanvasTexture(cv);
+  if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
 var coinMats = {}, coinFaceMats = {};
 function makeCoinMats(key, base, ring, emblem, side, tint) {
   var sideTex = coinSideTex(side);
@@ -3701,16 +3893,18 @@ function makeCoinMats(key, base, ring, emblem, side, tint) {
      canvasテクスチャは同じ環境で正常に映る）。浮き彫りの陰影は
      画像自体に焼き込まれているので、無照明でも銀のレリーフとして
      読める。側面は従来通り標準材質で陰影を付ける */
-  var face = new THREE.MeshBasicMaterial({ map:coinFaceTex(base,ring,emblem),
+  var face = new THREE.MeshBasicMaterial({
+    map: key === "emerald" ? emeraldCoinFaceTex() :
+      coinFaceTex(base, ring, emblem),
     color:tint, fog:false });
   var sideM = new THREE.MeshStandardMaterial({ map:sideTex, bumpMap:sideTex,
     bumpScale:0.02, roughness:0.38, metalness:0.45 });
   coinMats[key] = [sideM, face, face];
   coinFaceMats[key] = face;
 }
-// 通常コインはすべて銀。翠龍貨だけ討伐報酬専用の緑Canvas面を使う
+// 通常コインはすべて銀。翠龍貨は同じ龍レリーフを翡翠色へ変換する
 makeCoinMats("silver", ["#f4f6f8","#c9d1d9","#8d99a6"], "#7e8b99", "#9fb0c0", "#b8c2cc", 0xffffff);
-makeCoinMats("emerald", ["#d9ffe8","#35d67f","#087a45"], "#d7ffe4", "#064e32", "#15965c", 0xffffff);
+makeCoinMats("emerald", ["#c9ffe0","#25b878","#045636"], "#d7ffe4", "#064e32", "#0b7a4b", 0xffffff);
 /* 銀ドラゴンの浮き彫り画像を読み込んで表裏に貼る。
    読み込み前／失敗時は上の描画テクスチャのまま表示される */
 (function loadCoinFaces() {
@@ -3731,6 +3925,8 @@ makeCoinMats("emerald", ["#d9ffe8","#35d67f","#087a45"], "#d7ffe4", "#064e32", "
     tex.anisotropy = 4;
     coinFaceMats.silver.map = tex;
     coinFaceMats.silver.needsUpdate = true;
+    coinFaceMats.emerald.map = emeraldTextureFromSilver(img);
+    coinFaceMats.emerald.needsUpdate = true;
   };
   img.src = "assets/coin-silver.webp";
 })();
@@ -4030,6 +4226,28 @@ function clearBodies() {
   clearMagnetCore();
   bodies.forEach(function (b) { scene.remove(b.mesh); });
   bodies.length = 0;
+}
+/* 緊急CLEAR開始時だけ、銀・BOX・珠・爆弾・結晶・回収ゴーストを
+   含む盤面残骸を一掃する。通常クリア一掃や塔の回収には使わない。 */
+function clearBoardBodiesForClear() {
+  var removed = bodies.length;
+  clearBodies();
+  return removed;
+}
+/* 露出した下段中央の真上から、黄金角の決定的な散らしで翠龍貨を
+   落とす。中心寄りの分布により、プッシャー最奥固定のまま山が
+   積み上がる。物理値・ソルバ・MAX_COINS判定は既存経路のまま。 */
+function spawnEmeraldRewardCoin(index, total) {
+  var n = Math.max(1, total || 1);
+  var angle = index * 2.399963229728653;
+  var radius = Math.sqrt((index + 0.5) / n) * 1.08;
+  var x = Math.max(-1.38, Math.min(1.38, Math.cos(angle) * radius));
+  var z = Math.max(-1.52, Math.min(0.30,
+    -0.62 + Math.sin(angle) * radius * 0.78));
+  var y = 3.12 + (index % 5) * 0.10;
+  var b = spawnDroppedCoin(x, z, y, -2.12, "emerald");
+  if (b) b.rewardVisual = true;
+  return b;
 }
 /* 初期配置（本家風・5レーン整列グリッド＋コイン束スタック）。
    千鳥・薄敷き配置を廃止し、上段・下段とも5レーン
@@ -4701,6 +4919,10 @@ return {
     startEndPusher: startEndPusher,
     startFinishSweep: startFinishSweep,
     clearPusherSkills: clearPusherSkills,
+    clearPusherRearOffset: clearPusherRearOffset,
+    startClearPusherHold: startClearPusherHold,
+    releaseClearPusherHold: releaseClearPusherHold,
+    clearPusherHoldActive: clearPusherHoldActive,
     updatePusher: updatePusher,
     dropZ: dropZ,
     contacts: contacts,
@@ -4891,6 +5113,8 @@ return {
     rainSpawnPoint: rainSpawnPoint,
     landingPoint: landingPoint,
     spawnDroppedCoin: spawnDroppedCoin,
+    clearBoardBodiesForClear: clearBoardBodiesForClear,
+    spawnEmeraldRewardCoin: spawnEmeraldRewardCoin,
     camBaseX: camBaseX,
     camBaseY: camBaseY,
     camBaseZ: camBaseZ,

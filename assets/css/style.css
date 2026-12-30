@@ -1810,6 +1810,23 @@
     font-size:clamp(23px, 7.8vw, 48px);
     background:linear-gradient(180deg,#fff033 4%,#ffb01e 42%,#ff9400 68%,#ff4d4d 96%);
     -webkit-background-clip:text; background-clip:text; }
+  /* 本番緊急CLEARだけ出現初期から上部固定。盤面中央の山積みを
+     隠さず、放射光・リングも中央へ広げない（PV表示は不変） */
+  #battleBanner.bb-emergency-clear.bb-docked.bb-emergency-clear-top
+    .bb-inner {
+    animation:bbEmergencyClearTopIn .45s cubic-bezier(.2,1.45,.35,1);
+  }
+  @keyframes bbEmergencyClearTopIn {
+    0% { transform:translate(-50%,calc(-50% - 32.5dvh))
+      rotate(-3deg) scale(.30); opacity:0; }
+    62% { transform:translate(-50%,calc(-50% - 32.5dvh))
+      rotate(1deg) scale(.455); opacity:1; }
+    100% { transform:translate(-50%,calc(-50% - 32.5dvh))
+      rotate(-1deg) scale(.42); opacity:1; }
+  }
+  #battleBanner.bb-emergency-clear-top .mc-rays,
+  #battleBanner.bb-emergency-clear-top .mc-ring {
+    display:none; }
   /* PTM短縮クリア演出の暗転は速めに */
   #finishDark.fast { transition-duration:.24s; }
   /* 緊急ミッション（Ver.-79・PV先行）の瞬間暗転：約0.12秒で落とし、
@@ -7810,16 +7827,17 @@
   /* ===== Ver.1.2 Phase 2C：翠龍貨・交換所・UI固定 ===== */
   .em-emerald-coin { position:relative; flex:none; display:inline-grid;
     place-items:center; width:24px; height:24px; border-radius:50%;
-    vertical-align:-6px;
-    background:radial-gradient(circle at 34% 28%, #eafff1,
-      #65e89b 42%, #15965c 72%, #075c36);
-    border:2px solid #d7ffe4;
-    box-shadow:inset 0 0 0 2px rgba(6,78,50,.55),
+    vertical-align:-6px; overflow:hidden;
+    background:
+      radial-gradient(circle at 32% 24%, rgba(234,255,241,.72),
+        rgba(101,232,155,.30) 38%, rgba(4,86,54,.28) 100%),
+      url("../coin-silver.webp") center / cover no-repeat;
+    background-blend-mode:multiply;
+    border:2px solid #b9f4cf;
+    box-shadow:inset 0 0 0 2px rgba(6,78,50,.58),
+      inset 0 2px 3px rgba(234,255,241,.75),
       0 2px 7px rgba(0,0,0,.45); }
-  .em-emerald-coin i { width:11px; height:11px; display:block;
-    background:#eafff1;
-    clip-path:polygon(50% 0,62% 36%,100% 50%,62% 64%,50% 100%,
-      38% 64%,0 50%,38% 36%); }
+  .em-emerald-coin i { display:none; }
   .em-actions { flex-wrap:wrap; }
   .em-shop-open { flex:1 1 100%; min-height:44px; cursor:pointer;
     font-family:inherit; font-size:14.5px; font-weight:900;
@@ -7986,9 +8004,9 @@
   #emergencyVanguard { display:grid; place-items:start center;
     box-sizing:border-box;
     padding-top:max(230px, 34dvh); }
-  .em-vg-band { top:calc(max(230px, 34dvh) + 2px); height:186px; }
-  .em-vg-slash { top:calc(max(230px, 34dvh) + 95px); height:150px; }
-  .em-vg-inner { width:min(540px,96vw); height:190px;
+  .em-vg-band { top:calc(max(230px, 34dvh) + 2px); height:200px; }
+  .em-vg-slash { top:calc(max(230px, 34dvh) + 102px); height:150px; }
+  .em-vg-inner { width:min(540px,96vw); height:204px;
     padding:5px 8px 4px; }
   .em-vg-head { gap:8px; height:44px; }
   .em-vg-face { width:44px; height:44px; border-width:2.5px; }
@@ -8004,8 +8022,11 @@
   .em-vg-mon-name { margin-top:-15px; position:relative; z-index:1; }
   .em-vg-damage { margin-top:1px; min-height:32px; height:32px;
     font-size:28px; line-height:32px; }
-  .em-vg-skip { position:absolute; right:8px; bottom:1px;
-    margin:0; font-size:10px; }
+  .em-vg-skip { position:absolute; right:12px; bottom:6px;
+    margin:0; padding:2px 8px; border-radius:99px;
+    font-size:10px; line-height:1.35; color:#ffe9b0;
+    background:rgba(20,8,4,.58);
+    box-shadow:inset 0 0 0 1px rgba(255,233,176,.28); }
   @media (max-width:380px) {
     .em-vg-face { width:44px; height:44px; }
     .em-vg-speech { font-size:11px; }

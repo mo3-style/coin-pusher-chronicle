@@ -5313,6 +5313,10 @@ ctx.ui.applyParamsToUI = function applyParamsToUI() {
 };
 
 ctx.ui.hideGuide = function hideGuide() {
+  if (ctx.battle.emergencyRaidActive()) {
+    if (ctx.state.toastEl) ctx.state.toastEl.classList.remove("show");
+    return; // 緊急戦では通常チュートリアルを消費しない
+  }
   if (ctx.state.guideHidden) return;
   ctx.state.guideHidden = true;
   ctx.state.toastEl.classList.remove("show");
@@ -6803,8 +6807,11 @@ ctx.ui.startEmergencySortie = function startEmergencySortie() {
     deferOpening: true, openingDone: false,
     vanguardApplied: [false, false, false], vanguardResults: [],
     contributions: [0, 0, 0, 0], pendingGaugeBonus: [],
-    brokenArms: [], rewardBase: 0, rewardPart: 0, rewardTotal: 0,
+    brokenArms: [], bodyHpBonusGranted: [false, false, false],
+    clearCollectionBlocked: false, clearPusherHoldSec: 0,
+    rewardBase: 0, rewardPart: 0, rewardTotal: 0,
     rewardBrokenArms: 0, rewardSpawned: 0,
+    rewardVisualTotal: 0, rewardVisualSpawned: 0,
     rewardVisualCollected: 0, rewardVisualLost: 0,
     rewardAbsorbed: 0, rewardAbsorbedDone: false,
     firstRainbow: false, emergencyCoinsAfter: null,
@@ -6813,6 +6820,10 @@ ctx.ui.startEmergencySortie = function startEmergencySortie() {
   };
   ctx.state.emergencyRaid = session;
   ctx.state.emergencyRaidPending = true;
+  ctx.battle.clearActiveBuffsAndSkillTimers({
+    clearStock: true, resetPusherBlend: true
+  });
+  if (ctx.state.toastEl) ctx.state.toastEl.classList.remove("show");
   ctx.state.emergencyResultPreview = false;
   ctx.ui.cleanupAllInputs(); // バトル中は入力欄を残さない（5.18）
   ctx.audio.ensureAudio(true);
@@ -7015,6 +7026,9 @@ ctx.ui.emergencyResultHome = function emergencyResultHome() {
     return;
   }
   ctx.battle.clearAllBattleTimersForExit();
+  if (ctx.phys && typeof ctx.phys.releaseClearPusherHold === "function") {
+    ctx.phys.releaseClearPusherHold(true);
+  }
   ctx.battle.clearRaidVisual();
   ctx.state.emergencyRaid = null;
   ctx.state.emergencyRaidPending = false;
@@ -8726,11 +8740,16 @@ ctx.state.toastEl = document.getElementById("toast");
 ctx.state.guideHidden = false;
 
 setTimeout(function () {
-  if (!ctx.state.guideHidden && ctx.state.screen === "battle" && !ctx.state.openingActive) ctx.state.toastEl.classList.add("show");
+  if (!ctx.state.guideHidden && ctx.state.screen === "battle" &&
+      !ctx.state.openingActive &&
+      !ctx.battle.emergencyRaidActive()) {
+    ctx.state.toastEl.classList.add("show");
+  }
 }, 400);
  // 開幕セットアップ中は出さず、ROUND 1/3表示後に見せる
 setTimeout(function () {
-  if (ctx.state.screen === "battle" && !ctx.state.openingActive) ctx.ui.hideGuide();
+  if (ctx.state.screen === "battle" && !ctx.state.openingActive &&
+      !ctx.battle.emergencyRaidActive()) ctx.ui.hideGuide();
 }, 3000);
  // バトル開始後3秒で完全撤去（ミッション選択中は消さない）
 /* ガイド撤去（音声の有効化は画面のどこへのタップでも行うリスナーを
