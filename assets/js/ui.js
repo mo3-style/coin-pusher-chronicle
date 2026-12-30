@@ -271,6 +271,25 @@ ctx.ui.syncMenuState = function syncMenuState() {
   if (typeof ctx.ui.syncDevEmergency === "function") {
     ctx.ui.syncDevEmergency();
   }
+  /* 検証：Ver.1.2 Phase 2B 本戦リレー確認（メモリ上のみ） */
+  if (typeof ctx.ui.syncDevRaid === "function") {
+    ctx.ui.syncDevRaid();
+  }
+  /* 本戦中は歯車の「最初からやり直す」を無効化し、
+     「中断して戻る」を確認付きリタイア（討伐失敗）へ寄せる */
+  var raidOn = typeof ctx.battle.emergencyRaidActive === "function" &&
+    ctx.battle.emergencyRaidActive();
+  var resetBtnEl = document.getElementById("resetBtn");
+  var retreatBtnEl = document.getElementById("menuRetreatBtn");
+  if (resetBtnEl) resetBtnEl.disabled = !!clearSeq || raidOn;
+  if (retreatBtnEl) {
+    retreatBtnEl.textContent = raidOn ? "リタイア" : "中断して戻る";
+  }
+  if (note && raidOn) {
+    note.hidden = false;
+    note.textContent =
+      "緊急ミッション本戦中はリタイアのみ選べます（討伐失敗扱い・Lv据え置き）";
+  }
   var pvStatus = document.getElementById("devPvStatus");
   if (pvStatus) {
     pvStatus.textContent = ctx.state.pvStudio
@@ -5876,6 +5895,7 @@ ctx.ui.openEmergencyScreen = function openEmergencyScreen() {
   document.getElementById("emergencyPicker").hidden = true;
   document.getElementById("allyCustomPanel").hidden = true;
   ctx.ui.renderEmergencyScreen();
+  ctx.ui.preloadEmergencyRaidAssets(); // 演出素材事前decode（5.25）
   var screen = document.getElementById("emergencyScreen");
   screen.hidden = false;
   document.getElementById("emergencyScroll").scrollTop = 0;
@@ -6243,6 +6263,291 @@ ctx.ui.devEmergencyToggleBonus = function devEmergencyToggleBonus() {
   ctx.ui.syncMenuState();
 };
 
+/* ===== 緊急ミッション本戦（Ver.1.2 Phase 2B） =====
+   出撃・結果反映・専用リザルト・検証タブ Phase 2B フック。
+   検証フックはすべてメモリ上のみ（devRestore で破棄）で、
+   バトル／塔／リザルト／紙芝居／PV中は disabled。
+   検証中に出撃した場合は emergencyDevOverride 側のみ更新し、
+   本番セーブ・所持コイン・進捗へ一切書き込まない（5.32） */
+ctx.state.emergencyDevRaid = {
+  hpMult: 1, timeSec: 120, skipVanguard: false, allyMult: 1
+};
+ctx.state.emergencyResultPreview = false;
+ctx.ui.devRaidBlocked = function devRaidBlocked() {
+  return ctx.ui.devEmergencyBlocked();
+};
+ctx.ui.syncDevRaid = function syncDevRaid() {
+  var hooks = ctx.state.emergencyDevRaid;
+  var blocked = ctx.ui.devRaidBlocked();
+  var hpBtn = document.getElementById("devRaidHpBtn");
+  if (hpBtn) {
+    hpBtn.disabled = blocked;
+    hpBtn.textContent = "×" + hooks.hpMult;
+    hpBtn.classList.toggle("on", hooks.hpMult !== 1);
+    hpBtn.setAttribute("aria-pressed",
+      hooks.hpMult !== 1 ? "true" : "false");
+  }
+  var timeBtn = document.getElementById("devRaidTimeBtn");
+  if (timeBtn) {
+    timeBtn.disabled = blocked;
+    timeBtn.textContent = hooks.timeSec + "秒";
+    timeBtn.classList.toggle("on", hooks.timeSec !== 120);
+    timeBtn.setAttribute("aria-pressed",
+      hooks.timeSec !== 120 ? "true" : "false");
+  }
+  var skipBtn = document.getElementById("devRaidSkipBtn");
+  if (skipBtn) {
+    skipBtn.disabled = blocked;
+    skipBtn.textContent = hooks.skipVanguard ? "ON" : "OFF";
+    skipBtn.classList.toggle("on", !!hooks.skipVanguard);
+    skipBtn.setAttribute("aria-pressed",
+      hooks.skipVanguard ? "true" : "false");
+  }
+  var allyBtn = document.getElementById("devRaidAllyBtn");
+  if (allyBtn) {
+    allyBtn.disabled = blocked;
+    allyBtn.textContent = "×" + hooks.allyMult;
+    allyBtn.classList.toggle("on", hooks.allyMult !== 1);
+    allyBtn.setAttribute("aria-pressed",
+      hooks.allyMult !== 1 ? "true" : "false");
+  }
+  ["devRaidResultWinBtn", "devRaidResultLoseBtn"].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.disabled = blocked;
+  });
+  var status = document.getElementById("devRaidStatus");
+  if (status) {
+    status.textContent = blocked
+      ? "バトル／古龍の塔ラン／リザルト／紙芝居／PV中は操作できません"
+      : "HP×" + hooks.hpMult + "／決戦" + hooks.timeSec + "秒／前哨" +
+        (hooks.skipVanguard ? "スキップ" : "通常") + "／前哨倍率×" +
+        hooks.allyMult +
+        "（作戦画面「出撃！」へ反映。メモリのみ・本セーブ不書込）";
+  }
+};
+/* 演出素材の事前 decode（5.25）：作戦画面オープン時に
+   黄金ドラゴン・着弾PNG・戦角笛se15を先行取得する */
+ctx.ui.preloadEmergencyRaidAssets =
+function preloadEmergencyRaidAssets() {
+  if (typeof ctx.battle.preloadBossWarning === "function") {
+    ctx.battle.preloadBossWarning();
+  }
+  if (typeof ctx.battle.pvLoadRaidImages === "function") {
+    ctx.battle.pvLoadRaidImages();
+  }
+  if (typeof ctx.audio.loadSample === "function") {
+    ctx.audio.loadSample("se15");
+  }
+  ["assets/ui/boss_warning_gold.webp",
+   "assets/monsters/fx_raid_claw.png",
+   "assets/monsters/fx_raid_bite.png"].forEach(function (src) {
+    var img = new Image();
+    img.src = src;
+    if (img.decode) img.decode().catch(function () {});
+  });
+};
+/* 出撃！：直前 reconcile 済み配属で本戦リレーへ接続する。
+   暗転・黄色EMERGENCY!!・se15・clear BGM事前アンロックは
+   タップ同一タスク内で開始し（5.21/5.22）、通常敵・ROUND 1
+   が1フレームも描画されないようにする。本戦中はスリープ
+   保存を行わず、再読込時は active 維持で再挑戦できる */
+ctx.ui.startEmergencySortie = function startEmergencySortie() {
+  ctx.ui.reconcileEmergencyAssignments(); // 出撃直前の整合
+  var dev = ctx.ui.emergencyDevActive();
+  var em = dev ? ctx.ui.ensureEmergencyDevOverride()
+               : ctx.ui.effectiveEmergency();
+  if (!em || !em.active) return false;
+  if (ctx.battle.raidActive() || ctx.state.screen === "battle") {
+    return false;
+  }
+  var profiles = ctx.ui.effectiveAllyProfiles();
+  var hooks = D.ENABLE_DEV_TAB ? ctx.state.emergencyDevRaid
+    : { hpMult: 1, timeSec: 120, skipVanguard: false, allyMult: 1 };
+  var session = {
+    lv: em.lv,
+    assignments: em.assignments.map(function (team) {
+      return team.slice(0, 5);
+    }),
+    teamNames: profiles.map(function (p) { return p.teamName; }),
+    hpMult: hooks.hpMult, timeSec: hooks.timeSec,
+    skipVanguard: !!hooks.skipVanguard, allyMult: hooks.allyMult,
+    dev: dev, phase: "intro", remain: hooks.timeSec,
+    contributions: [0, 0, 0, 0], pendingBreakBonus: [],
+    resultApplied: false, finished: false, result: null,
+    coinsGained: 0, lvBefore: em.lv, lvAfter: em.lv, stats: null
+  };
+  ctx.state.emergencyRaid = session;
+  ctx.state.emergencyRaidPending = true;
+  ctx.state.emergencyResultPreview = false;
+  ctx.ui.cleanupAllInputs(); // バトル中は入力欄を残さない（5.18）
+  ctx.audio.ensureAudio(true);
+  ctx.ui.preloadEmergencyRaidAssets();
+  if (typeof ctx.audio.unlockClearBgm === "function") {
+    ctx.audio.unlockClearBgm(); // 遅延clear BGM事前アンロック（5.21）
+  }
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun) {
+    ctx.state.ptmRun = null;
+    document.body.classList.remove("ptm-battle", "ptm-hurry");
+    if (typeof ctx.ptm.ptmHideScreens === "function") {
+      ctx.ptm.ptmHideScreens();
+    }
+  }
+  ctx.battle.clearSleepSave(); // 新規バトル開始で古いスリープは消去
+  ctx.ui.cancelResultOpening();
+  /* 盤面はエリア1中級相当（初期BOX中央1個・ギミックなし）を
+     土台にし、敵だけ大ボス3部位へ差し替える */
+  var baseIdx = 0;
+  ctx.save.MISSIONS.forEach(function (m, i) {
+    if (m.difficulty === "middle") baseIdx = i;
+  });
+  ctx.state.currentMissionIndex = baseIdx;
+  ctx.state.selectedArea = 1;
+  ctx.state.screen = "battle";
+  ctx.state.resultCounted = false;
+  ctx.state.battleStartAt = 0;
+  ctx.state.clearTimeMs = 0;
+  ctx.state.clearTimeFrozen = false;
+  document.getElementById("emergencyScreen").hidden = true;
+  document.getElementById("emergencyPicker").hidden = true;
+  document.getElementById("allyCustomPanel").hidden = true;
+  document.getElementById("emergencyNoticeModal").hidden = true;
+  document.getElementById("emergencyResult").hidden = true;
+  document.getElementById("homeScreen").classList.remove("show");
+  document.getElementById("missionScreen").classList.remove("show");
+  document.getElementById("resultScreen").classList.remove("show");
+  ctx.ui.closePartyGachaScreens();
+  ctx.ui.setBottomNav(false);
+  ctx.battle.hideBattleBanner();
+  ctx.battle.resetBattle(); // initWave末尾で暗転裏の大ボス化
+  ctx.ui.resetCounters();
+  /* 同一タスク内 0ms 同期暗転＋黄色EMERGENCY!!＋戦角笛（5.22）。
+     resetBattle の暗転掃除を通過した直後のため、通常敵は
+     1フレームも描画されない */
+  var fd = document.getElementById("finishDark");
+  if (fd) fd.classList.add("pv-instant", "show");
+  ctx.audio.fadeOutBgm(200);
+  ctx.audio.warHornSound(); // se_15 古の戦角笛
+  var warn = document.getElementById("warnFx");
+  if (warn) warn.classList.add("emergency-yellow");
+  ctx.battle.showWarningFx();
+  ctx.ui.prefetchPartyCutinImages();
+  ctx.battle.emergencyRaidIntroSequence();
+  ctx.battle.startOpeningSetup();
+  ctx.battle.updateHud();
+  ctx.battle.syncRaidTimer();
+  ctx.battle.syncBattleLoop();
+  return true;
+};
+/* 結果反映（1回限り）：勝利 active=false・lv=min(99,lv+1)、
+   失敗 active=false・lv据え置き。回収した銀コインは通常通り
+   所持へ加算する。検証中はオーバーライドのみ（5.32） */
+ctx.ui.applyEmergencyRaidResult =
+function applyEmergencyRaidResult(session, result) {
+  if (!session || session.resultApplied) return false;
+  session.resultApplied = true;
+  session.lvBefore = session.lv;
+  session.lvAfter = result === "win"
+    ? Math.min(99, session.lv + 1) : session.lv;
+  var coins = Math.max(0, Math.floor(ctx.state.fallenCount) || 0);
+  if (session.dev || ctx.ui.emergencyDevActive()) {
+    session.coinsGained = 0; // 本番コイン不書込
+    var over = ctx.ui.ensureEmergencyDevOverride();
+    over.active = false;
+    over.lv = session.lvAfter;
+    over.relayLeft = 0;
+    over.pendingNotice = false;
+    return true;
+  }
+  session.coinsGained = coins;
+  var em = ctx.save.saveData.emergency;
+  em.active = false;
+  em.lv = session.lvAfter;
+  em.relayLeft = 0;
+  em.pendingNotice = false;
+  if (ctx.save.profile) ctx.save.profile.coins += coins;
+  ctx.save.persistSave();
+  return true;
+};
+/* 専用リザルト描画：4隊貢献ダメージ＆％横棒グラフ＋
+   次Lv予告／同Lvリベンジ案内＋Phase 2C報酬予約枠 */
+ctx.ui.showEmergencyResult = function showEmergencyResult(session, result) {
+  var win = result === "win";
+  var names = session.teamNames.concat(["あなた"]);
+  var total = session.contributions.reduce(function (a, b) {
+    return a + b;
+  }, 0);
+  var maxVal = Math.max(1, Math.max.apply(null, session.contributions));
+  document.getElementById("emergencyResultTag").textContent =
+    win ? "EMERGENCY CLEAR!" : "EMERGENCY MISSION";
+  document.getElementById("emergencyResultTag")
+    .classList.toggle("lose", !win);
+  document.getElementById("emergencyResultTitle").textContent =
+    win ? "討伐成功！" : "討伐失敗…";
+  document.getElementById("emergencyResultSub").textContent =
+    "紅蓮の古龍 Lv" + session.lvBefore + "／4隊リレー" +
+    (session.coinsGained > 0
+      ? "／回収銀コイン +" + ctx.battle.fmtNum(session.coinsGained) + "枚"
+      : "");
+  document.getElementById("emergencyResultGraph").innerHTML =
+    names.map(function (name, i) {
+      var val = session.contributions[i] || 0;
+      var pct = total > 0 ? Math.round(val / total * 100) : 0;
+      return '<div class="em-result-row' + (i === 3 ? " you" : "") +
+        '"><span class="em-result-name">' +
+        ctx.ui.escapeHtmlText(name) + '</span>' +
+        '<span class="em-result-bar"><i style="width:' +
+        Math.round(val / maxVal * 100) + '%"></i></span>' +
+        '<span class="em-result-val">' + ctx.battle.fmtNum(val) +
+        '（' + pct + '%）</span></div>';
+    }).join("");
+  document.getElementById("emergencyResultNote").textContent = win
+    ? (session.lvBefore >= 99
+        ? "最高Lv99の古龍を討伐！ 次回もLv99で現れます。"
+        : "次回は Lv" + session.lvAfter +
+          " の紅蓮の古龍が現れます。仲間3隊の編成を整えて備えましょう。")
+    : "次回再発生時は同Lv" + session.lvAfter +
+      "・HP満タンでリベンジできます。仲間3隊の配属や主人公編成を見直してみましょう。";
+  document.getElementById("emergencyResultReward").textContent =
+    "討伐報酬（翠龍貨・交換所）は次フェーズ実装予定です。";
+  var root = document.getElementById("emergencyResult");
+  root.hidden = false;
+  document.getElementById("emergencyResultScroll").scrollTop = 0;
+};
+/* リザルトからホーム復帰：bgm_06（メニュー曲）へ確実復帰。
+   即時再挑戦ボタンは置かない。プレビュー時は閉じるだけ */
+ctx.ui.emergencyResultHome = function emergencyResultHome() {
+  document.getElementById("emergencyResult").hidden = true;
+  if (ctx.state.emergencyResultPreview) {
+    ctx.state.emergencyResultPreview = false;
+    ctx.ui.syncMenuState();
+    return;
+  }
+  ctx.battle.clearAllBattleTimersForExit();
+  ctx.battle.clearRaidVisual();
+  ctx.state.emergencyRaid = null;
+  ctx.state.emergencyRaidPending = false;
+  ctx.state.battleOver = false;
+  ctx.state.waveTransition = false;
+  ctx.state.isWaveTransitioning = false;
+  ctx.state.warnSeqActive = false;
+  ctx.ui.showHomeScreen(); // enterMenuBgm で bgm_06 へ復帰
+};
+/* 検証タブ：専用リザルトプレビュー（勝利／失敗・非破壊） */
+ctx.ui.devRaidResultPreview = function devRaidResultPreview(win) {
+  if (ctx.ui.devRaidBlocked()) return;
+  var profiles = ctx.ui.effectiveAllyProfiles();
+  var em = ctx.ui.effectiveEmergency();
+  var session = {
+    lv: em.lv, lvBefore: em.lv,
+    lvAfter: win ? Math.min(99, em.lv + 1) : em.lv,
+    teamNames: profiles.map(function (p) { return p.teamName; }),
+    contributions: [4200, 3100, 2600, 6800],
+    coinsGained: 0
+  };
+  ctx.state.emergencyResultPreview = true;
+  ctx.ui.showEmergencyResult(session, win ? "win" : "timeout");
+};
+
 /* 緊急ミッション系UIのイベント結線（init から1回だけ） */
 ctx.ui.bindEmergencyUi = function bindEmergencyUi() {
   document.getElementById("homeEmergencyBanner")
@@ -6333,6 +6638,48 @@ ctx.ui.bindEmergencyUi = function bindEmergencyUi() {
       if (ctx.state.screen !== "home") ctx.ui.showHomeScreen();
       ctx.ui.openEmergencyScreen();
     });
+  document.getElementById("emergencySortieBtn")
+    .addEventListener("click", function () {
+      ctx.ui.startEmergencySortie();
+    });
+  document.getElementById("emergencyResultHomeBtn")
+    .addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.emergencyResultHome();
+    });
+  [["devRaidHpBtn", function () {
+      var order = [0.1, 1, 3];
+      var hooks = ctx.state.emergencyDevRaid;
+      hooks.hpMult = order[(order.indexOf(hooks.hpMult) + 1) % 3];
+    }],
+   ["devRaidTimeBtn", function () {
+      var hooks = ctx.state.emergencyDevRaid;
+      hooks.timeSec = hooks.timeSec === 120 ? 10 : 120;
+    }],
+   ["devRaidSkipBtn", function () {
+      var hooks = ctx.state.emergencyDevRaid;
+      hooks.skipVanguard = !hooks.skipVanguard;
+    }],
+   ["devRaidAllyBtn", function () {
+      var order = [0, 1, 5];
+      var hooks = ctx.state.emergencyDevRaid;
+      hooks.allyMult = order[(order.indexOf(hooks.allyMult) + 1) % 3];
+    }]
+  ].forEach(function (pair) {
+    document.getElementById(pair[0]).addEventListener("click", function () {
+      if (ctx.ui.devRaidBlocked()) return;
+      ctx.audio.ensureAudio(true);
+      pair[1]();
+      ctx.ui.syncMenuState();
+    });
+  });
+  [["devRaidResultWinBtn", true],
+   ["devRaidResultLoseBtn", false]].forEach(function (pair) {
+    document.getElementById(pair[0]).addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.devRaidResultPreview(pair[1]);
+    });
+  });
   [["devEmergencySpawnBtn", ctx.ui.devEmergencyForceSpawn],
    ["devEmergencyClearBtn", ctx.ui.devEmergencyForceClear],
    ["devEmergencyLvBtn", ctx.ui.devEmergencyCycleLv],
@@ -7415,6 +7762,8 @@ document.getElementById("menuResumeBtn").addEventListener("click", function () {
    物理パラメータは触らない（検証タブの「確定値に戻す」が担当） */
 document.getElementById("resetBtn").addEventListener("click", function () {
   if (ctx.state.screen !== "battle") return;
+  /* 緊急ミッション本戦中はやり直し不可（リタイアのみ） */
+  if (ctx.battle.emergencyRaidActive()) return;
   var ptm = ctx.ui.isPtmBattle();
   ctx.ui.askMenuConfirm("最初からやり直しますか？",
     ptm ? "同じ部屋へ入り直します。HPは部屋に入った時点に戻り、盤面の結晶は配置し直されます。"
@@ -7433,6 +7782,18 @@ document.getElementById("resetBtn").addEventListener("click", function () {
    途中保存を破棄して、クエスト／PTMの元画面へ安全に戻る */
 document.getElementById("menuRetreatBtn").addEventListener("click", function () {
   if (ctx.state.screen !== "battle") return;
+  /* 緊急ミッション本戦のリタイア：確認付き討伐失敗扱い
+     （active=false・lv据え置き→専用失敗リザルト） */
+  if (ctx.battle.emergencyRaidActive()) {
+    ctx.ui.askMenuConfirm("リタイアしますか？",
+      "討伐失敗扱いとなり、緊急ミッションは終了します（Lvは据え置き。次回再発生時は同Lv・HP満タンでリベンジできます）。回収済みの銀コインは持ち帰れます。",
+      "リタイアする", function () {
+        ctx.ui.closeMenuModal(true); // 止めたタイマーは復活させない
+        ctx.battle.clearBattleTimers(); // 前哨等の残留タイマー掃除
+        ctx.battle.finishRaid("emergency", "retire");
+      });
+    return;
+  }
   var ptm = ctx.ui.isPtmBattle();
   ctx.ui.askMenuConfirm("バトルを中断して戻りますか？",
     ptm ? "部屋を中断してマップへ戻ります。盤面の結晶と落としたコインは回収されません（HPと門番の削り具合は保持、時間ペナルティなし）。"

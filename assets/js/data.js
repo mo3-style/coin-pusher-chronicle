@@ -793,10 +793,10 @@ var ALLY_TEAM_PROFILES = [
     facePos: "52% 40%", faceScale: 2.2,
     defaultIds: ["penguid", "cocogani", "dark_n", "light_r", "hinotokage"] }
 ];
-/* ===== 緊急ミッション第1弾大ボス定義（Ver.1.2 Phase 2A） =====
-   本戦バトルは次フェーズ。Phase 2A は発生基盤・ホームバナー・
-   作戦画面（余剰15枠編成）・相棒カスタムまでで、出撃は未接続。
-   リレーは仲間3隊各1回＋プレイヤー1回の計4回 */
+/* ===== 緊急ミッション第1弾大ボス定義（Ver.1.2 Phase 2A/2B） =====
+   発生基盤・ホームバナー・作戦画面（余剰15枠編成）・相棒
+   カスタム（2A）に、本戦リレー（2B：前哨3隊→決戦120秒）を
+   接続。リレーは仲間3隊各1回＋プレイヤー1回の計4回 */
 var EMERGENCY_BOSS = {
   id: "raid_crimson_dragon", name: "紅蓮の古龍", element: "fire",
   initialLv: 1, maxLv: 99, relayTotal: 4
@@ -804,6 +804,29 @@ var EMERGENCY_BOSS = {
 /* 2回目以降の発生条件：通常クエストクリア時30%＋天井5回
    （4回連続未発生なら5回目で確定発生、発生時に天井リセット） */
 var EMERGENCY_SPAWN = { rate: 0.30, ceiling: 5 };
+/* ===== 緊急ミッション本戦数値（Ver.1.2 Phase 2B・一元管理） =====
+   k = lv - 1（lv 1〜99）。Phase 2D の最終バランス調整は
+   ここの係数だけを変更する。
+   本体HP = 15000 + 900k + 28k^2（Lv1 15000／Lv10 25368／
+   Lv99 371028）、両腕HP = round(本体HP×0.22)、
+   本体ATK = round(680 + 9k + 0.03k^2)、両腕ATK = round(本体×0.75)。
+   前哨ダメージ = Σ(実覚醒 effAtk × 属性倍率) × allyDamageRate。
+   前哨で本体は max(1, ceil(本体最大HP×allyBodyFloorRate)) 未満へ
+   減らさず、トドメは必ずプレイヤーへ渡す。部位破壊で本体被
+   ダメージ +partBreakBonusRate／腕（最大+0.60）＋BOX確定＋
+   銀コイン partBreakCoinBonus 枚＋スキルゲージ
+   +partBreakGaugeBonus（全レーン） */
+var EMERGENCY_RAID = {
+  bodyHpBase: 15000, bodyHpPerLv: 900, bodyHpQuad: 28,
+  armHpRate: 0.22,
+  bodyAtkBase: 680, bodyAtkPerLv: 9, bodyAtkQuad: 0.03,
+  armAtkRate: 0.75,
+  allyDamageRate: 2.5, allyBodyFloorRate: 0.30,
+  timeLimitSec: 120,
+  partBreakBonusRate: 0.30,
+  partBreakCoinBonus: 6, partBreakGaugeBonus: 2,
+  turnLeftArm: 25, turnBody: 50, turnRightArm: 75
+};
 /* 相棒2・3隊目の名前プリセット候補（脱<input>カスタム用） */
 var ALLY_NAME_PRESETS = ["アレス", "ミラ", "レオ", "カイ", "ルナ",
   "ソラ", "ハル", "リク", "ユキ", "ジン"];
@@ -883,6 +906,7 @@ window.CPC.DATA = {
   ALLY_TEAM_PROFILES: ALLY_TEAM_PROFILES,
   EMERGENCY_BOSS: EMERGENCY_BOSS,
   EMERGENCY_SPAWN: EMERGENCY_SPAWN,
+  EMERGENCY_RAID: EMERGENCY_RAID,
   ALLY_NAME_PRESETS: ALLY_NAME_PRESETS,
   PTM_GIMMICK_INFO: PTM_GIMMICK_INFO,
   PTM_ICONS: PTM_ICONS,
