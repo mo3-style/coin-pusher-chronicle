@@ -793,6 +793,20 @@ var ALLY_TEAM_PROFILES = [
     facePos: "52% 40%", faceScale: 2.2,
     defaultIds: ["penguid", "cocogani", "dark_n", "light_r", "hinotokage"] }
 ];
+/* ===== 緊急ミッション第1弾大ボス定義（Ver.1.2 Phase 2A） =====
+   本戦バトルは次フェーズ。Phase 2A は発生基盤・ホームバナー・
+   作戦画面（余剰15枠編成）・相棒カスタムまでで、出撃は未接続。
+   リレーは仲間3隊各1回＋プレイヤー1回の計4回 */
+var EMERGENCY_BOSS = {
+  id: "raid_crimson_dragon", name: "紅蓮の古龍", element: "fire",
+  initialLv: 1, maxLv: 99, relayTotal: 4
+};
+/* 2回目以降の発生条件：通常クエストクリア時30%＋天井5回
+   （4回連続未発生なら5回目で確定発生、発生時に天井リセット） */
+var EMERGENCY_SPAWN = { rate: 0.30, ceiling: 5 };
+/* 相棒2・3隊目の名前プリセット候補（脱<input>カスタム用） */
+var ALLY_NAME_PRESETS = ["アレス", "ミラ", "レオ", "カイ", "ルナ",
+  "ソラ", "ハル", "リク", "ユキ", "ジン"];
 var PTM_GIMMICK_INFO = {
   bomb:  { label: "時限ボム", desc: "手前に落として解除！スキルストック+1＆敵全体ダメージ＋コイン5枚" },
   magma: { label: "マグマ玉＆噴火揺れ", desc: "熱いうちに手前へ落とそう！冷えると黒曜石化" },
@@ -867,6 +881,9 @@ window.CPC.DATA = {
   PTM_TACTICS: PTM_TACTICS,
   PTM_NPC_TEAMS: PTM_NPC_TEAMS,
   ALLY_TEAM_PROFILES: ALLY_TEAM_PROFILES,
+  EMERGENCY_BOSS: EMERGENCY_BOSS,
+  EMERGENCY_SPAWN: EMERGENCY_SPAWN,
+  ALLY_NAME_PRESETS: ALLY_NAME_PRESETS,
   PTM_GIMMICK_INFO: PTM_GIMMICK_INFO,
   PTM_ICONS: PTM_ICONS,
   PTM_BOX_IMG: PTM_BOX_IMG

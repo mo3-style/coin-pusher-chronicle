@@ -267,6 +267,10 @@ ctx.ui.syncMenuState = function syncMenuState() {
       dup.dupKinds + "種類・預け可能余剰" + dup.totalSpares +
       "体\n余剰上位5件：" + topText;
   }
+  /* 検証：Ver.1.2 Phase 2A 緊急ミッション確認（メモリ上のみ） */
+  if (typeof ctx.ui.syncDevEmergency === "function") {
+    ctx.ui.syncDevEmergency();
+  }
   var pvStatus = document.getElementById("devPvStatus");
   if (pvStatus) {
     pvStatus.textContent = ctx.state.pvStudio
@@ -933,6 +937,10 @@ ctx.ui.renderHome = function renderHome() {
       document.getElementById("homeCarouselTrack")) {
     ctx.ui.setHomeCarousel(ctx.state.homeCarouselIndex);
   }
+  /* 緊急ミッション常駐バナー（Phase 2A）：renderHome 同期 */
+  if (typeof ctx.ui.renderEmergencyBanner === "function") {
+    ctx.ui.renderEmergencyBanner();
+  }
 };
 
 ctx.ui.loadingBgmStarted = function loadingBgmStarted() {
@@ -1090,6 +1098,14 @@ ctx.ui.showHomeScreen = function showHomeScreen(keepClearBgm, opts) {
     if (!area4Story &&
         typeof ctx.ui.maybeStartPtmTutorialOnHome === "function") {
       ctx.ui.maybeStartPtmTutorialOnHome();
+    }
+    /* 緊急ミッション既クリア救済・発生通知（Phase 2A）：紙芝居と
+       古龍の塔チュートリアルより後順位で発火する */
+    if (!area4Story && !ctx.state.ptmTutorial &&
+        !(typeof ctx.ui.ptmTutorialPending === "function" &&
+          ctx.ui.ptmTutorialPending()) &&
+        typeof ctx.ui.emergencyHomeCheck === "function") {
+      ctx.ui.emergencyHomeCheck();
     }
   }
 };
@@ -1339,6 +1355,13 @@ ctx.ui.finishArea4Story = function finishArea4Story() {
       typeof ctx.ui.maybeStartPtmTutorialOnHome === "function") {
     ctx.ui.maybeStartPtmTutorialOnHome();
   }
+  /* 紙芝居の後に緊急ミッション救済・通知へ繋ぐ（Phase 2A） */
+  if (ctx.state.screen === "home" && !ctx.state.ptmTutorial &&
+      !(typeof ctx.ui.ptmTutorialPending === "function" &&
+        ctx.ui.ptmTutorialPending()) &&
+      typeof ctx.ui.emergencyHomeCheck === "function") {
+    ctx.ui.emergencyHomeCheck();
+  }
 };
 
 /* ===== 第一章エンディング紙芝居（Ver.1.1 Phase 3） =====
@@ -1395,6 +1418,13 @@ ctx.ui.finishCh1Ending = function finishCh1Ending() {
   if (ctx.state.screen === "home" &&
       typeof ctx.ui.maybeStartPtmTutorialOnHome === "function") {
     ctx.ui.maybeStartPtmTutorialOnHome();
+  }
+  /* 紙芝居の後に緊急ミッション救済・通知へ繋ぐ（Phase 2A） */
+  if (ctx.state.screen === "home" && !ctx.state.ptmTutorial &&
+      !(typeof ctx.ui.ptmTutorialPending === "function" &&
+        ctx.ui.ptmTutorialPending()) &&
+      typeof ctx.ui.emergencyHomeCheck === "function") {
+    ctx.ui.emergencyHomeCheck();
   }
 };
 
@@ -4827,6 +4857,8 @@ ctx.ui.showResult = function showResult() {
   var mission = ctx.save.MISSIONS[ctx.state.currentMissionIndex];
   if (!ctx.state.resultCounted) {
     ctx.state.resultCounted = true;
+    /* 緊急ミッション初回発生判定用：クリア済み化の前に捕捉する */
+    var emergencyWasCleared = !!mission.cleared;
     var expGain = mission.exp + Math.min(200, ctx.state.maxCombo); // 基本EXP＋コンボボーナス
     var expBefore = ctx.save.profile.exp, rankBefore = ctx.save.profile.rank;
     ctx.save.profile.exp += expGain;
@@ -4850,6 +4882,11 @@ ctx.ui.showResult = function showResult() {
     /* 所持コイン・RANK/EXP・ミッション進捗レコードを同期保存 */
     ctx.save.syncProgressToSave();
     ctx.save.persistSave();
+    /* 緊急ミッション発生判定（Phase 2A）：resultCounted 一度きり。
+       通知は finishResultOpening 後（珠0個時は下の遅延表示） */
+    if (typeof ctx.ui.rollEmergencyOnQuestClear === "function") {
+      ctx.ui.rollEmergencyOnQuestClear(mission, emergencyWasCleared);
+    }
     ctx.state.resultSnapshot = {
       missionName: mission.name + "・" + mission.level,
       expGain: expGain, expBefore: expBefore, rankBefore: rankBefore,
@@ -4916,6 +4953,16 @@ ctx.ui.showResult = function showResult() {
   ctx.ui.renderResultBoxRow();
   // 全部開き終わるまで下部ボタンは押せない（ボール0個なら即押せる）
   ctx.ui.setResultButtonsEnabled(snap.balls.length === 0, false);
+  if (snap.balls.length === 0) {
+    /* 珠0個では finishResultOpening が呼ばれないため、発生通知は
+       リザルト表示が落ち着いた頃に遅延表示する（Phase 2A） */
+    setTimeout(function () {
+      if (ctx.state.screen === "result" &&
+          typeof ctx.ui.maybeShowEmergencyNotice === "function") {
+        ctx.ui.maybeShowEmergencyNotice();
+      }
+    }, 900);
+  }
   var rankUp = ctx.save.profile.rank > snap.rankBefore;
   document.getElementById("rankUpBadge").classList.toggle("show", rankUp);
   document.getElementById("resultExpSub").textContent =
@@ -5162,6 +5209,11 @@ ctx.ui.finishResultOpening = function finishResultOpening() {
   document.getElementById("resultBallHint").textContent = "";
   ctx.ui.setResultButtonsEnabled(true, true);
   ctx.ui.scheduleResultBallAutoSlide(); // 全開封の1秒後から往復開始
+  /* 緊急ミッション発生通知（Phase 2A）：開封完了後に表示し、
+     紙芝居・開封演出と競合させない */
+  if (typeof ctx.ui.maybeShowEmergencyNotice === "function") {
+    ctx.ui.maybeShowEmergencyNotice();
+  }
 };
 
 /* タップ早送り：残りの未開珠を左から一斉に即時オープン。
@@ -5243,6 +5295,855 @@ ctx.ui.bindSlider = function bindSlider(id, outId, fmt, apply) {
   });
 };
 
+/* ===== 緊急ミッション Phase 2A（Ver.1.2・2026-12-30-100） =====
+   発生基盤・ホーム常駐バナー・作戦画面（余剰15枠編成）・
+   2/3隊目の脱<input>カスタム・検証タブ確認フック。本戦バトルは
+   未接続で出撃ボタンは disabled 固定。配属候補・残数・検証は
+   実 inventory 基準の realOwnedCount／spareMonsterCount／
+   validateRaidAllyAssignments のみを使い、DEV仮解放を含む
+   ownedCount／isOwned は使わない。ptmSubParties とは完全独立。
+   状態変更関数は冒頭で devTestActive() を直接ガードし、検証
+   セッション中のRNG消費・天井加算・初回フラグ・保存を止める。
+   検証用の強制発生／Lv／余剰ボーナス／配属編集／カスタムは
+   メモリ上のオーバーライドだけに書き、本セーブへ書かない */
+ctx.state.emergencyDevOverride = null;
+ctx.state.emergencyDevSpareBonus = false;
+ctx.state.emergencyDevProfiles = {};
+ctx.state.emergencyPicker = null;
+ctx.state.allyCustomDraft = null;
+
+ctx.ui.emergencyDevActive = function emergencyDevActive() {
+  return typeof ctx.save.devTestActive === "function" &&
+    ctx.save.devTestActive();
+};
+/* 表示・編成に使う実効状態（検証オーバーライド優先） */
+ctx.ui.effectiveEmergency = function effectiveEmergency() {
+  if (ctx.state.emergencyDevOverride) return ctx.state.emergencyDevOverride;
+  var sd = ctx.save.saveData || {};
+  if (!sd.emergency || typeof sd.emergency !== "object" ||
+      !Array.isArray(sd.emergency.assignments)) {
+    sd.emergency = ctx.save.normalizeEmergency(sd.emergency);
+  }
+  return sd.emergency;
+};
+/* 預け可能な余剰数（実所持 count-1）。検証ボーナスON中だけ
+   実所持の各種類へメモリ上で+3体分を上乗せする */
+ctx.ui.emergencyEffectiveSpare = function emergencyEffectiveSpare(id) {
+  var spare = ctx.save.spareMonsterCount(id);
+  if (ctx.state.emergencyDevSpareBonus &&
+      ctx.save.realOwnedCount(id) >= 1) spare += 3;
+  return spare;
+};
+ctx.ui.emergencyUsage = function emergencyUsage(assignments) {
+  var usage = {};
+  (assignments || []).forEach(function (team) {
+    (team || []).forEach(function (id) {
+      if (id) usage[id] = (usage[id] || 0) + 1;
+    });
+  });
+  return usage;
+};
+/* 配属検証。基本は Phase 1 の validateRaidAllyAssignments を使い、
+   検証ボーナス中だけ余剰超過の判定を実効余剰へ差し替える */
+ctx.ui.validateEmergencyAssignments = function validateEmergencyAssignments(assignments) {
+  var base = ctx.save.validateRaidAllyAssignments(assignments);
+  if (!ctx.state.emergencyDevSpareBonus) return base;
+  var errors = base.errors.filter(function (e) {
+    return e.indexOf("預け可能な余剰数") === -1;
+  });
+  Object.keys(base.usageById).forEach(function (id) {
+    var spare = ctx.ui.emergencyEffectiveSpare(id);
+    if (base.usageById[id] > spare) {
+      errors.push(ctx.save.MONSTERS[id].name + "（" + id + "）の配属数" +
+        base.usageById[id] + "体が預け可能な余剰数" + spare +
+        "体を超えています（本体用1体目は預けられません）");
+    }
+  });
+  return { ok: errors.length === 0, errors: errors,
+           usageById: base.usageById };
+};
+/* 検証セッション中の編集先をメモリ上オーバーライドへ寄せる */
+ctx.ui.ensureEmergencyDevOverride = function ensureEmergencyDevOverride() {
+  if (!ctx.state.emergencyDevOverride) {
+    var cur = ctx.ui.effectiveEmergency();
+    ctx.state.emergencyDevOverride = JSON.parse(JSON.stringify(cur));
+    ctx.state.emergencyDevOverride.pendingNotice = false;
+  }
+  return ctx.state.emergencyDevOverride;
+};
+/* 配属の保存。検証中はオーバーライドのみ、通常は主セーブへ永続化 */
+ctx.ui.setEmergencyAssignments = function setEmergencyAssignments(next) {
+  var clone = next.map(function (team) { return team.slice(0, 5); });
+  if (ctx.ui.emergencyDevActive()) {
+    ctx.ui.ensureEmergencyDevOverride().assignments = clone;
+    return;
+  }
+  ctx.save.saveData.emergency.assignments = clone;
+  ctx.save.persistSave();
+};
+/* 相棒プロフィール実効値（検証カスタムのオーバーライド反映） */
+ctx.ui.effectiveAllyProfile = function effectiveAllyProfile(id) {
+  var base = ctx.save.resolveAllyProfile(id);
+  var over = ctx.state.emergencyDevProfiles[id];
+  if (!base || !over) return base;
+  var def = null;
+  (D.ALLY_TEAM_PROFILES || []).forEach(function (d) {
+    if (d.id === id) def = d;
+  });
+  var name = over.name || base.defaultName;
+  var faceImage = def ? def.faceImage : base.faceImage;
+  var facePos = def ? def.facePos : base.facePos;
+  var faceScale = def ? def.faceScale : base.faceScale;
+  if (over.iconId && ctx.save.MONSTERS[over.iconId]) {
+    var mon = ctx.save.MONSTERS[over.iconId];
+    faceImage = mon.battleSprite;
+    facePos = mon.artPos || facePos;
+    faceScale = mon.artScale || faceScale;
+  } else if (!faceImage && def && def.leaderId &&
+             ctx.save.MONSTERS[def.leaderId]) {
+    faceImage = ctx.save.MONSTERS[def.leaderId].battleSprite;
+  }
+  return {
+    id: base.id, name: name, customName: over.name,
+    teamName: over.name ? over.name + "隊" : base.defaultTeamName,
+    defaultName: base.defaultName,
+    defaultTeamName: base.defaultTeamName,
+    locked: base.locked, leaderId: base.leaderId,
+    iconId: over.iconId, faceImage: faceImage,
+    facePos: facePos, faceScale: faceScale,
+    defaultIds: base.defaultIds
+  };
+};
+ctx.ui.effectiveAllyProfiles = function effectiveAllyProfiles() {
+  return (D.ALLY_TEAM_PROFILES || []).map(function (def) {
+    return ctx.ui.effectiveAllyProfile(def.id);
+  });
+};
+
+/* 緊急ミッション発生（本番経路）。DEV検証中・チュートリアル中・
+   既に発生中は一切状態を変えない。同時ストックは1体上限 */
+ctx.ui.spawnEmergency = function spawnEmergency() {
+  if (ctx.ui.emergencyDevActive()) return false;
+  if (ctx.state.tutorial || ctx.state.prologue) return false;
+  var em = ctx.save.saveData.emergency;
+  if (!em || em.active) return false;
+  var boss = D.EMERGENCY_BOSS;
+  em.active = true;
+  em.bossId = boss.id;
+  em.element = boss.element;
+  em.lv = Math.min(boss.maxLv, Math.max(1, Math.floor(em.lv) || boss.initialLv));
+  em.relayLeft = boss.relayTotal;
+  em.ceilingCount = 0;
+  em.firstSpawnDone = true;
+  em.pendingNotice = true;
+  em.assignments = ctx.save.normalizeEmergency(em).assignments;
+  ctx.save.persistSave();
+  if (ctx.state.screen === "home") ctx.ui.renderHome();
+  return true;
+};
+/* 通常クエストクリア時の発生判定（showResult の resultCounted
+   一度きりから呼ぶ）。初回はエリア8初級の初クリアで100%発生。
+   2回目以降は30%＋天井5回（4連続未発生で5回目確定）。
+   発生中は抽選・天井加算なし。塔・チュートリアル・DEVは対象外 */
+ctx.ui.rollEmergencyOnQuestClear = function rollEmergencyOnQuestClear(mission, wasClearedBefore) {
+  if (ctx.ui.emergencyDevActive()) return false;
+  if (ctx.state.tutorial || ctx.state.prologue) return false;
+  if (ctx.state.ptmRun && ctx.state.ptmRun.inBattle) return false;
+  var em = ctx.save.saveData.emergency;
+  if (!em || !mission) return false;
+  if (!em.firstSpawnDone) {
+    if (mission.difficulty === "castle_beginner" && !wasClearedBefore) {
+      return ctx.ui.spawnEmergency();
+    }
+    return false;
+  }
+  if (em.active) return false; // 同時1体上限：抽選も天井加算もしない
+  var spawn = D.EMERGENCY_SPAWN;
+  if (em.ceilingCount >= spawn.ceiling - 1) {
+    return ctx.ui.spawnEmergency(); // 天井到達：確定発生
+  }
+  if (Math.random() < spawn.rate) return ctx.ui.spawnEmergency();
+  em.ceilingCount = Math.min(spawn.ceiling - 1, em.ceilingCount + 1);
+  ctx.save.persistSave();
+  return false;
+};
+ctx.ui.isCastleBeginnerCleared = function isCastleBeginnerCleared() {
+  if (Array.isArray(ctx.save.MISSIONS)) {
+    for (var i = 0; i < ctx.save.MISSIONS.length; i++) {
+      if (ctx.save.MISSIONS[i].difficulty === "castle_beginner") {
+        if (ctx.save.MISSIONS[i].cleared) return true;
+        break;
+      }
+    }
+  }
+  var rec = ctx.save.saveData.missionRecords &&
+    ctx.save.saveData.missionRecords.castle_beginner;
+  return !!(rec && rec.cleared);
+};
+/* ホーム到達時の安全チェック：既クリア救済の初回発生と、
+   保留中の発生通知。紙芝居・ガイド・メニュー中は後へ回す
+   （エリア4紙芝居・第一章エンディングより後順位） */
+ctx.ui.emergencyHomeCheck = function emergencyHomeCheck() {
+  if (ctx.state.screen !== "home") return false;
+  if (ctx.ui.emergencyDevActive()) return false;
+  if (ctx.state.prologue || ctx.state.tutorial || ctx.state.ptmTutorial ||
+      ctx.state.postGachaGuide || ctx.state.introGachaGuide ||
+      ctx.state.loadingDone || ctx.state.resultSeqActive) return false;
+  if (typeof ctx.ui.isMenuModalOpen === "function" &&
+      ctx.ui.isMenuModalOpen()) return false;
+  var em = ctx.save.saveData.emergency;
+  if (!em) return false;
+  if (!em.firstSpawnDone && ctx.ui.isCastleBeginnerCleared()) {
+    ctx.ui.spawnEmergency(); // 既クリア救済（100%）
+  }
+  return ctx.ui.maybeShowEmergencyNotice();
+};
+/* 発生通知の表示。pendingNotice は表示時点で消して保存する。
+   競合する画面では表示せず保留のまま次回へ回す */
+ctx.ui.maybeShowEmergencyNotice = function maybeShowEmergencyNotice() {
+  if (ctx.ui.emergencyDevActive()) return false;
+  var em = ctx.save.saveData.emergency;
+  if (!em || !em.active || !em.pendingNotice) return false;
+  if (ctx.state.prologue || ctx.state.tutorial || ctx.state.ptmTutorial ||
+      ctx.state.postGachaGuide || ctx.state.introGachaGuide ||
+      ctx.state.loadingDone || ctx.state.resultSeqActive) return false;
+  if (typeof ctx.ui.isMenuModalOpen === "function" &&
+      ctx.ui.isMenuModalOpen()) return false;
+  var modal = document.getElementById("emergencyNoticeModal");
+  var screen = document.getElementById("emergencyScreen");
+  if (!modal || !modal.hidden) return false;
+  if (screen && !screen.hidden) return false;
+  var boss = D.EMERGENCY_BOSS;
+  var elemLabel = (ctx.save.ELEMENT_INFO[boss.element] || {}).label || "";
+  document.getElementById("emergencyNoticeBody").textContent =
+    boss.name + "（" + elemLabel + "属性）Lv" + em.lv +
+    "が現れた！ 仲間3隊＋あなたの計4回リレーで挑む緊急ミッションです。" +
+    "ホームのバナーから作戦画面を開いて、余剰モンスター15枠を編成しましょう。";
+  em.pendingNotice = false;
+  ctx.save.persistSave();
+  modal.hidden = false;
+  if (typeof ctx.audio.skillSound === "function") ctx.audio.skillSound();
+  return true;
+};
+ctx.ui.closeEmergencyNotice = function closeEmergencyNotice() {
+  var modal = document.getElementById("emergencyNoticeModal");
+  if (modal) modal.hidden = true;
+};
+
+/* ホーム常駐バナー同期（renderHome から呼ぶ）。発生中のみ
+   ティッカーと入れ替え表示し、縦押し出しゼロを維持する */
+ctx.ui.renderEmergencyBanner = function renderEmergencyBanner() {
+  var banner = document.getElementById("homeEmergencyBanner");
+  var ticker = document.getElementById("homeTicker");
+  var home = document.getElementById("homeScreen");
+  if (!banner) return;
+  var em = ctx.ui.effectiveEmergency();
+  var on = !!(em && em.active);
+  banner.hidden = !on;
+  if (ticker) ticker.hidden = on;
+  if (home) home.classList.toggle("emergency-on", on);
+  if (!on) return;
+  var boss = D.EMERGENCY_BOSS;
+  document.getElementById("homeEmergencyMain").textContent =
+    "緊急ミッション発生中：" + boss.name + " Lv" + em.lv;
+  document.getElementById("homeEmergencySub").textContent =
+    "リレー残り" + em.relayLeft + "回";
+  banner.setAttribute("aria-label",
+    "緊急ミッション発生中。" + boss.name + "レベル" + em.lv +
+    "。リレー残り" + em.relayLeft + "回。作戦画面を開く");
+};
+
+/* 属性相性倍率（攻撃側モンスター → 大ボス） */
+ctx.ui.emergencyElementMult = function emergencyElementMult(mon) {
+  var chart = D.ELEMENT_CHART[mon.element] || {};
+  var mult = chart[D.EMERGENCY_BOSS.element];
+  return (typeof mult === "number") ? mult : 1;
+};
+/* 実基準の戦力スコア：仮覚醒を混ぜず、実覚醒状態で effAtk/effHp */
+ctx.ui.emergencyMonScore = function emergencyMonScore(mon) {
+  var realAwakened = !!(ctx.save.saveData.awakened &&
+    ctx.save.saveData.awakened[mon.id]);
+  var atk = ctx.save.effAtk(mon, realAwakened);
+  var hp = ctx.save.effHp(mon, realAwakened);
+  return {
+    atk: atk, hp: hp,
+    mult: ctx.ui.emergencyElementMult(mon),
+    score: atk * ctx.ui.emergencyElementMult(mon) + hp * 0.1
+  };
+};
+/* おすすめ編成（属性有利）：実所持の余剰容量制約付き貪欲割当。
+   既存 applyRecommendParty は流用しない。余剰が15体未満なら
+   埋まる分だけ配置し、残りは空枠で正常扱い */
+ctx.ui.recommendEmergencyAssignments = function recommendEmergencyAssignments() {
+  var copies = [];
+  Object.keys(ctx.save.MONSTERS).forEach(function (id) {
+    var spare = ctx.ui.emergencyEffectiveSpare(id);
+    if (spare <= 0) return;
+    var mon = ctx.save.MONSTERS[id];
+    var s = ctx.ui.emergencyMonScore(mon);
+    for (var i = 0; i < spare; i++) {
+      copies.push({ id: id, score: s.score, atk: s.atk, hp: s.hp });
+    }
+  });
+  copies.sort(function (a, b) {
+    return (b.score - a.score) || (b.atk - a.atk) || (b.hp - a.hp) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  });
+  var teams = [[], [], []];
+  var totals = [0, 0, 0];
+  copies.slice(0, 15).forEach(function (copy) {
+    var best = -1;
+    for (var ti = 0; ti < 3; ti++) {
+      if (teams[ti].length >= 5) continue;
+      if (best === -1 || totals[ti] < totals[best]) best = ti;
+    }
+    if (best === -1) return;
+    teams[best].push(copy);
+    totals[best] += copy.score;
+  });
+  return teams.map(function (team) {
+    team.sort(function (a, b) { return b.score - a.score; });
+    var ids = team.map(function (c) { return c.id; });
+    while (ids.length < 5) ids.push(null);
+    return ids;
+  });
+};
+
+/* 作戦画面の描画 */
+ctx.ui.renderEmergencyScreen = function renderEmergencyScreen() {
+  var em = ctx.ui.effectiveEmergency();
+  var boss = D.EMERGENCY_BOSS;
+  var profiles = ctx.ui.effectiveAllyProfiles();
+  var elem = ctx.save.ELEMENT_INFO[boss.element] || {};
+  var filled = 0;
+  em.assignments.forEach(function (team) {
+    team.forEach(function (id) { if (id) filled++; });
+  });
+  document.getElementById("emergencyBossInfo").innerHTML =
+    '<span class="em-boss-name">' + ctx.ui.escapeHtmlText(boss.name) +
+    '</span><span class="em-boss-chip" style="--c:' +
+    (elem.color || "#888") + '">' + (elem.label || "") + '属性</span>' +
+    '<span class="em-boss-lv">Lv' + em.lv + '</span>' +
+    '<span class="em-boss-sub">配属 ' + filled + '／15枠</span>';
+  var relayLabels = profiles.map(function (p) { return p.teamName; })
+    .concat(["あなた"]);
+  var doneCount = Math.max(0, boss.relayTotal - em.relayLeft);
+  document.getElementById("emergencyRelay").innerHTML =
+    '<span class="em-relay-title">4回リレー（残り' + em.relayLeft +
+    '回）</span>' + relayLabels.map(function (label, i) {
+      var cls = i < doneCount ? "done" : i === doneCount ? "current" : "";
+      return '<span class="em-relay-step ' + cls + '">' + (i + 1) + '．' +
+        ctx.ui.escapeHtmlText(label) + '</span>';
+    }).join('<span class="em-relay-arrow">→</span>');
+  var validation = ctx.ui.validateEmergencyAssignments(em.assignments);
+  var valEl = document.getElementById("emergencyValidation");
+  if (validation.ok) {
+    valEl.textContent = "配属OK（" + filled + "／15枠）" +
+      (filled < 15 ? "。空枠があっても出撃準備は進められます" : "");
+    valEl.classList.remove("ng");
+  } else {
+    valEl.textContent = validation.errors.join("／");
+    valEl.classList.add("ng");
+  }
+  var teamsEl = document.getElementById("emergencyTeams");
+  teamsEl.innerHTML = profiles.map(function (prof, ti) {
+    var faceMonId = prof.iconId || prof.leaderId;
+    var faceMon = faceMonId ? ctx.save.MONSTERS[faceMonId] : null;
+    var faceColor = faceMon
+      ? (ctx.save.ELEMENT_INFO[faceMon.element] || {}).color : "#ffca28";
+    var slots = em.assignments[ti].map(function (id, si) {
+      if (!id || !ctx.save.MONSTERS[id]) {
+        return '<button class="em-assign-slot empty" type="button" data-em-team="' +
+          ti + '" data-em-assign-slot="' + si + '" aria-label="' +
+          ctx.ui.escapeHtmlText(prof.teamName) + (si + 1) +
+          '枠目・空枠。タップで配属を選ぶ"><span class="em-assign-slot-plus">＋</span>' +
+          '<span class="em-assign-slot-empty-label">空枠</span></button>';
+      }
+      var mon = ctx.save.MONSTERS[id];
+      var monElem = ctx.save.ELEMENT_INFO[mon.element] || {};
+      var s = ctx.ui.emergencyMonScore(mon);
+      return '<button class="em-assign-slot" type="button" data-em-team="' + ti +
+        '" data-em-assign-slot="' + si + '" aria-label="' +
+        ctx.ui.escapeHtmlText(prof.teamName) + (si + 1) + '枠目・' +
+        ctx.ui.escapeHtmlText(mon.name) + '。タップで変更">' +
+        '<span class="mon-card em-mon-card" style="--c:' +
+        (monElem.color || "#888") + '">' +
+        '<img draggable="false" src="' + mon.battleSprite + '" alt="">' +
+        '<span class="mc-rarity">' + mon.rarity + '</span>' +
+        '<span class="mc-name">' + ctx.ui.escapeHtmlText(mon.name) +
+        '</span></span>' +
+        '<span class="em-assign-slot-meta">' + (monElem.label || "") +
+        '属性' + (s.mult > 1 ? '・有利' : s.mult < 1 ? '・不利' : '') +
+        '</span></button>';
+    }).join("");
+    return '<section class="em-team" aria-label="' +
+      ctx.ui.escapeHtmlText(prof.teamName) + '">' +
+      '<div class="em-team-head">' +
+      '<span class="mon-card em-face" style="--c:' + faceColor + '">' +
+      (prof.faceImage
+        ? '<img draggable="false" src="' + prof.faceImage + '" alt="" style="' +
+          'object-position:' + prof.facePos + ';transform:scale(' +
+          prof.faceScale + ');transform-origin:' + prof.facePos + '">'
+        : '') + '</span>' +
+      '<span class="em-team-name">' + ctx.ui.escapeHtmlText(prof.teamName) +
+      '</span>' +
+      (prof.locked
+        ? '<span class="em-team-locked">固定</span>'
+        : '<button class="em-team-edit" type="button" data-em-edit="' +
+          prof.id + '">名前・アイコン</button>') +
+      '</div><div class="em-assign-slots">' + slots + '</div></section>';
+  }).join("");
+  teamsEl.querySelectorAll("[data-em-team]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.openEmergencyPicker(
+        Number(btn.getAttribute("data-em-team")),
+        Number(btn.getAttribute("data-em-assign-slot")));
+    });
+  });
+  teamsEl.querySelectorAll("[data-em-edit]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.openAllyCustom(btn.getAttribute("data-em-edit"));
+    });
+  });
+};
+ctx.ui.openEmergencyScreen = function openEmergencyScreen() {
+  var em = ctx.ui.effectiveEmergency();
+  if (!em || !em.active) return false;
+  ctx.audio.ensureAudio(true);
+  if (typeof ctx.audio.skillSound === "function") ctx.audio.skillSound();
+  ctx.state.emergencyPicker = null;
+  document.getElementById("emergencyPicker").hidden = true;
+  document.getElementById("allyCustomPanel").hidden = true;
+  ctx.ui.renderEmergencyScreen();
+  var screen = document.getElementById("emergencyScreen");
+  screen.hidden = false;
+  screen.querySelector(".em-card").scrollTop = 0;
+  return true;
+};
+ctx.ui.closeEmergencyScreen = function closeEmergencyScreen() {
+  document.getElementById("emergencyScreen").hidden = true;
+  document.getElementById("emergencyPicker").hidden = true;
+  document.getElementById("allyCustomPanel").hidden = true;
+  ctx.state.emergencyPicker = null;
+  ctx.state.allyCustomDraft = null;
+  ctx.ui.renderHome();
+};
+
+/* 手動ピッカー：実所持かつ余剰残りのある候補だけ選べる */
+ctx.ui.openEmergencyPicker = function openEmergencyPicker(team, slot) {
+  ctx.state.emergencyPicker = { team: team, slot: slot };
+  document.getElementById("allyCustomPanel").hidden = true;
+  ctx.ui.renderEmergencyPicker();
+  var picker = document.getElementById("emergencyPicker");
+  picker.hidden = false;
+  picker.scrollIntoView({ block: "nearest" });
+};
+ctx.ui.renderEmergencyPicker = function renderEmergencyPicker() {
+  var pick = ctx.state.emergencyPicker;
+  if (!pick) return;
+  var em = ctx.ui.effectiveEmergency();
+  var profiles = ctx.ui.effectiveAllyProfiles();
+  var currentId = em.assignments[pick.team][pick.slot];
+  var usage = ctx.ui.emergencyUsage(em.assignments);
+  document.getElementById("emergencyPickerTitle").textContent =
+    profiles[pick.team].teamName + " " + (pick.slot + 1) +
+    "枠目に配属するモンスター";
+  var candidates = Object.keys(ctx.save.MONSTERS)
+    .filter(function (id) { return ctx.save.realOwnedCount(id) >= 1; })
+    .map(function (id) {
+      var mon = ctx.save.MONSTERS[id];
+      var s = ctx.ui.emergencyMonScore(mon);
+      var remaining = ctx.ui.emergencyEffectiveSpare(id) -
+        (usage[id] || 0) + (currentId === id ? 1 : 0);
+      return { id: id, mon: mon, s: s, remaining: remaining };
+    })
+    .sort(function (a, b) {
+      return (b.s.score - a.s.score) || (b.s.atk - a.s.atk) ||
+        (a.id < b.id ? -1 : 1);
+    });
+  var list = document.getElementById("emergencyPickerList");
+  list.innerHTML = candidates.map(function (c) {
+    var elem = ctx.save.ELEMENT_INFO[c.mon.element] || {};
+    var disabled = c.remaining <= 0;
+    return '<button class="em-pick' + (currentId === c.id ? " current" : "") +
+      '" type="button" data-em-pick="' + c.id + '"' +
+      (disabled ? " disabled" : "") + ' aria-label="' +
+      ctx.ui.escapeHtmlText(c.mon.name) + '。余剰残り' +
+      Math.max(0, c.remaining) + '体">' +
+      '<span class="mon-card em-mon-card" style="--c:' +
+      (elem.color || "#888") + '">' +
+      '<img draggable="false" src="' + c.mon.battleSprite + '" alt="">' +
+      '<span class="mc-rarity">' + c.mon.rarity + '</span>' +
+      '<span class="mc-name">' + ctx.ui.escapeHtmlText(c.mon.name) +
+      '</span></span>' +
+      '<span class="em-pick-meta">' + (elem.label || "") + '属性' +
+      (c.s.mult > 1 ? '・有利×1.5' : c.s.mult < 1 ? '・不利×0.75' : '') +
+      '<br>ATK ' + ctx.battle.fmtNum(c.s.atk) + '／HP ' +
+      ctx.battle.fmtNum(c.s.hp) + '<br>余剰残り ' +
+      Math.max(0, c.remaining) + '体</span></button>';
+  }).join("") || '<p class="em-picker-note">実所持モンスターがいません</p>';
+  list.querySelectorAll("[data-em-pick]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var id = btn.getAttribute("data-em-pick");
+      var next = ctx.ui.effectiveEmergency().assignments
+        .map(function (team) { return team.slice(); });
+      next[pick.team][pick.slot] = id;
+      var check = ctx.ui.validateEmergencyAssignments(next);
+      if (!check.ok) {
+        ctx.ui.showPartyToast(check.errors[0], 3600);
+        return;
+      }
+      ctx.ui.setEmergencyAssignments(next);
+      document.getElementById("emergencyPicker").hidden = true;
+      ctx.state.emergencyPicker = null;
+      ctx.ui.renderEmergencyScreen();
+    });
+  });
+};
+
+/* ===== 相棒2・3隊目カスタム（脱<input>） =====
+   コレット隊は固定で編集導線を出さない。名前はプリセット候補＋
+   画面内英数ソフトキーボード（devAuth と同方式・キー高44px）、
+   アイコンは実所持モンスターの既存 battleSprite から選ぶ。
+   保存は通常時 updateAllyProfile 経由、検証中はメモリ上のみ */
+ctx.ui.openAllyCustom = function openAllyCustom(id) {
+  var prof = ctx.ui.effectiveAllyProfile(id);
+  if (!prof || prof.locked) return;
+  ctx.state.allyCustomDraft = {
+    id: id,
+    name: prof.customName || prof.defaultName,
+    iconId: prof.iconId || "",
+    shifted: false
+  };
+  document.getElementById("emergencyPicker").hidden = true;
+  ctx.state.emergencyPicker = null;
+  document.getElementById("allyCustomTitle").textContent =
+    prof.defaultTeamName + "の名前・アイコンカスタム";
+  ctx.ui.buildAllyNameKeyboard();
+  ctx.ui.renderAllyCustom();
+  var panel = document.getElementById("allyCustomPanel");
+  panel.hidden = false;
+  panel.scrollIntoView({ block: "nearest" });
+};
+ctx.ui.buildAllyNameKeyboard = function buildAllyNameKeyboard() {
+  var root = document.getElementById("allyNameKeys");
+  if (!root || root.children.length) return;
+  [
+    "1234567890".split(""),
+    "qwertyuiop".split(""),
+    "asdfghjkl".split(""),
+    ["shift"].concat("zxcvbnm".split(""), ["back"]),
+    ["-", "_", ".", "!", "?", "clear"]
+  ].forEach(function (row) {
+    var rowEl = document.createElement("div");
+    rowEl.className = "dev-auth-keyrow";
+    row.forEach(function (key) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "dev-auth-key";
+      b.setAttribute("data-ally-key", key);
+      b.textContent = key === "shift" ? "⇧"
+        : key === "back" ? "⌫" : key === "clear" ? "C" : key;
+      if (key === "shift" || key === "back" || key === "clear") {
+        b.classList.add("wide");
+      }
+      b.addEventListener("click", function () {
+        ctx.audio.ensureAudio(true);
+        ctx.ui.pressAllyNameKey(key);
+      });
+      rowEl.appendChild(b);
+    });
+    root.appendChild(rowEl);
+  });
+};
+ctx.ui.pressAllyNameKey = function pressAllyNameKey(key) {
+  var draft = ctx.state.allyCustomDraft;
+  if (!draft) return;
+  if (key === "shift") {
+    draft.shifted = !draft.shifted;
+  } else if (key === "back") {
+    draft.name = Array.from(draft.name).slice(0, -1).join("");
+  } else if (key === "clear") {
+    draft.name = "";
+  } else if (Array.from(draft.name).length < 12) {
+    draft.name += (draft.shifted && key >= "a" && key <= "z")
+      ? key.toUpperCase() : key;
+  }
+  ctx.ui.renderAllyCustom();
+};
+ctx.ui.renderAllyCustom = function renderAllyCustom() {
+  var draft = ctx.state.allyCustomDraft;
+  if (!draft) return;
+  var prof = ctx.ui.effectiveAllyProfile(draft.id);
+  var display = document.getElementById("allyCustomNameDisplay");
+  display.textContent = draft.name
+    ? draft.name + "（" + Array.from(draft.name).length + "／12文字）"
+    : "（未入力：初期名「" + prof.defaultName + "」になります）";
+  var presets = document.getElementById("allyNamePresets");
+  presets.innerHTML = (D.ALLY_NAME_PRESETS || []).map(function (name) {
+    return '<button class="em-preset' +
+      (draft.name === name ? " current" : "") +
+      '" type="button" data-ally-preset="' +
+      ctx.ui.escapeHtmlText(name) + '">' +
+      ctx.ui.escapeHtmlText(name) + '</button>';
+  }).join("");
+  presets.querySelectorAll("[data-ally-preset]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      draft.name = btn.getAttribute("data-ally-preset").slice(0, 12);
+      ctx.ui.renderAllyCustom();
+    });
+  });
+  document.querySelectorAll("#allyNameKeys [data-ally-key]")
+    .forEach(function (b) {
+      var key = b.getAttribute("data-ally-key");
+      if (key.length === 1 && key >= "a" && key <= "z") {
+        b.textContent = draft.shifted ? key.toUpperCase() : key;
+      }
+      if (key === "shift") b.classList.toggle("on", !!draft.shifted);
+    });
+  var leaderMon = prof.leaderId ? ctx.save.MONSTERS[prof.leaderId] : null;
+  var iconItems = [{
+    id: "", name: "初期アイコン",
+    img: leaderMon ? leaderMon.battleSprite : prof.faceImage,
+    color: leaderMon
+      ? (ctx.save.ELEMENT_INFO[leaderMon.element] || {}).color : "#888"
+  }].concat(Object.keys(ctx.save.MONSTERS)
+    .filter(function (id) { return ctx.save.realOwnedCount(id) >= 1; })
+    .map(function (id) {
+      var mon = ctx.save.MONSTERS[id];
+      return { id: id, name: mon.name, img: mon.battleSprite,
+        color: (ctx.save.ELEMENT_INFO[mon.element] || {}).color };
+    }));
+  var iconList = document.getElementById("allyIconList");
+  iconList.innerHTML = iconItems.map(function (item) {
+    return '<button class="em-icon-pick' +
+      (draft.iconId === item.id ? " current" : "") +
+      '" type="button" data-ally-icon="' + item.id + '" aria-label="' +
+      ctx.ui.escapeHtmlText(item.name) + '">' +
+      '<span class="mon-card em-mon-card" style="--c:' +
+      (item.color || "#888") + '">' +
+      (item.img
+        ? '<img draggable="false" src="' + item.img + '" alt="">' : '') +
+      '<span class="mc-name">' + ctx.ui.escapeHtmlText(item.name) +
+      '</span></span></button>';
+  }).join("");
+  iconList.querySelectorAll("[data-ally-icon]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      draft.iconId = btn.getAttribute("data-ally-icon");
+      ctx.ui.renderAllyCustom();
+    });
+  });
+};
+ctx.ui.saveAllyCustom = function saveAllyCustom() {
+  var draft = ctx.state.allyCustomDraft;
+  if (!draft) return;
+  var prof = ctx.ui.effectiveAllyProfile(draft.id);
+  if (!prof || prof.locked) return;
+  var name = draft.name.replace(/[\u0000-\u001F\u007F]/g, "")
+    .trim().slice(0, 12);
+  if (name === prof.defaultName) name = ""; // 初期名はデフォルト扱い
+  var iconId = (draft.iconId && ctx.save.MONSTERS[draft.iconId] &&
+    ctx.save.realOwnedCount(draft.iconId) >= 1) ? draft.iconId : "";
+  if (ctx.ui.emergencyDevActive()) {
+    /* 検証中は本セーブへ書かずメモリ上オーバーライドのみ */
+    ctx.state.emergencyDevProfiles[draft.id] =
+      { name: name, iconId: iconId };
+  } else {
+    var result = ctx.save.updateAllyProfile(draft.id,
+      { name: name, iconId: iconId });
+    if (!result.ok) {
+      ctx.ui.showPartyToast(result.error || "保存できませんでした", 3200);
+      return;
+    }
+  }
+  document.getElementById("allyCustomPanel").hidden = true;
+  ctx.state.allyCustomDraft = null;
+  ctx.ui.renderEmergencyScreen();
+  ctx.ui.showPartyToast("相棒の名前・アイコンを保存しました", 2600);
+};
+
+/* ===== 検証タブ Phase 2A 確認フック（本番セーブ完全非破壊） ===== */
+ctx.ui.devEmergencyBlocked = function devEmergencyBlocked() {
+  if (!D.ENABLE_DEV_TAB) return true;
+  if (ctx.state.pvStudio) return true; // PVスタジオ中
+  return ctx.ui.devReplayBlocked(); // バトル／塔ラン／リザルト／紙芝居中
+};
+ctx.ui.syncDevEmergency = function syncDevEmergency() {
+  var blocked = ctx.ui.devEmergencyBlocked();
+  ["devEmergencySpawnBtn", "devEmergencyClearBtn", "devEmergencyLvBtn",
+   "devEmergencyBonusBtn"].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.disabled = blocked;
+  });
+  var bonusBtn = document.getElementById("devEmergencyBonusBtn");
+  if (bonusBtn) {
+    bonusBtn.textContent = ctx.state.emergencyDevSpareBonus ? "ON" : "OFF";
+    bonusBtn.classList.toggle("on", !!ctx.state.emergencyDevSpareBonus);
+    bonusBtn.setAttribute("aria-pressed",
+      ctx.state.emergencyDevSpareBonus ? "true" : "false");
+  }
+  var status = document.getElementById("devEmergencyStatus");
+  if (!status) return;
+  var em = ctx.ui.effectiveEmergency();
+  var real = ctx.save.saveData.emergency || {};
+  status.textContent = blocked
+    ? "バトル／古龍の塔ラン／リザルト／紙芝居／PV中は操作できません。ホーム等へ戻ってから確認してください"
+    : "表示中：" + (em.active
+        ? D.EMERGENCY_BOSS.name + " Lv" + em.lv + "・リレー残り" +
+          em.relayLeft + "回"
+        : "緊急ミッションなし") +
+      (ctx.state.emergencyDevOverride ? "（検証オーバーライド）" : "") +
+      "／余剰ボーナス" + (ctx.state.emergencyDevSpareBonus ? "ON" : "OFF") +
+      "\n本セーブ実状態：active=" + !!real.active + "・Lv" + real.lv +
+      "・天井" + real.ceilingCount + "・初回発生済み=" +
+      !!real.firstSpawnDone + "（検証操作では書き換わりません）";
+};
+ctx.ui.devEmergencyForceSpawn = function devEmergencyForceSpawn() {
+  if (ctx.ui.devEmergencyBlocked()) return;
+  var over = ctx.ui.ensureEmergencyDevOverride();
+  over.active = true;
+  over.bossId = D.EMERGENCY_BOSS.id;
+  over.element = D.EMERGENCY_BOSS.element;
+  over.relayLeft = D.EMERGENCY_BOSS.relayTotal;
+  over.pendingNotice = false;
+  ctx.ui.renderHome();
+  ctx.ui.syncMenuState();
+};
+ctx.ui.devEmergencyForceClear = function devEmergencyForceClear() {
+  if (ctx.ui.devEmergencyBlocked()) return;
+  ctx.state.emergencyDevOverride = null;
+  ctx.ui.renderHome();
+  ctx.ui.syncMenuState();
+};
+ctx.ui.devEmergencyCycleLv = function devEmergencyCycleLv() {
+  if (ctx.ui.devEmergencyBlocked()) return;
+  var over = ctx.ui.ensureEmergencyDevOverride();
+  over.active = true;
+  var levels = [1, 5, 10];
+  var idx = levels.indexOf(over.lv);
+  over.lv = levels[(idx + 1) % levels.length];
+  ctx.ui.renderHome();
+  ctx.ui.syncMenuState();
+};
+ctx.ui.devEmergencyToggleBonus = function devEmergencyToggleBonus() {
+  if (ctx.ui.devEmergencyBlocked()) return;
+  ctx.state.emergencyDevSpareBonus = !ctx.state.emergencyDevSpareBonus;
+  if (!ctx.state.emergencyDevSpareBonus &&
+      ctx.state.emergencyDevOverride) {
+    /* ボーナスOFFで余剰超過になった検証配属は空枠化する */
+    var over = ctx.state.emergencyDevOverride;
+    over.assignments =
+      ctx.save.normalizeEmergency(over).assignments;
+  }
+  ctx.ui.syncMenuState();
+};
+
+/* 緊急ミッション系UIのイベント結線（init から1回だけ） */
+ctx.ui.bindEmergencyUi = function bindEmergencyUi() {
+  document.getElementById("homeEmergencyBanner")
+    .addEventListener("click", function () {
+      ctx.ui.openEmergencyScreen();
+    });
+  document.getElementById("emergencyCloseBtn")
+    .addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.closeEmergencyScreen();
+    });
+  document.getElementById("emergencyScreen")
+    .addEventListener("pointerdown", function (e) {
+      if (e.target === this) ctx.ui.closeEmergencyScreen();
+    });
+  document.getElementById("emergencyRecommendBtn")
+    .addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.setEmergencyAssignments(
+        ctx.ui.recommendEmergencyAssignments());
+      document.getElementById("emergencyPicker").hidden = true;
+      ctx.state.emergencyPicker = null;
+      ctx.ui.renderEmergencyScreen();
+      if (typeof ctx.audio.skillSound === "function") {
+        ctx.audio.skillSound();
+      }
+    });
+  document.getElementById("emergencyClearBtn")
+    .addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.setEmergencyAssignments([0, 1, 2].map(function () {
+        return [null, null, null, null, null];
+      }));
+      document.getElementById("emergencyPicker").hidden = true;
+      ctx.state.emergencyPicker = null;
+      ctx.ui.renderEmergencyScreen();
+    });
+  document.getElementById("emergencyPickerCloseBtn")
+    .addEventListener("click", function () {
+      document.getElementById("emergencyPicker").hidden = true;
+      ctx.state.emergencyPicker = null;
+    });
+  document.getElementById("emergencyPickerEmptyBtn")
+    .addEventListener("click", function () {
+      var pick = ctx.state.emergencyPicker;
+      if (!pick) return;
+      var next = ctx.ui.effectiveEmergency().assignments
+        .map(function (team) { return team.slice(); });
+      next[pick.team][pick.slot] = null;
+      ctx.ui.setEmergencyAssignments(next);
+      document.getElementById("emergencyPicker").hidden = true;
+      ctx.state.emergencyPicker = null;
+      ctx.ui.renderEmergencyScreen();
+    });
+  document.getElementById("allyCustomCloseBtn")
+    .addEventListener("click", function () {
+      document.getElementById("allyCustomPanel").hidden = true;
+      ctx.state.allyCustomDraft = null;
+    });
+  document.getElementById("allyNameResetBtn")
+    .addEventListener("click", function () {
+      var draft = ctx.state.allyCustomDraft;
+      if (!draft) return;
+      draft.name = ctx.ui.effectiveAllyProfile(draft.id).defaultName;
+      ctx.ui.renderAllyCustom();
+    });
+  document.getElementById("allyNameClearBtn")
+    .addEventListener("click", function () {
+      var draft = ctx.state.allyCustomDraft;
+      if (!draft) return;
+      draft.name = "";
+      ctx.ui.renderAllyCustom();
+    });
+  document.getElementById("allyCustomSaveBtn")
+    .addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.saveAllyCustom();
+    });
+  document.getElementById("emergencyNoticeLaterBtn")
+    .addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.closeEmergencyNotice();
+    });
+  document.getElementById("emergencyNoticeGoBtn")
+    .addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.closeEmergencyNotice();
+      if (ctx.state.screen !== "home") ctx.ui.showHomeScreen();
+      ctx.ui.openEmergencyScreen();
+    });
+  [["devEmergencySpawnBtn", ctx.ui.devEmergencyForceSpawn],
+   ["devEmergencyClearBtn", ctx.ui.devEmergencyForceClear],
+   ["devEmergencyLvBtn", ctx.ui.devEmergencyCycleLv],
+   ["devEmergencyBonusBtn", ctx.ui.devEmergencyToggleBonus]
+  ].forEach(function (pair) {
+    document.getElementById(pair[0]).addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      pair[1]();
+    });
+  });
+};
+
 ctx.ui.init = function () {
 /* ===== ホーム画面・下部固定ナビ =====
    ホーム／クエスト（ミッション選択）／編成／ガチャ／図鑑はメニュー系
@@ -5250,6 +6151,7 @@ ctx.ui.init = function () {
    バトル中・リザルト中（およびバトルから開いた編成／ガチャ）は
    ナビを隠す。PTMは未実装のため案内モーダルのみ表示する */
 ctx.state.bottomNavActive = "home";
+ctx.ui.bindEmergencyUi(); // 緊急ミッション Phase 2A
 ctx.state.bottomNavPrevActive = "home";
 
 
