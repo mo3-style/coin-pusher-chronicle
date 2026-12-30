@@ -62,8 +62,8 @@ ctx.battle.emergencyRaidStats = function emergencyRaidStats(lv, hpMult) {
   var k = level - 1;
   var mult = (typeof hpMult === "number" && hpMult > 0) ? hpMult : 1;
   var bodyHp = Math.max(1, Math.round(
-    ((R.bodyHpBase || 45000) + (R.bodyHpPerLv || 2700) * k +
-     (R.bodyHpQuad || 84) * k * k) * mult));
+    ((R.bodyHpBase || 60000) + (R.bodyHpPerLv || 6000) * k +
+     (R.bodyHpQuad || 440) * k * k) * mult));
   var armHp = Math.max(1, Math.round(bodyHp * (R.armHpRate || 0.30)));
   var bodyAtk = Math.round((R.bodyAtkBase || 680) +
     (R.bodyAtkPerLv || 9) * k + (R.bodyAtkQuad || 0.03) * k * k);
@@ -89,7 +89,7 @@ function emergencyAllyRawDamage(teamIds, atkOf, multOf, rateMult) {
     filled++;
     sum += (atkOf(id) || 0) * (multOf(id) || 0);
   });
-  var rate = (R.allyDamageRate || 2.5) *
+  var rate = (R.allyDamageRate || 4.0) *
     ((typeof rateMult === "number") ? rateMult : 1);
   return { damage: Math.floor(sum * rate), filled: filled };
 };
@@ -3171,12 +3171,41 @@ ctx.battle.resetBattleSystems = function resetBattleSystems() {
   if (ctx.state.comboBarFillEl) ctx.state.comboBarFillEl.style.width = "0%";
 };
 
+/* 緊急本戦の敵攻撃ロック中だけ数値バフ／デバフを止める単一判定
+   （Ver.-106・5.15）。通常／古龍の塔／PVは現行どおり消費する。
+   残秒型は updateBattleTimers の早期return、simTime連動4期限は
+   frame側の選択的ずらしで止め、神威衝・終焉衝・壁・凍結等の
+   盤面制御系期限は一切ずらさず継続させる */
+ctx.battle.emergencyNumericBuffPauseActive =
+function emergencyNumericBuffPauseActive() {
+  return ctx.battle.emergencyRaidActive() &&
+    typeof ctx.battle.enemyAttackLockActive === "function" &&
+    ctx.battle.enemyAttackLockActive();
+};
+ctx.battle.EMERGENCY_NUMERIC_BUFF_KEYS = [
+  "critBuffUntil", "comboBoostUntil", "doubleCountUntil",
+  "allLaneUntil"
+];
+/* 物理ステップ前に有効だった連動4期限だけを、simTime進行分
+   後ろへずらす。期限直前でステップ中に跨いでも残秒を失わない */
+ctx.battle.shiftEmergencyNumericBuffDeadlines =
+function shiftEmergencyNumericBuffDeadlines(d, activeKeys) {
+  if (!(d > 0) || !Array.isArray(activeKeys)) return;
+  activeKeys.forEach(function (k) {
+    if (ctx.battle.EMERGENCY_NUMERIC_BUFF_KEYS.indexOf(k) >= 0) {
+      ctx.phys.state[k] += d;
+    }
+  });
+};
+
 /* コンボ・バフ・デバフのタイマー進行（フレームから呼ぶ）。
    カットイン中はフレーム側で呼ばれず、WAVE移行・開幕・全回収・
-   ゲームオーバー中はここで止める */
+   ゲームオーバー中はここで止める。緊急本戦の敵攻撃ロック中も
+   数値バフ／デバフ残秒を消費しない（Ver.-106） */
 ctx.battle.updateBattleTimers = function updateBattleTimers(dt) {
   if (ctx.state.screen !== "battle" || ctx.state.cutinActive || ctx.state.openingActive || ctx.state.overlayScreenOpen ||
       ctx.state.waveTransition || ctx.state.battleOver || ctx.state.finishPhase > 0) return;
+  if (ctx.battle.emergencyNumericBuffPauseActive()) return;
   if (ctx.state.hitCombo > 0) {
     ctx.state.hitComboRemain -= dt * 1000;
     if (ctx.state.hitComboRemain <= 0) {
@@ -3614,6 +3643,15 @@ ctx.battle.updatePlayerHp = function updatePlayerHp() {
   document.body.classList.toggle("pinch", frac <= 0.25 && ctx.state.playerHp > 0);
 };
 
+/* カウントバッジ表示の共通同期：3桁以上だけ turn-wide で
+   カプセル伸縮＋10px化し、1〜2桁／!!／—は従来寸法のまま中央表示 */
+ctx.battle.syncTurnBadge = function syncTurnBadge(el, value) {
+  if (!el) return;
+  var text = String(value);
+  el.textContent = text;
+  el.classList.toggle("turn-wide", /^[0-9]{3,}$/.test(text));
+};
+
 ctx.battle.updateEnemyUi = function updateEnemyUi(idx) {
   var e = ctx.state.enemies[idx];
   if (!e) return;
@@ -3622,7 +3660,8 @@ ctx.battle.updateEnemyUi = function updateEnemyUi(idx) {
   var badge = document.getElementById("turn" + idx);
   if (badge) {
     // 攻撃モーション中は「!!」で固定し、カウントが減らないことを示す
-    badge.textContent = !e.alive ? "—" : e.isAttacking ? "!!" : e.turn;
+    ctx.battle.syncTurnBadge(badge,
+      !e.alive ? "—" : e.isAttacking ? "!!" : e.turn);
     badge.classList.toggle("danger",
       e.alive && (e.isAttacking || e.turn <= 5)); // あと5タップ以内／攻撃中は危険表示
     badge.setAttribute("aria-label", !e.alive ? "撃破済み"
@@ -4031,7 +4070,8 @@ ctx.battle.pvSyncRaidHud = function pvSyncRaidHud() {
         !e.attack.impacted) bodyCharging = true;
     var turn = part.querySelector(".raid-part-turn");
     if (turn) {
-      turn.textContent = !e.alive ? "—" : e.isAttacking ? "!!" : e.turn;
+      ctx.battle.syncTurnBadge(turn,
+        !e.alive ? "—" : e.isAttacking ? "!!" : e.turn);
       turn.classList.toggle("danger",
         !!(e.alive && (e.isAttacking || e.turn <= 5)));
     }
@@ -4237,7 +4277,7 @@ ctx.battle.applyRaidBoss = function applyRaidBoss(mode, opts) {
   if (!wasRaid) ctx.state.pvRaidPrevBgm = ctx.battle.currentBattleBgmId();
   ctx.battle.setRaidMode(mode);
   /* 攻撃カウント初期配置：PVは左腕25／本体50／右腕75を完全維持。
-     緊急限定はVer.-105で左腕120／本体180／右腕240（data一元） */
+     緊急限定はVer.-106で左腕65／本体100／右腕135（data一元） */
   var R = D.EMERGENCY_RAID || {};
   var stats = mode === "emergency"
     ? ctx.battle.emergencyRaidStats(ctx.state.emergencyRaid.lv,
@@ -4247,13 +4287,13 @@ ctx.battle.applyRaidBoss = function applyRaidBoss(mode, opts) {
   var defs = mode === "emergency" ? [
     { name: "左腕", rarity: "SR", hp: stats.armHp, atk: stats.armAtk,
       boss: false, midboss: true, pattern: "rush",
-      turn: R.turnLeftArm || 120 },
+      turn: R.turnLeftArm || 65 },
     { name: "紅蓮の古龍", rarity: "SSR", hp: stats.bodyHp,
       atk: stats.bodyAtk, boss: true, midboss: false,
-      pattern: "shot", turn: R.turnBody || 180 },
+      pattern: "shot", turn: R.turnBody || 100 },
     { name: "右腕", rarity: "SR", hp: stats.armHp, atk: stats.armAtk,
       boss: false, midboss: true, pattern: "rush",
-      turn: R.turnRightArm || 240 }
+      turn: R.turnRightArm || 135 }
   ] : [
     { name: "左腕", rarity: "SR", hp: 30000, atk: 260, boss: false,
       midboss: true, pattern: "rush", turn: 25 },
@@ -4833,10 +4873,14 @@ function showEmergencyVanguard(teamIdx, applied, filled, opts) {
     monsEl.innerHTML = ids.map(function (id, i) {
       var mon = ctx.save.MONSTERS[id];
       var elem = ctx.save.ELEMENT_INFO[mon.element] || {};
+      var nameLen = Array.from(mon.name).length;
+      var nameCls = nameLen >= 8 ? " em-name-8"
+        : nameLen === 7 ? " em-name-7"
+        : nameLen === 6 ? " em-name-long" : "";
       return '<span class="em-vg-mon" style="--c:' +
         (elem.color || "#888") + ';animation-delay:' + (i * 70) + 'ms">' +
         '<img draggable="false" src="' + mon.battleSprite + '" alt="">' +
-        '<span class="em-vg-mon-name">' +
+        '<span class="em-vg-mon-name' + nameCls + '">' +
         String(mon.name).replace(/&/g, "&amp;").replace(/</g, "&lt;") +
         '</span></span>';
     }).join("");
@@ -7117,7 +7161,7 @@ ctx.battle.dispersedResetTurn = function dispersedResetTurn(idx, extra) {
   extra = extra || 0;
   /* 大ボス攻撃カウント間隔化：リセット値＝他生存部位の最大残
      ＋間隔。PVは腕24／本体28を完全維持し、緊急限定は
-     Ver.-105で腕80／本体90（data EMERGENCY_RAID一元） */
+     Ver.-106で腕60／本体70（data EMERGENCY_RAID一元） */
   if (ctx.battle.raidActive()) {
     var maxOther = 0;
     ctx.state.enemies.forEach(function (o, oi) {
@@ -7128,7 +7172,7 @@ ctx.battle.dispersedResetTurn = function dispersedResetTurn(idx, extra) {
     if (ctx.battle.emergencyRaidActive()) {
       var R = D.EMERGENCY_RAID || {};
       return maxOther + (idx === 1
-        ? (R.rechargeBody || 90) : (R.rechargeArm || 80)) + extra;
+        ? (R.rechargeBody || 70) : (R.rechargeArm || 60)) + extra;
     }
     return maxOther + (idx === 1 ? 28 : 24) + extra;
   }
@@ -10284,13 +10328,27 @@ ctx.battle.battleLogicStep = function battleLogicStep(now, dt) {
       // めり込みと震えが減る（反復数を抑えて総計算量はほぼ同じに保つ）
       var step = 1/180, n = 0;
       var simBefore = ctx.phys.state.simTime;
+      /* 緊急攻撃ロック中の数値バフ停止は物理前に単一判定し、
+         有効な連動4期限だけを控える。盤面制御系は対象外 */
+      var emergencyBuffPause =
+        ctx.battle.emergencyNumericBuffPauseActive();
+      var emergencyBuffKeys = emergencyBuffPause
+        ? ctx.battle.EMERGENCY_NUMERIC_BUFF_KEYS.filter(function (k) {
+            return ctx.phys.state[k] > simBefore;
+          })
+        : [];
       while (ctx.state.acc >= step && n < 9) { ctx.phys.stepPhysics(step); ctx.state.acc -= step; n++; }
       if (n === 9) ctx.state.acc = 0;
       /* WAVE移行・ボス突入演出中はスキル持続タイマーを一時停止する：
          simTime が進んだ分だけ期限を後ろへずらし、残り秒数を凍結する
-         （クリア後の盤面一掃中はスキル自体が終了済みなので対象外） */
+         （クリア後の盤面一掃中はスキル自体が終了済みなので対象外）。
+         緊急攻撃ロック中は連動4期限だけを選択的にずらす。両条件が
+         重なっても else-if の単一分岐で二重ずらししない */
       if (ctx.state.finishPhase === 0 && (ctx.state.waveTransition || ctx.state.warnSeqActive)) {
         ctx.battle.shiftSkillDeadlines(ctx.phys.state.simTime - simBefore);
+      } else if (emergencyBuffPause) {
+        ctx.battle.shiftEmergencyNumericBuffDeadlines(
+          ctx.phys.state.simTime - simBefore, emergencyBuffKeys);
       }
       if (ctx.phys.impactQueue.length) {
         ctx.audio.clink(Math.max.apply(null, ctx.phys.impactQueue), ctx.phys.impactQueue.length);

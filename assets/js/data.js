@@ -806,13 +806,15 @@ var EMERGENCY_BOSS = {
 var EMERGENCY_SPAWN = { rate: 0.30, ceiling: 5 };
 /* ===== 緊急ミッション本戦数値（Ver.1.2 Phase 2B・一元管理） =====
    k = lv - 1（lv 1〜99）。Phase 2D の最終バランス調整は
-   ここの係数だけを変更する（Ver.-105でHP・カウント再設計）。
-   本体HP = 45000 + 2700k + 84k^2（Lv1 45000／Lv10 76104／
-   Lv99 1116336）、両腕HP = round(本体HP×0.30)（Lv1 各13500・
-   総72000／Lv10 各22831・総121766）、
+   ここの係数だけを変更する（Ver.-106でHP・カウント・前哨倍率を
+   同時設計）。本体HP = 60000 + 6000k + 440k^2（Lv1 60000／
+   Lv5 91040／Lv10 149640／Lv99 4873760）、両腕HP =
+   round(本体HP×0.30)（Lv1 各18000・総96000／Lv5 各27312・
+   総145664／Lv10 各44892・総239424／Lv99 各1462128・
+   総7798016）、
    本体ATK = round(680 + 9k + 0.03k^2)、両腕ATK = round(本体×0.75)。
-   緊急限定カウントは初期 左腕120／本体180／右腕240、再チャージ
-   他生存最大残+80（腕）／+90（本体）。PVスタジオの25/50/75・
+   緊急限定カウントは初期 左腕65／本体100／右腕135、再チャージ
+   他生存最大残+60（腕）／+70（本体）。PVスタジオの25/50/75・
    +24/+28とは完全分離し、HP引上げ時はカウント・ATKと同時設計
    すること（5.33）。
    前哨ダメージ = Σ(実覚醒 effAtk × 属性倍率) × allyDamageRate。
@@ -823,16 +825,16 @@ var EMERGENCY_SPAWN = { rate: 0.30, ceiling: 5 };
    BOX確定＋銀コイン partBreakCoinBonus 枚は決戦中プレイヤー
    破壊限定（-105ボーナス分離） */
 var EMERGENCY_RAID = {
-  bodyHpBase: 45000, bodyHpPerLv: 2700, bodyHpQuad: 84,
+  bodyHpBase: 60000, bodyHpPerLv: 6000, bodyHpQuad: 440,
   armHpRate: 0.30,
   bodyAtkBase: 680, bodyAtkPerLv: 9, bodyAtkQuad: 0.03,
   armAtkRate: 0.75,
-  allyDamageRate: 2.5, allyBodyFloorRate: 0.30,
+  allyDamageRate: 4.0, allyBodyFloorRate: 0.30,
   timeLimitSec: 120,
   partBreakBonusRate: 0.30,
   partBreakCoinBonus: 6, partBreakGaugeBonus: 2,
-  turnLeftArm: 120, turnBody: 180, turnRightArm: 240,
-  rechargeArm: 80, rechargeBody: 90
+  turnLeftArm: 65, turnBody: 100, turnRightArm: 135,
+  rechargeArm: 60, rechargeBody: 70
 };
 /* 相棒2・3隊目の名前プリセット候補（脱<input>カスタム用） */
 var ALLY_NAME_PRESETS = ["アレス", "ミラ", "レオ", "カイ", "ルナ",

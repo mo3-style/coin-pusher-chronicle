@@ -490,12 +490,17 @@
     background:linear-gradient(180deg,#ffb3ab 0%,#ff5252 42%,#d81f26 100%);
     box-shadow:inset 0 2px 2px rgba(255,255,255,.65);
     transition:width .35s ease; }
-  #raidBoss .raid-part-turn { width:20px; height:20px; flex:none;
-    border-radius:50%; display:grid; place-items:center;
+  /* 3桁カウント（最大999）でも見切れないカプセル。1〜2桁／!!／—は
+     従来20px寸法を維持し、3桁時だけ横へ伸びてHPバー（flex:1）が縮む */
+  #raidBoss .raid-part-turn { min-width:20px; width:auto; height:20px;
+    flex:none; padding:0 4px; border-radius:99px; white-space:nowrap;
+    display:grid; place-items:center; text-align:center; line-height:1;
     background:radial-gradient(circle at 35% 28%, #7a2c1c, #3a120c 72%);
     border:2px solid #f2c94c; font-size:11px; font-weight:800; color:#fff;
     box-shadow:0 2px 6px rgba(0,0,0,.5);
     font-variant-numeric:tabular-nums; }
+  #raidBoss .raid-part-turn:not(.turn-wide) { width:20px; }
+  #raidBoss .raid-part-turn.turn-wide { font-size:10px; }
   #raidBoss .raid-part-turn.danger { background:radial-gradient(circle at 35% 28%, #ff8a5c, #c21807 72%);
     border-color:#fff; }
   /* TARGET ▼：顔のど真ん中を避け上端へ退避。本体は角の上端付近
@@ -1057,14 +1062,20 @@
   .enemy-hp i { display:block; height:100%; width:100%; border-radius:99px;
     background:linear-gradient(180deg,#ffb3ab 0%,#ff5252 42%,#d81f26 100%);
     box-shadow:inset 0 2px 2px rgba(255,255,255,.65); transition:width .35s ease; }
+  /* 通常バッジも3桁999対応カプセル。1〜2桁／!!／—は従来25px寸法を
+     維持し、3桁時だけ伸びて隣接HPバー（flex:1）が縮む */
   .turn-badge {
     position:relative;
-    width:25px; height:25px; flex:none; border-radius:50%; display:grid; place-items:center;
+    min-width:25px; width:auto; height:25px; flex:none; padding:0 4px;
+    border-radius:99px; white-space:nowrap;
+    display:grid; place-items:center; text-align:center; line-height:1;
     background:radial-gradient(circle at 35% 28%, #5a6b96, #26365e 70%);
     border:2px solid #f2c94c; font-size:13px; font-weight:800; color:#fff;
     box-shadow:0 2px 6px rgba(0,0,0,.45), inset 0 1px 2px rgba(255,255,255,.5);
     font-variant-numeric:tabular-nums;
   }
+  .turn-badge:not(.turn-wide) { width:25px; }
+  .turn-badge.turn-wide { font-size:10px; }
   /* プレイヤーHPバー：カードのさらに下・画面最下端のスリムバー（高さ約20px）。
      バトルとコイン台の間には置かず、空いた縦スペースは台へ回す */
   .player-hp {
@@ -7282,7 +7293,14 @@
     align-items:baseline; gap:5px; font-size:14.5px;
     font-weight:900; white-space:nowrap;
     text-shadow:0 2px 0 rgba(0,0,0,.8); }
-  .em-banner-icon { flex:none; } /* 🔥はellipsis外で絶対に切れない */
+  /* 🔥はellipsis外の24pxクリーム金円で暗紅背景から浮かせる。
+     flex:noneのためLv99時も押し出されず、48px高内に収まる */
+  .em-banner-icon { flex:none; align-self:center; width:24px; height:24px;
+    display:grid; place-items:center; border-radius:50%;
+    font-size:16px; line-height:1; text-shadow:none;
+    background:radial-gradient(circle at 35% 28%, #fffbe8, #ffe9a8 58%, #f2c94c);
+    border:1.5px solid #fff3d0;
+    box-shadow:inset 0 1px 2px rgba(255,255,255,.9); }
   .em-banner-name { flex:1 1 auto; min-width:0; overflow:hidden;
     text-overflow:ellipsis; }
   /* Lv は flex:none の別 span：Lv99 でも絶対に切れない */
@@ -7677,11 +7695,21 @@
     to { transform:translateX(0) translateY(0) scale(1); opacity:1; } }
   .em-vg-mon img { width:100%; max-height:150px; object-fit:contain;
     display:block; }
-  .em-vg-mon-name { margin-top:1px; padding:1px 7px; border-radius:99px;
+  .em-vg-mon-name { margin-top:1px; padding:1px 3px; border-radius:99px;
     max-width:100%; box-sizing:border-box; overflow:hidden;
-    text-overflow:ellipsis; white-space:nowrap;
+    text-overflow:ellipsis; white-space:nowrap; text-align:center;
     font-size:10.5px; font-weight:900; color:#fff;
     background:rgba(8,5,3,.72); border:1.5px solid var(--c,#888); }
+  /* 総動員5体名も作戦画面の文字数階層を流用し6〜8文字を切らさない */
+  .em-vg-mon-name.em-name-long { font-size:8.5px; letter-spacing:-.09em; }
+  /* scaleXで縮む分だけレイアウト幅を逆補償し、pillの見た目幅は
+     枠内へ収めたまま文字だけを切らさない（320px実測対応） */
+  .em-vg-mon-name.em-name-7 { width:113.64%; max-width:none;
+    font-size:8px; letter-spacing:-.04em;
+    transform:scaleX(.88); transform-origin:center; }
+  .em-vg-mon-name.em-name-8 { width:117.65%; max-width:none;
+    font-size:7.5px; letter-spacing:-.08em;
+    transform:scaleX(.85); transform-origin:center; }
   .em-vg-damage { margin-top:10px; min-height:40px;
     font-size:clamp(24px,6.8vw,34px); font-weight:900; color:#ffe95e;
     font-variant-numeric:tabular-nums;
@@ -7697,7 +7725,7 @@
     .em-vg-face { width:50px; height:50px; }
     .em-vg-speech { font-size:12.5px; }
     .em-vg-mon img { max-height:122px; }
-    .em-vg-mon-name { font-size:9.5px; padding:1px 4px; } }
+    .em-vg-mon-name { font-size:9.5px; padding:1px 3px; } }
   /* 専用リザルト：flex＋safe-area、ヘッダー／フッター固定、
      中央寄せ禁止（5.32）。作戦画面42・通知43より前面の z44 */
   #emergencyResult { position:fixed; inset:0; z-index:44;

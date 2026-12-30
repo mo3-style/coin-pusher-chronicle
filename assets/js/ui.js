@@ -5353,8 +5353,23 @@ ctx.ui.emergencyDevActive = function emergencyDevActive() {
     ctx.save.devTestActive();
 };
 /* 表示・編成に使う実効状態（検証オーバーライド優先） */
+/* 検証オーバーライド側にもrelayLeft不変条件を適用する。
+   本セーブはnormalizeEmergency側で保証し、ここでは書かない */
+ctx.ui.normalizeEmergencyRelayInvariant =
+function normalizeEmergencyRelayInvariant(em) {
+  if (!em || typeof em !== "object") return false;
+  var next = ctx.save.normalizeEmergencyRelayLeft(
+    !!em.active, em.relayLeft, D.EMERGENCY_BOSS.relayTotal);
+  var changed = em.relayLeft !== next;
+  em.relayLeft = next;
+  return changed;
+};
 ctx.ui.effectiveEmergency = function effectiveEmergency() {
-  if (ctx.state.emergencyDevOverride) return ctx.state.emergencyDevOverride;
+  if (ctx.state.emergencyDevOverride) {
+    ctx.ui.normalizeEmergencyRelayInvariant(
+      ctx.state.emergencyDevOverride);
+    return ctx.state.emergencyDevOverride;
+  }
   var sd = ctx.save.saveData || {};
   if (!sd.emergency || typeof sd.emergency !== "object" ||
       !Array.isArray(sd.emergency.assignments)) {
@@ -5412,6 +5427,8 @@ ctx.ui.ensureEmergencyDevOverride = function ensureEmergencyDevOverride() {
     ctx.state.emergencyDevOverride = JSON.parse(JSON.stringify(cur));
     ctx.state.emergencyDevOverride.pendingNotice = false;
   }
+  ctx.ui.normalizeEmergencyRelayInvariant(
+    ctx.state.emergencyDevOverride);
   return ctx.state.emergencyDevOverride;
 };
 /* 配属の保存。検証中はオーバーライドのみ、通常は主セーブへ永続化。
@@ -5514,6 +5531,17 @@ function reconcileEmergencyAssignments() {
     var source = hadOverride ? ctx.state.emergencyDevOverride
       : ctx.ui.effectiveEmergency();
     active = !!(source && source.active);
+    /* relayLeft修復が必要なら、本セーブを書かずオーバーライド側へ
+       寄せて表示・作戦画面の残回数とグレーアウトを一致させる */
+    var relayNeedsRepair = !!source &&
+      source.relayLeft !== ctx.save.normalizeEmergencyRelayLeft(
+        active, source.relayLeft, D.EMERGENCY_BOSS.relayTotal);
+    if (relayNeedsRepair) {
+      source = hadOverride ? source
+        : ctx.ui.ensureEmergencyDevOverride();
+      hadOverride = true;
+      ctx.ui.normalizeEmergencyRelayInvariant(source);
+    }
     emptied = ctx.ui.countEmergencyLendingExcess(
       source && source.assignments,
       function (id) { return ctx.ui.emergencyEffectiveSpare(id); });
@@ -6301,6 +6329,9 @@ ctx.ui.devEmergencyCycleLv = function devEmergencyCycleLv() {
   var levels = [1, 5, 10];
   var idx = levels.indexOf(over.lv);
   over.lv = levels[(idx + 1) % levels.length];
+  /* Lv切替は新規発生として扱い、結果反映後の残0回を持ち越さない */
+  over.relayLeft = D.EMERGENCY_BOSS.relayTotal;
+  over.pendingNotice = false;
   ctx.ui.renderHome();
   ctx.ui.syncMenuState();
 };
@@ -6594,7 +6625,7 @@ ctx.ui.showEmergencyResult = function showEmergencyResult(session, result) {
   document.getElementById("emergencyResultTitle").textContent =
     win ? "討伐成功！" : "討伐失敗…";
   document.getElementById("emergencyResultSub").textContent =
-    "紅蓮の古龍 Lv" + session.lvBefore + "／4隊リレー" +
+    "紅蓮の古龍 Lv" + session.lvBefore + " ／ 4隊リレー" +
     (session.coinsGained > 0
       ? "／回収銀コイン +" + ctx.battle.fmtNum(session.coinsGained) + "枚"
       : "");
