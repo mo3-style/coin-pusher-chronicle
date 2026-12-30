@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-30-101" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-30-102" />
 </head>
 <body>
 <div id="app">
@@ -309,8 +309,8 @@
            ティッカーと入れ替えで表示し、縦押し出しゼロを維持する -->
       <button class="hm-emergency-banner" id="homeEmergencyBanner" type="button" hidden>
         <span class="em-banner-tag">緊急</span>
-        <span class="em-banner-main" id="homeEmergencyMain">🔥紅蓮の古龍 Lv1・火属性</span>
-        <span class="em-banner-sub" id="homeEmergencySub"></span>
+        <span class="em-banner-main" id="homeEmergencyMain"><span class="em-banner-name" id="homeEmergencyName">🔥紅蓮の古龍</span><span class="em-banner-lv" id="homeEmergencyLv">Lv1</span></span>
+        <span class="em-banner-sub" id="homeEmergencySub">残4回</span>
         <span class="em-banner-go">作戦 ▶</span>
       </button>
       <div class="hm-main-btns">
@@ -966,11 +966,11 @@
     </div>
     <div class="ts-logo-wrap">
       <img draggable="false" class="ts-logo" id="titleLogo"
-        src="assets/title/logo_title.webp?v=2026-12-30-101"
+        src="assets/title/logo_title.webp?v=2026-12-30-102"
         alt="COIN PUSHER CHRONICLE" decoding="async">
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-30-101）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-30-102）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1555,8 +1555,8 @@
         <button id="devEmergencyLvBtn" class="menu-wide-btn" type="button" disabled>大ボスLv切替（Lv1／Lv5／Lv10）</button>
         <div class="opt-row">
           <span class="opt-label">テスト用重複モンスター余剰ボーナス
-            <small>実所持の各種類へ余剰+3体分をメモリ上のみ加算。実 inventory.count と本セーブは書き換えません</small></span>
-          <button id="devEmergencyBonusBtn" class="opt-toggle" type="button" aria-pressed="false" aria-label="テスト用余剰ボーナスのオン・オフ" disabled>OFF</button>
+            <small>OFF→Nのみ+3→全種+3の3状態サイクル。実所持へ貸出+3体分をメモリ上のみ加算し、実 inventory.count と本セーブは書き換えません</small></span>
+          <button id="devEmergencyBonusBtn" class="opt-toggle" type="button" aria-pressed="false" aria-label="テスト用余剰ボーナス切替（OFF、Nのみ+3、全種+3）" disabled>OFF</button>
         </div>
         <p id="devEmergencyStatus" class="menu-note dev-phase1-note" aria-live="polite"></p>
       </div>
@@ -1651,7 +1651,7 @@
 </div>
 
 <!-- 緊急ミッション作戦画面（Ver.1.2 Phase 2A）：本戦未接続。
-     仲間3隊×5枠＝余剰15枠の手動／おすすめ編成と、2・3隊目の
+     仲間3隊×5枠＝貸出15枠の手動／おすすめ編成と、2・3隊目の
      脱<input>名前・アイコンカスタムを行う専用オーバーレイ -->
 <div id="emergencyScreen" role="dialog" aria-modal="true" aria-label="緊急ミッション作戦画面" hidden>
   <div class="em-card">
@@ -1673,7 +1673,7 @@
         <h3 id="emergencyPickerTitle">配属するモンスターを選ぶ</h3>
         <button id="emergencyPickerCloseBtn" class="em-close" type="button" aria-label="選択を閉じる">✕</button>
       </div>
-      <p class="em-picker-note">預けられるのは2体目以降の余剰だけです（本体用1体目は残ります）。</p>
+      <p class="em-picker-note">貸出可能数＝実所持数−（主人公の確定編成中なら1）。編成ドラフト中は変わりません。</p>
       <button id="emergencyPickerEmptyBtn" class="em-picker-empty" type="button">この枠を空枠にする</button>
       <div id="emergencyPickerList" class="em-picker-list"></div>
     </section>
@@ -1808,12 +1808,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-30-102" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-30-102" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-30-102" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-30-102" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-30-102" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-30-102" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -2223,12 +2223,48 @@ ctx.save.realOwnedCount = function realOwnedCount(id) {
   return (e && e.owned) ? ctx.save.normalizeOwnedCount(e) : 0;
 };
 
-/* 仲間3隊へ預けられる余剰数（プレイヤー本体用の1体目は常に残す） */
-ctx.save.spareMonsterCount = function spareMonsterCount(id) {
-  return Math.max(0, ctx.save.realOwnedCount(id) - 1);
+/* 主人公の確定編成（partyPresets[activePartySlot].party）。
+   draftParty（編成ドラフト）とDEV仮解放判定は絶対に参照しない。
+   saveDataLike を渡した場合はその partyPresets／activePartySlot
+   （sanitize 中の data 等）から確定編成を取り出す */
+ctx.save.activePartyIdsForLending = function activePartyIdsForLending(saveDataLike) {
+  var sd = saveDataLike || ctx.save.saveData || {};
+  if (Array.isArray(sd.partyPresets) && sd.partyPresets.length) {
+    var slot = Math.floor(sd.activePartySlot);
+    if (!(slot >= 0 && slot < sd.partyPresets.length)) slot = 0;
+    var preset = sd.partyPresets[slot];
+    if (preset && Array.isArray(preset.party)) return preset.party.slice();
+  }
+  return Array.isArray(sd.party) ? sd.party.slice() : [];
+};
+ctx.save.isMonsterInActiveParty = function isMonsterInActiveParty(id, partyIds) {
+  var party = Array.isArray(partyIds)
+    ? partyIds : ctx.save.activePartyIdsForLending();
+  return party.indexOf(id) !== -1;
+};
+/* 仲間3隊へ貸し出せる数（主人公編成連動・Ver.-102）：
+   lendable = max(0, realOwnedCount - (確定編成中 ? 1 : 0))。
+   所持1＆編成中=0／所持1＆未編成=1／所持2＆編成中=1／
+   所持2＆未編成=2。DEV仮解放のみの未所持は real=0 で貸出0。
+   inventory／partyIds を渡すと sanitize 中の正規化済み値で判定する */
+ctx.save.lendableMonsterCount = function lendableMonsterCount(id, inventory, partyIds) {
+  var real;
+  if (inventory && typeof inventory === "object") {
+    var e = inventory[id];
+    real = (e && e.owned) ? ctx.save.normalizeOwnedCount(e) : 0;
+  } else {
+    real = ctx.save.realOwnedCount(id);
+  }
+  return Math.max(0, real -
+    (ctx.save.isMonsterInActiveParty(id, partyIds) ? 1 : 0));
+};
+/* 旧名互換：余剰数も主人公編成連動の貸出可能数へ統一する */
+ctx.save.spareMonsterCount = function spareMonsterCount(id, inventory, partyIds) {
+  return ctx.save.lendableMonsterCount(id, inventory, partyIds);
 };
 
-/* 実 inventory の重複集計。topSpares は余剰数降順（同数はID昇順） */
+/* 実 inventory の重複・貸出集計。spare は主人公編成連動の
+   貸出可能数（lendable）で、topSpares はその降順（同数はID昇順） */
 ctx.save.getDuplicateSummary = function getDuplicateSummary() {
   var inv = (ctx.save.saveData && ctx.save.saveData.inventory) || {};
   var ownedKinds = 0, totalOwned = 0, dupKinds = 0, totalSpares = 0;
@@ -2237,12 +2273,13 @@ ctx.save.getDuplicateSummary = function getDuplicateSummary() {
     var e = inv[id];
     if (!ctx.save.MONSTERS[id] || !e || !e.owned) return;
     var count = ctx.save.normalizeOwnedCount(e);
-    var spare = Math.max(0, count - 1);
+    var spare = ctx.save.lendableMonsterCount(id);
     ownedKinds++; totalOwned += count;
+    if (count > 1) dupKinds++;
     if (spare > 0) {
-      dupKinds++; totalSpares += spare;
+      totalSpares += spare;
       topSpares.push({ id: id, name: ctx.save.MONSTERS[id].name,
-                       count: count, spare: spare });
+                       count: count, spare: spare, lendable: spare });
     }
   });
   topSpares.sort(function (a, b) {
@@ -2255,8 +2292,8 @@ ctx.save.getDuplicateSummary = function getDuplicateSummary() {
 
 /* 仲間3隊への配属検証（3隊×最大5枠）。空枠は null／空文字を許容。
    不正ID・枠数不正・1隊内の同種重複（ユニーク制約）・3隊合算が
-   余剰数（count-1）超過を検知する。別隊間の同種使用は合算が
-   余剰上限内なら許可する */
+   貸出可能数（実所持−確定編成中なら1）超過を検知する。別隊間の
+   同種使用は合算が貸出上限内なら許可する */
 ctx.save.validateRaidAllyAssignments = function validateRaidAllyAssignments(teamIdsList) {
   var errors = [], usageById = {};
   if (!Array.isArray(teamIdsList)) {
@@ -2292,11 +2329,11 @@ ctx.save.validateRaidAllyAssignments = function validateRaidAllyAssignments(team
     });
   });
   Object.keys(usageById).forEach(function (id) {
-    var spare = ctx.save.spareMonsterCount(id);
+    var spare = ctx.save.lendableMonsterCount(id);
     if (usageById[id] > spare) {
       errors.push(ctx.save.MONSTERS[id].name + "（" + id + "）の配属数" +
-        usageById[id] + "体が預け可能な余剰数" + spare +
-        "体を超えています（本体用1体目は預けられません）");
+        usageById[id] + "体が貸出可能数" + spare +
+        "体を超えています（主人公の確定編成中の1体は貸し出せません）");
     }
   });
   return { ok: errors.length === 0, errors: errors, usageById: usageById };
@@ -2400,6 +2437,8 @@ ctx.save.updateAllyProfile = function updateAllyProfile(id, patch) {
 /* Phase 2 以降の編成UI等から使う共通ヘルパーを window.CPC へ公開 */
 window.CPC.realOwnedCount = ctx.save.realOwnedCount;
 window.CPC.spareMonsterCount = ctx.save.spareMonsterCount;
+window.CPC.lendableMonsterCount = ctx.save.lendableMonsterCount;
+window.CPC.isMonsterInActiveParty = ctx.save.isMonsterInActiveParty;
 window.CPC.getDuplicateSummary = ctx.save.getDuplicateSummary;
 window.CPC.validateRaidAllyAssignments = ctx.save.validateRaidAllyAssignments;
 window.CPC.getAllyProfiles = ctx.save.getAllyProfiles;
@@ -2428,7 +2467,7 @@ ctx.save.defaultEmergency = function defaultEmergency() {
     })
   };
 };
-ctx.save.normalizeEmergency = function normalizeEmergency(raw, inventory) {
+ctx.save.normalizeEmergency = function normalizeEmergency(raw, inventory, partyIds) {
   var out = ctx.save.defaultEmergency();
   var boss = D.EMERGENCY_BOSS || {};
   var spawn = D.EMERGENCY_SPAWN || {};
@@ -2451,9 +2490,11 @@ ctx.save.normalizeEmergency = function normalizeEmergency(raw, inventory) {
   out.firstSpawnDone = !!src.firstSpawnDone || out.active;
   out.pendingNotice = !!src.pendingNotice && out.active;
   /* 配属：3隊×5枠へ整形し、存在しないID・1隊内の同種重複
-     （2体目以降）・余剰超過は空枠化する。隊内重複の空枠化では
+     （2体目以降）・貸出超過は空枠化する。隊内重複の空枠化では
      usage へ加算しない（後続隊の同種を巻き添えで消さないため）。
-     余剰判定は実 inventory（DEV仮解放を含まない）の count-1 */
+     貸出判定は実 inventory（DEV仮解放を含まない）と主人公の
+     確定編成（partyIds 未指定時は現在の partyPresets 有効枠）で、
+     前隊優先のため超過分は後ろの隊から空枠化される */
   var usage = {};
   var rawTeams = Array.isArray(src.assignments) ? src.assignments : [];
   out.assignments = [0, 1, 2].map(function (ti) {
@@ -2464,11 +2505,9 @@ ctx.save.normalizeEmergency = function normalizeEmergency(raw, inventory) {
       if (typeof id !== "string" || !ctx.save.MONSTERS[id]) return null;
       if (seen[id]) return null; // 隊内重複：usage 非加算で空枠化
       seen[id] = true;
-      var e = inv[id];
-      var spare = (e && e.owned)
-        ? Math.max(0, ctx.save.normalizeOwnedCount(e) - 1) : 0;
+      var spare = ctx.save.lendableMonsterCount(id, inv, partyIds);
       usage[id] = (usage[id] || 0) + 1;
-      if (usage[id] > spare) return null; // 本体用1体目は預けられない
+      if (usage[id] > spare) return null; // 確定編成中の1体は貸出不可
       return id;
     });
   });
@@ -2549,10 +2588,9 @@ ctx.save.sanitizeSaveData = function sanitizeSaveData(raw) {
      安全補完する。iconId の実所持判定は正規化済み inventory で行う */
   data.allyProfiles = ctx.save.normalizeAllyProfiles(raw.allyProfiles,
     data.inventory);
-  /* 緊急ミッション（Ver.1.2 Phase 2A）：旧セーブで欠損しても
-     安全補完する。配属の余剰超過は正規化済み inventory で空枠化 */
-  data.emergency = ctx.save.normalizeEmergency(raw.emergency,
-    data.inventory);
+  /* 緊急ミッション配属の正規化は、主人公の有効編成枠
+     （partyPresets[activePartySlot].party）が確定した後で行う
+     （貸出可能数が確定編成に連動するため。Ver.-102） */
   /* 任意パーティ3枠（Ver.-57）：各枠は所持・重複なしの5体へ正規化し、
      不正・不足分は所持キャラで補って空パーティ事故を防ぐ */
   function sanitizePartyIds(list) {
@@ -2623,6 +2661,12 @@ ctx.save.sanitizeSaveData = function sanitizeSaveData(raw) {
     });
     data.activePartySlot = 0;
   }
+  /* 緊急ミッション（Ver.1.2 Phase 2A）：有効編成枠の確定後に
+     正規化する。旧セーブで欠損しても安全補完し、貸出超過分は
+     本隊優先・前隊優先で後ろの隊から空枠化する */
+  data.emergency = ctx.save.normalizeEmergency(raw.emergency,
+    data.inventory,
+    data.partyPresets[data.activePartySlot].party);
   data.awakeningMaterials = Math.max(0, Math.floor(raw.awakeningMaterials) || 0);
   data.ptmDeepest = (typeof raw.ptmDeepest === "number" && raw.ptmDeepest > 0)
     ? Math.floor(raw.ptmDeepest) : null;
@@ -2996,8 +3040,10 @@ ctx.save.persistSave = function persistSave() {
     ctx.save.saveData.coins = Math.max(0, Math.floor(ctx.save.profile.coins));
   }
   ctx.save.syncProgressToSave();
-  /* 緊急ミッション配属を保存前に再正規化し、余剰超過分
-     （検証用余剰ボーナス等）が本セーブへ混入しないようにする */
+  /* 緊急ミッション配属を保存前に再正規化し、貸出超過分
+     （検証用ボーナス・編成確定／枠切替で減った貸出枠等）が
+     本セーブへ混入しないようにする。編成ドラフト中は確定編成
+     （partyPresets 有効枠）基準のため配属は消えない */
   ctx.save.saveData.emergency =
     ctx.save.normalizeEmergency(ctx.save.saveData.emergency);
   ctx.save.normalizeRainbowFields(); // 龍玉／引換券／実績を保存前に正規化
@@ -3953,7 +3999,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-30-101";
+  var VERSION = "2026-12-30-102";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は
