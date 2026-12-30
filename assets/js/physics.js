@@ -2293,7 +2293,12 @@ function landDropping(b) {
     return;
   }
   b.dropping = false;
-  b.v = [0,0,0]; b.w = [0,0,0]; b.asleep = false; b.sleepT = 0;
+  b.v = [0,0,0];
+  /* 緊急CLEAR翠龍貨／決戦ボーナス銀だけ、生成時に指定した
+     微角速度を着地瞬間へ渡す。通常投入・通常ボーナス・塔・PVは
+     dropLandW未指定のため従来どおり角速度0で平らに着地する */
+  b.w = Array.isArray(b.dropLandW) ? b.dropLandW.slice() : [0,0,0];
+  b.asleep = false; b.sleepT = 0;
   if (sup.body && sup.body.initialUpper) releaseUpperGuard(); // 上段初期コインへの着地で解除
   applyLandingSlide(b, sup.body, impact); // 初期値0ではピタッと止まる従来通り
   if (impact > 1.2) impactQueue.push(impact); // 着地の「チャリン」
@@ -4234,19 +4239,32 @@ function clearBoardBodiesForClear() {
   clearBodies();
   return removed;
 }
-/* 露出した下段中央の真上から、黄金角の決定的な散らしで翠龍貨を
-   落とす。中心寄りの分布により、プッシャー最奥固定のまま山が
-   積み上がる。物理値・ソルバ・MAX_COINS判定は既存経路のまま。 */
+/* 露出した下段盤面の中央〜やや奥へ、X・Zを広くランダム散布して
+   翠龍貨を落とす。中心寄りの半径分布で自然なピラミッド山にし、
+   手前縁（z=1.50）から十分離してポケット溢れを抑える。
+   初期傾き±約11度と着地時の微角速度で、水平固定の垂直タワーや
+   地面への垂直突き刺さりを防ぐ。物理値・ソルバ・MAX_COINS判定は
+   既存経路のまま。 */
 function spawnEmeraldRewardCoin(index, total) {
-  var n = Math.max(1, total || 1);
-  var angle = index * 2.399963229728653;
-  var radius = Math.sqrt((index + 0.5) / n) * 1.08;
-  var x = Math.max(-1.38, Math.min(1.38, Math.cos(angle) * radius));
-  var z = Math.max(-1.52, Math.min(0.30,
-    -0.62 + Math.sin(angle) * radius * 0.78));
-  var y = 3.12 + (index % 5) * 0.10;
-  var b = spawnDroppedCoin(x, z, y, -2.12, "emerald");
-  if (b) b.rewardVisual = true;
+  var angle = Math.random() * Math.PI * 2;
+  var radius = Math.pow(Math.random(), 0.72) * 1.72;
+  var x = Math.max(-1.82, Math.min(1.82,
+    Math.cos(angle) * radius * 1.05));
+  var z = Math.max(-1.48, Math.min(0.12,
+    -0.68 + Math.sin(angle) * radius * 0.62));
+  var y = 3.05 + Math.random() * 0.55;
+  var vy = -(1.65 + Math.random() * 0.55);
+  var landW = [(Math.random() - 0.5) * 1.8,
+    (Math.random() - 0.5) * 1.2,
+    (Math.random() - 0.5) * 1.8];
+  var b = spawnDroppedCoin(x, z, y, vy, "emerald", {
+    tiltRad: 0.40, landAngularVelocity: landW
+  });
+  if (b) {
+    b.rewardVisual = true;
+    b.rewardSpawnX = x; b.rewardSpawnZ = z;
+    b.rewardSpawnIndex = index; b.rewardSpawnTotal = total;
+  }
   return b;
 }
 /* 初期配置（本家風・5レーン整列グリッド＋コイン束スタック）。
@@ -4641,14 +4659,27 @@ function landingPoint(jx, z) {
   }
   return screenPointForWorld(jx, support + P.thick / 2 + 0.38, z);
 }
-function spawnDroppedCoin(jx, z, worldY, vy, color) {
+function spawnDroppedCoin(jx, z, worldY, vy, color, opts) {
   releaseUpperGuard(); // 新規コインが上段へ来たら通常物理へ切り替える
   var b2 = spawnCoin(jx, worldY, z, 0, color);
-  /* ごく微小な傾き揺らぎ（約2度）で、同じ場所へのタワー積みを崩す */
-  b2.q = qMul(qFromAxisAngle(1, 0, 0, (Math.random() - 0.5) * 0.07),
-              qMul(qFromAxisAngle(0, 0, 1, (Math.random() - 0.5) * 0.07), b2.q));
+  /* 通常はごく微小な傾き揺らぎ（約2度）でタワー積みを崩す。
+     緊急CLEAR翠龍貨／決戦ボーナス銀だけoptsで傾き範囲を広げ、
+     着地時の微角速度も指定できる（確定物理・ソルバは不変） */
+  var tiltRad = opts && typeof opts.tiltRad === "number" &&
+      isFinite(opts.tiltRad)
+    ? Math.max(0, Math.min(0.60, opts.tiltRad)) : 0.07;
+  b2.q = qMul(qFromAxisAngle(1, 0, 0, (Math.random() - 0.5) * tiltRad),
+              qMul(qFromAxisAngle(0, 0, 1,
+                (Math.random() - 0.5) * tiltRad), b2.q));
   b2.v = [0, vy, 0];
   b2.w = [0, 0, 0];
+  b2.dropTiltRad = tiltRad;
+  if (opts && Array.isArray(opts.landAngularVelocity)) {
+    b2.dropLandW = [0, 1, 2].map(function (i) {
+      var v = Number(opts.landAngularVelocity[i]) || 0;
+      return Math.max(-1.5, Math.min(1.5, v));
+    });
+  }
   b2.dropping = true; b2.dropX = jx; b2.dropZ = z; b2.dropQ = b2.q.slice();
   hooks.updateHud();
   return b2;

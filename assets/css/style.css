@@ -8046,3 +8046,31 @@
   .ptm-lobby-scroll::-webkit-scrollbar { display:none; }
   .ptm-lobby-foot { flex:none; display:flex; flex-direction:column;
     gap:5px; padding-top:2px; }
+
+  /* 部位破壊通知：前哨パネル外の専用Y（JS実測配置）。
+     HPバー3本・隊名・吹き出し・総動員文字と重ねない */
+  #emergencyPartBreakNotice { position:fixed; left:50%; top:190px;
+    z-index:38; pointer-events:none; max-width:calc(100vw - 24px);
+    box-sizing:border-box; padding:6px 15px 7px; border-radius:99px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    text-align:center; font-size:clamp(13px,3.8vw,15px);
+    font-weight:900; letter-spacing:.03em; line-height:1.25;
+    color:#5c2a03; border:2.5px solid #fff;
+    background:linear-gradient(180deg,#fff3b0,#ffd75e 55%,#f5a623);
+    box-shadow:0 6px 18px rgba(0,0,0,.55),
+      0 0 18px rgba(255,213,79,.75),
+      inset 0 1px 0 rgba(255,255,255,.9);
+    text-shadow:0 1px 0 rgba(255,255,255,.8);
+    opacity:0; transform:translateX(-50%) translateY(-6px) scale(.94);
+    transition:opacity .18s ease, transform .18s ease; }
+  #emergencyPartBreakNotice[hidden] { display:none; }
+  #emergencyPartBreakNotice.show { opacity:1;
+    transform:translateX(-50%) translateY(0) scale(1); }
+  /* 緊急CLEAR山積み鑑賞後の暗転フェード（約0.35秒）。
+     リザルトz44より下、見出し・盤面より上で滑らかに落とす */
+  #finishDark.emergency-clear-fade { z-index:39;
+    transition-duration:.35s; }
+  @media (prefers-reduced-motion: reduce) {
+    #emergencyPartBreakNotice { transition:none; }
+    #finishDark.emergency-clear-fade { transition-duration:.01s; }
+  }

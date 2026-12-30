@@ -64,6 +64,40 @@ function emergencyClearCollectionBlocked(session) {
     s.finished && s.result === "win" &&
     !!s.clearCollectionBlocked;
 };
+/* 緊急討伐確定瞬間の残留ノイズ消去：●敵の攻撃中ピルと
+   ダメージ数字ポップ（CRITICAL等）を、EMERGENCY CLEAR!見出し
+   表示前に即時消す。バフピル・カード残秒は既存全クリア側 */
+ctx.battle.clearEmergencyClearNoise =
+function clearEmergencyClearNoise() {
+  ctx.state.attackLockUiOn = false;
+  if (typeof document === "undefined") return;
+  if (document.body) {
+    document.body.classList.remove("enemy-attack-lock");
+  }
+  var sign = document.getElementById("attackLockSign");
+  if (sign) {
+    sign.classList.remove("denied");
+    sign.setAttribute("aria-hidden", "true");
+  }
+  var layer = document.getElementById("fxLayer");
+  if (layer) {
+    layer.querySelectorAll(".dmg").forEach(function (n) {
+      n.remove();
+    });
+  }
+  if (typeof ctx.battle.hideEmergencyPartBreakNotice ===
+      "function") {
+    ctx.battle.hideEmergencyPartBreakNotice();
+  }
+};
+/* 緊急CLEAR暗転フェードの解除：リザルト遷移後・次戦・リセット・
+   ホーム復帰の全経路で呼び、暗転と専用クラスを残さない */
+ctx.battle.clearEmergencyClearFade =
+function clearEmergencyClearFade() {
+  if (typeof document === "undefined") return;
+  var fd = document.getElementById("finishDark");
+  if (fd) fd.classList.remove("show", "emergency-clear-fade");
+};
 /* 大ボス数値（data.js EMERGENCY_RAID 一元管理・k=lv-1）。
    hpMult は検証タブ Phase 2B フック（メモリのみ・既定1） */
 ctx.battle.emergencyRaidStats = function emergencyRaidStats(lv, hpMult) {
@@ -72,8 +106,8 @@ ctx.battle.emergencyRaidStats = function emergencyRaidStats(lv, hpMult) {
   var k = level - 1;
   var mult = (typeof hpMult === "number" && hpMult > 0) ? hpMult : 1;
   var bodyHp = Math.max(1, Math.round(
-    ((R.bodyHpBase || 25000) + (R.bodyHpPerLv || 2000) * k +
-     (R.bodyHpQuad || 80) * k * k) * mult));
+    ((R.bodyHpBase || 25000) + (R.bodyHpPerLv || 2600) * k +
+     (R.bodyHpQuad || 120) * k * k) * mult));
   var armHp = Math.max(1, Math.round(bodyHp * (R.armHpRate || 0.30)));
   var bodyAtk = Math.round((R.bodyAtkBase || 620) +
     (R.bodyAtkPerLv || 18) * k + (R.bodyAtkQuad || 0.05) * k * k);
@@ -174,7 +208,7 @@ function emergencyBodyDamageMult(parts) {
   });
   return 1 + (R.partBreakBonusRate || 0.30) * brokenCount;
 };
-/* 決戦中の本体HP75%／50%／25%補充。各閾値は1回だけ銀10枚を
+/* 決戦中の本体HP75%／50%／25%補充。各閾値は1回だけ銀6枚を
    isBonus相当で盤面上部へ降らせる。決戦開始時点で通過済みの
    閾値は全てスキップ済みにし、開幕盤面の飽和を防ぐ。 */
 ctx.battle.emergencyBodyHpBonusThresholds =
@@ -222,7 +256,7 @@ function maybeEmergencyBodyHpBonus(idx) {
     granted++;
     var R = D.EMERGENCY_RAID || {};
     ctx.battle.dropEnemyCoins(1,
-      Math.max(0, Math.floor(R.bodyHpBonusCoins) || 10));
+      Math.max(0, Math.floor(R.bodyHpBonusCoins) || 6));
   });
   return granted;
 };
@@ -289,10 +323,11 @@ function absorbEmergencyReward(session) {
 };
 /* EMERGENCY CLEAR!中の翠龍貨3D落下。表示総数は獲得70枚以下なら
    全枚、71枚以上なら70枚までとし、補充で上限を超えない。
-   プッシャー最奥到達後に下段中央真上から連続投下して山積みにし、
-   セーブ加算・リザルト表示は討伐時確定総数のまま100%一致させる。
-   翠龍貨は通常銀カウンター・ゲージ・コンボ・通常ドロップへ
-   一切接続しない。 */
+   プッシャー最奥到達後、約0.8〜1.1秒かけて1枚ずつ時間分散し、
+   X・Z広域ランダム散布＋初期傾き＋微角速度で自然な山積みに
+   する。セーブ加算・リザルト表示は討伐時確定総数のまま100%
+   一致させる。翠龍貨は通常銀カウンター・ゲージ・コンボ・
+   通常ドロップへ一切接続しない。 */
 ctx.battle.startEmergencyRewardRain =
 function startEmergencyRewardRain(session, gen, delayMs) {
   if (!session || session.result !== "win" ||
@@ -303,32 +338,36 @@ function startEmergencyRewardRain(session, gen, delayMs) {
   var visualTotal = Math.min(visualCap, session.rewardTotal);
   session.rewardVisualTotal = visualTotal;
   session.rewardVisualSpawned = 0;
-  var batchSize = Math.max(1, Math.ceil(visualTotal / 24));
-  var tick = function () {
+  var rainMs = visualTotal <= 1 ? 0
+    : Math.round(800 + (Math.min(visualTotal, 70) - 1) / 69 * 300);
+  session.rewardRainDurationMs = rainMs;
+  var baseDelay = Math.max(0, Math.floor(delayMs) || 0);
+  var spawnOne = function (index) {
     if (gen !== ctx.state.battleGeneration ||
         ctx.state.emergencyRaid !== session ||
         session.rewardAbsorbedDone) return;
-    var spawned = session.rewardVisualSpawned || 0;
-    if (spawned >= visualTotal) return;
+    if ((session.rewardVisualSpawned || 0) !== index) return;
     var boardCoins = 0;
     ctx.phys.bodies.forEach(function (b) {
       if (b.kind === "coin" && !b.counted) boardCoins++;
     });
-    var capacity = Math.min(batchSize, visualTotal - spawned,
-      ctx.phys.MAX_COINS - boardCoins);
-    var batch = Math.max(0, capacity);
-    for (var i = 0; i < batch; i++) {
-      var index = session.rewardVisualSpawned || 0;
-      ctx.phys.spawnEmeraldRewardCoin(index, visualTotal);
-      session.rewardVisualSpawned = index + 1;
-      session.rewardSpawned = (session.rewardSpawned || 0) + 1;
+    if (boardCoins >= ctx.phys.MAX_COINS) {
+      ctx.battle.battleLater(function () { spawnOne(index); },
+        45, true);
+      return;
     }
-    if ((session.rewardVisualSpawned || 0) < visualTotal) {
-      ctx.battle.battleLater(tick, 45, true);
-    }
+    ctx.phys.spawnEmeraldRewardCoin(index, visualTotal);
+    session.rewardVisualSpawned = index + 1;
+    session.rewardSpawned = (session.rewardSpawned || 0) + 1;
   };
-  ctx.battle.battleLater(tick,
-    Math.max(0, Math.floor(delayMs) || 0), true);
+  for (var i = 0; i < visualTotal; i++) {
+    (function (index) {
+      var at = baseDelay + (visualTotal <= 1 ? 0
+        : Math.round(rainMs * index / (visualTotal - 1)));
+      ctx.battle.battleLater(function () { spawnOne(index); },
+        at, true);
+    })(i);
+  }
   return visualTotal;
 };
 
@@ -1086,7 +1125,7 @@ ctx.battle.animateRainCoin = function animateRainCoin(start, target, mode, onArr
    までの間だけ投入をロックする（下の enemyAttackLockActive）。
    スキル自動ドロップ・撃破ボーナス等のシステム側（isBonus）は
    ロック対象外で従来通り降る */
-ctx.battle.dropCoin = function dropCoin(x, isBonus, origin) {
+ctx.battle.dropCoin = function dropCoin(x, isBonus, origin, opts) {
   if (ctx.battle.emergencyClearCollectionBlocked()) return false;
   if (ctx.state.sleepPaused) return false; // スリープ再開待ち中は投入しない
   if (ctx.state.ptmTutorialPause) return false; // PTMチュートリアル案内中は完全停止（Ver.-54）
@@ -1107,7 +1146,9 @@ ctx.battle.dropCoin = function dropCoin(x, isBonus, origin) {
        ctx.state.emergencyRaid.phase !== "fight")) return false;
   if (ctx.state.warnSeqActive && !isBonus) return false; // WARNING〜FINAL ROUND演出中も投入ロック
   if (ctx.state.cutinActive) { // カットイン中は投入ロック。撃破ボーナスは終了後に降らせる
-    if (isBonus) ctx.battle.battleLater(function () { ctx.battle.dropCoin(x, true, origin); }, 250);
+    if (isBonus) ctx.battle.battleLater(function () {
+      ctx.battle.dropCoin(x, true, origin, opts);
+    }, 250);
     return false;
   }
   /* 敵の攻撃モーション中（着弾まで）は盤面タップ／長押し投入と
@@ -1133,7 +1174,12 @@ ctx.battle.dropCoin = function dropCoin(x, isBonus, origin) {
   // 自然に散らばらせる。着地するまではプッシャーの前後にも山との
   // 押し合いにも影響されず、ほぼ平らに着地する（確定物理値は不変）。
   // 傾斜壁の上にも落とせる（滑って台に戻る）
-  var z = ctx.phys.dropZ() + (isBonus ? 0 : (Math.random() - 0.5) * 0.05);
+  /* 緊急決戦ボーナス銀だけopts.zで上段内の前後位置を散らす。
+     通常投入・通常ボーナス・塔・PVはopts未指定で従来座標のまま */
+  var z = isBonus && opts && typeof opts.z === "number" &&
+      isFinite(opts.z)
+    ? Math.max(-4.05, Math.min(-3.35, opts.z))
+    : ctx.phys.dropZ() + (isBonus ? 0 : (Math.random() - 0.5) * 0.05);
   var jx = Math.max(-2.75, Math.min(2.75,
     x + (isBonus ? 0 : (Math.random() - 0.5) * 0.07)));
   if (!isBonus) {
@@ -1153,7 +1199,8 @@ ctx.battle.dropCoin = function dropCoin(x, isBonus, origin) {
         ctx.audio.playBoardCoinSound();
       } else ctx.audio.playInsertSound();
       ctx.phys.spawnDroppedCoin(jx, z, bonusTarget.worldY,
-        -(2.0 + Math.max(0, bonusTarget.worldY - 1) * 0.9));
+        -(2.0 + Math.max(0, bonusTarget.worldY - 1) * 0.9),
+        "silver", opts);
     });
     return true;
   }
@@ -3858,6 +3905,8 @@ ctx.battle.clearAllBattleTimersForExit = function clearAllBattleTimersForExit() 
   if (ctx.phys && typeof ctx.phys.releaseClearPusherHold === "function") {
     ctx.phys.releaseClearPusherHold(true);
   }
+  ctx.battle.clearEmergencyClearFade();
+  ctx.battle.hideEmergencyPartBreakNotice();
   ctx.state.pendingBonusCoins = 0;
   ctx.battle.clearBattleTimers();
   ctx.battle.clearOpeningTimers();
@@ -4649,6 +4698,10 @@ ctx.battle.clearRaidVisual = function clearRaidVisual() {
       typeof ctx.phys.releaseClearPusherHold === "function") {
     ctx.phys.releaseClearPusherHold(true);
   }
+  if (wasMode === "emergency") {
+    ctx.battle.clearEmergencyClearFade();
+    ctx.battle.hideEmergencyPartBreakNotice();
+  }
   ctx.battle.setRaidMode(null);
   var timerEl = document.getElementById("raidTimer");
   if (timerEl) {
@@ -5091,6 +5144,53 @@ function grantEmergencyPartBreakBonus(idx) {
   ctx.battle.dropEnemyCoins(idx, R.partBreakCoinBonus || 6);
   ctx.battle.grantEmergencyGaugeBonus();
 };
+/* 部位破壊通知の専用配置：前哨パネル内へ入れず、大ボスHPバー
+   3本とパネル上端 max(230px,34dvh) の実測位置から、どちらにも
+   重ならないYを選ぶ。隙間が十分ならHPバー直下、狭い端末では
+   HPバー直上（大ボス領域）へ置く。決戦中の破壊でも同じ通知を
+   短時間だけ出し、討伐・リセット・次隊開始で確実に消す */
+ctx.battle.hideEmergencyPartBreakNotice =
+function hideEmergencyPartBreakNotice() {
+  ctx.state.emergencyPartBreakNoticeToken =
+    (ctx.state.emergencyPartBreakNoticeToken || 0) + 1;
+  var el = document.getElementById("emergencyPartBreakNotice");
+  if (el) {
+    el.hidden = true;
+    el.classList.remove("show");
+  }
+};
+ctx.battle.showEmergencyPartBreakNotice =
+function showEmergencyPartBreakNotice(autoHideMs) {
+  var el = document.getElementById("emergencyPartBreakNotice");
+  if (!el) return;
+  var token = (ctx.state.emergencyPartBreakNoticeToken || 0) + 1;
+  ctx.state.emergencyPartBreakNoticeToken = token;
+  el.hidden = false;
+  el.classList.remove("show");
+  var panelTop = Math.max(230, window.innerHeight * 0.34);
+  var hud = document.querySelector("#raidBoss .raid-part-1");
+  var rect = hud ? hud.getBoundingClientRect() : null;
+  var noticeH = Math.max(28, el.offsetHeight || 32);
+  var top;
+  if (rect && rect.height > 0 &&
+      panelTop - rect.bottom >= noticeH + 8) {
+    top = rect.bottom + 4;
+  } else if (rect && rect.height > 0) {
+    top = rect.top - noticeH - 6;
+  } else {
+    top = panelTop - noticeH - 6;
+  }
+  el.style.top = Math.max(44, Math.round(top)) + "px";
+  void el.offsetWidth;
+  el.classList.add("show");
+  if (autoHideMs > 0) {
+    ctx.battle.battleLater(function () {
+      if (ctx.state.emergencyPartBreakNoticeToken === token) {
+        ctx.battle.hideEmergencyPartBreakNotice();
+      }
+    }, autoHideMs, true);
+  }
+};
 /* 総動員リレー突撃（Ver.-105）：大ボス画面のまま相棒丸顔
    （.m-slot非使用5.29）＋隊名・セリフ＋配属最大5体の
    battleSprite勢揃い→斬撃・ボス揺れ・大ポップ・HP減少。
@@ -5125,9 +5225,12 @@ function showEmergencyVanguard(teamIdx, applied, filled, opts) {
   if (subEl) {
     subEl.textContent = filled <= 0
       ? "配属なしのため見守る…（スキップ）"
-      : done && broken.length
-        ? "部位破壊！ 本体へのダメージUP！"
-        : "総動員リレー突撃！";
+      : "総動員リレー突撃！";
+  }
+  if (done && broken.length) {
+    ctx.battle.showEmergencyPartBreakNotice(0);
+  } else if (!done || filled <= 0) {
+    ctx.battle.hideEmergencyPartBreakNotice();
   }
   if (monsEl) {
     var ids = (session.assignments[teamIdx] || []).filter(function (id) {
@@ -5163,6 +5266,7 @@ function showEmergencyVanguard(teamIdx, applied, filled, opts) {
   if (done && filled > 0) root.classList.add("hit");
 };
 ctx.battle.hideEmergencyVanguard = function hideEmergencyVanguard() {
+  ctx.battle.hideEmergencyPartBreakNotice();
   var root = document.getElementById("emergencyVanguard");
   if (root) {
     root.hidden = true;
@@ -5398,9 +5502,11 @@ ctx.battle.finishRaid = function finishRaid(mode, result) {
   session.rewardAbsorbed = 0;
   session.rewardAbsorbedDone = false;
   var gen = ctx.state.battleGeneration;
-  /* 終了確定の瞬間にバフ・ピル・カード残秒を消す。勝利時は
-     通常回収遮断を先に立て、遅延銀・BOX・珠を止めて盤面を
-     一掃し、プッシャーを最奥へ引いて固定する。 */
+  /* 終了確定の瞬間に●敵の攻撃中ピル・ダメージ数字・バフ・
+     カード残秒を消す。勝利時は通常回収遮断を先に立て、遅延銀・
+     BOX・珠を止めて盤面を一掃し、プッシャーを最奥へ引いて
+     固定する。 */
+  ctx.battle.clearEmergencyClearNoise();
   ctx.battle.clearActiveBuffsAndSkillTimers({ clearStock: true });
   ctx.battle.cancelCoinRain();
   ctx.state.pendingBonusCoins = 0;
@@ -5418,6 +5524,7 @@ ctx.battle.finishRaid = function finishRaid(mode, result) {
   }
   ctx.battle.endRound();
   ctx.battle.cancelAllEnemyAttacks();
+  ctx.battle.clearEmergencyClearNoise();
   if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs();
   ctx.state.waveTransition = true; // 投入二重ガード①
   ctx.state.isWaveTransitioning = true;
@@ -5438,11 +5545,19 @@ ctx.battle.finishRaid = function finishRaid(mode, result) {
     if (typeof ctx.ui.showEmergencyResult === "function") {
       ctx.ui.showEmergencyResult(session, result);
     }
+    /* リザルト（z44）の背後で暗転をフェードアウトし、遷移後も
+       オーバーレイを残さない */
+    ctx.battle.battleLater(function () {
+      if (gen === ctx.state.battleGeneration) {
+        ctx.battle.clearEmergencyClearFade();
+      }
+    }, 80, true);
   };
   if (result === "win") {
     /* 見出しは最初から上部へ置き、盤面中央を隠さない。
-       最奥到達後に翠龍貨を中央へ降らせ、山積みを見せてから
-       フェードして専用リザルトへ移る。 */
+       最奥到達後に翠龍貨を約0.8〜1.1秒雨のように降らせ、
+       山積み鑑賞を含め全体約2.6秒で、最後の約0.35秒を
+       暗転フェードアウトにして専用リザルトへ移る。 */
     ctx.state.targetEnemy = -1;
     ctx.battle.updateTargetMarker(-1);
     ctx.battle.pvSyncRaidHud();
@@ -5467,12 +5582,14 @@ ctx.battle.finishRaid = function finishRaid(mode, result) {
       var banner = document.getElementById("battleBanner");
       if (banner) banner.classList.add("bb-fading");
       ctx.battle.stopClearSparkles(false);
-    }, 2750, true);
+      var fd = document.getElementById("finishDark");
+      if (fd) fd.classList.add("show", "emergency-clear-fade");
+    }, 2250, true);
     ctx.battle.battleLater(function () {
       if (gen !== ctx.state.battleGeneration) return;
       ctx.battle.hideBattleBanner();
       showResult();
-    }, 3150, true);
+    }, 2600, true);
   } else {
     ctx.audio.fadeOutBgm(250);
     ctx.audio.preloadClearBgm();
@@ -5800,7 +5917,9 @@ ctx.battle.resetBattle = function resetBattle(keepBgm) {
   ctx.phys.state.pusherGlowUntil = 0;
   ctx.state.maxCombo = 0;
   var fd = document.getElementById("finishDark");
-  if (fd) fd.classList.remove("show", "fast", "pv-instant"); // 暗転オーバーレイを消す
+  if (fd) fd.classList.remove("show", "fast", "pv-instant",
+    "emergency-clear-fade"); // 暗転オーバーレイを消す
+  ctx.battle.hideEmergencyPartBreakNotice();
   ctx.state.playerHp = ctx.save.PLAYER_MAX_HP;
   ctx.battle.updatePlayerHp();
   ctx.battle.hideBattleBanner();
@@ -6240,8 +6359,10 @@ ctx.battle.enemyCoinTotal = function enemyCoinTotal(e) {
   return e.coinDropTotal;
 };
 /* 既存ボーナス経路で n 枚降らせる（pendingBonusCoins 加算で
-   スリープ復元時にも降らせ直す。落下間隔・分散は従来の撃破
-   ボーナスと同一） */
+   スリープ復元時にも降らせ直す）。通常・塔・PVの落下間隔と
+   分散は従来どおり。緊急決戦のHP補充・部位破壊ボーナスだけ、
+   約0.4〜0.6秒に1〜2枚ずつ時間分散し、X・Zを左右前後へ
+   散らして微傾き・微角速度を付け、上段の縦積み柱を防ぐ */
 ctx.battle.dropEnemyCoins = function dropEnemyCoins(idx, n) {
   if (!(n > 0) || ctx.battle.emergencyClearCollectionBlocked()) return;
   var el = document.getElementById("enemy" + idx);
@@ -6253,19 +6374,45 @@ ctx.battle.dropEnemyCoins = function dropEnemyCoins(idx, n) {
     var er = el.getBoundingClientRect();
     enemyOrigin = { x: er.left + er.width / 2, y: er.top + er.height * 0.46 };
   }
+  var session = ctx.state.emergencyRaid;
+  var emergencyBonus = ctx.battle.emergencyRaidActive() &&
+    session && session.phase === "fight" && !session.finished;
   for (var i = 0; i < n; i++) {
     ctx.state.pendingBonusCoins++;
     (function (k) {
+      var delay = emergencyBonus
+        ? 40 + Math.floor(k / 2) * 165 + (k % 2) * 60 +
+            Math.random() * 30
+        : 80 + k * 55;
       ctx.battle.battleLater(function () {
         ctx.state.pendingBonusCoins = Math.max(0, ctx.state.pendingBonusCoins - 1);
+        if (ctx.state.battleOver ||
+            ctx.battle.emergencyClearCollectionBlocked()) return;
+        if (emergencyBonus) {
+          var spreadX = [-1.75, -0.55, 0.65, 1.80,
+            -1.15, 0.05, 1.25, -2.00, 0.95, -0.25][k % 10];
+          var dropX2 = Math.max(-2.05, Math.min(2.05,
+            enemyCenterX * 0.18 + spreadX +
+              (Math.random() - 0.5) * 0.36));
+          var spreadZ = [-0.02, 0.34, -0.28, 0.12,
+            -0.42, 0.42, -0.14, 0.24, -0.36, 0.04][k % 10];
+          var dropZ2 = Math.max(-3.95, Math.min(-3.45,
+            ctx.phys.dropZ() + spreadZ +
+              (Math.random() - 0.5) * 0.14));
+          ctx.battle.dropCoin(dropX2, true, enemyOrigin, {
+            z: dropZ2, tiltRad: 0.22,
+            landAngularVelocity: [
+              (Math.random() - 0.5) * 1.1,
+              (Math.random() - 0.5) * 0.8,
+              (Math.random() - 0.5) * 1.1]
+          });
+          return;
+        }
         var spread = [-1.6, -0.8, 0, 0.8, 1.6, -1.2, 1.2, -0.4, 0.4, 0][k % 10];
         var dropX = Math.max(-2.4, Math.min(2.4,
           enemyCenterX * 0.55 + spread + (Math.random() - 0.5) * 0.3));
-        if (!ctx.state.battleOver &&
-            !ctx.battle.emergencyClearCollectionBlocked()) {
-          ctx.battle.dropCoin(dropX, true, enemyOrigin);
-        }
-      }, 80 + k * 55);
+        ctx.battle.dropCoin(dropX, true, enemyOrigin);
+      }, delay);
     })(i);
   }
 };
@@ -6299,6 +6446,10 @@ ctx.battle.hitEnemy = function hitEnemy(idx, lane, dmg, opts) {
   }
   var e = ctx.state.enemies[idx];
   if (!e || !e.alive || ctx.state.battleOver) return;
+  if (ctx.battle.emergencyRaidActive() &&
+      ctx.state.emergencyRaid && ctx.state.emergencyRaid.finished) {
+    return; // CLEAR確定後の遅延ヒットで数字・効果を再生成しない
+  }
   var el = document.getElementById("enemy" + idx);
   /* 部位破壊②：本体被ダメージ倍率 1+0.30×破壊腕数（中央計算） */
   if (ctx.battle.emergencyRaidActive() && idx === 1) {
@@ -6484,6 +6635,7 @@ ctx.battle.killEnemy = function killEnemy(idx) {
     if (idx !== 1 && ctx.state.enemies[1] &&
         ctx.state.enemies[1].alive) {
       ctx.battle.noteEmergencyBrokenArm(idx);
+      ctx.battle.showEmergencyPartBreakNotice(1500);
       ctx.battle.grantEmergencyPartBreakBonus(idx);
     }
   } else {

@@ -806,10 +806,10 @@ var EMERGENCY_BOSS = {
 var EMERGENCY_SPAWN = { rate: 0.30, ceiling: 5 };
 /* ===== 緊急ミッション本戦数値（Ver.1.2 Phase 2C・一元管理） =====
    k = lv - 1（lv 1〜99）。脱・5本指連打ループ新バランス：
-   本体HP = 25000 + 2000k + 80k^2（Lv1 25000／Lv5 34280／
-   Lv10 49480／Lv99 989320）、両腕HP = round(本体HP×0.30)
-   （Lv1 各7500・総40000／Lv5 各10284・総54848／Lv10 各14844・
-   総79168／Lv99 各296796・総1582912）、本体ATK =
+   本体HP = 25000 + 2600k + 120k^2（Lv1 25000／Lv5 37320／
+   Lv10 58120／Lv99 1432280）、両腕HP = round(本体HP×0.30)
+   （Lv1 各7500・総40000／Lv5 各11196・総59712／Lv10 各17436・
+   総92992／Lv99 各429684・総2291648）、本体ATK =
    round(620 + 18k + 0.05k^2)（Lv1 620／Lv5 693／Lv10 786／
    Lv99 2864）、両腕ATK = round(本体×0.75)。
    緊急限定カウントは初期 左腕25／本体40／右腕55、再チャージ
@@ -823,12 +823,14 @@ var EMERGENCY_SPAWN = { rate: 0.30, ceiling: 5 };
    （最大+0.60）。前哨破壊は封印＋倍率＋決戦開始時ゲージ
    +partBreakGaugeBonusのみ、BOX確定＋銀コイン
    partBreakCoinBonus 枚は決戦中プレイヤー破壊限定。
+   決戦中の本体HP75%／50%／25%補充は各bodyHpBonusCoins枚
+   （6枚・計18枚、開始時通過済み閾値はスキップ）。
    翠龍貨はLv1〜10基本30+10k（累計750）、Lv11以降
    120+5(lv-10)（Lv99 565）、実際に破壊した腕1本につき+5。
    Lv1〜10初回討伐の龍玉は300個（表示龍玉・内部rainbow）。
    専用交換所の単価・上限もここで一元管理する（5.34） */
 var EMERGENCY_RAID = {
-  bodyHpBase: 25000, bodyHpPerLv: 2000, bodyHpQuad: 80,
+  bodyHpBase: 25000, bodyHpPerLv: 2600, bodyHpQuad: 120,
   armHpRate: 0.30,
   bodyAtkBase: 620, bodyAtkPerLv: 18, bodyAtkQuad: 0.05,
   armAtkRate: 0.75,
@@ -839,7 +841,7 @@ var EMERGENCY_RAID = {
   turnLeftArm: 25, turnBody: 40, turnRightArm: 55,
   rechargeArm: 25, rechargeBody: 35,
   bodyHpBonusThresholds: [0.75, 0.50, 0.25],
-  bodyHpBonusCoins: 10,
+  bodyHpBonusCoins: 6,
   rewardBaseLv1: 30, rewardBasePerLv: 10,
   rewardBaseLv10: 120, rewardBaseAfterLv10PerLv: 5,
   rewardPartBreak: 5,
