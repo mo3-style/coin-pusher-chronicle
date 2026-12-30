@@ -740,6 +740,10 @@ ctx.battle.dropCoin = function dropCoin(x, isBonus, origin) {
   if (isBonus && ctx.state.finishCollectionFinalized) return false;
   ctx.audio.ensureAudio();
   if (ctx.state.openingActive) return false; // 開幕セットアップ中は投入ロック
+  /* WAVE間遷移中・ゲームオーバー後は通常投入だけを遮断する。
+     撃破コイン等の自動投入（isBonus）・珠／BOXドロップ・物理・
+     受け皿回収は従来通り通す */
+  if (!isBonus && (ctx.state.waveTransition || ctx.state.battleOver)) return false;
   if (ctx.state.warnSeqActive && !isBonus) return false; // WARNING〜FINAL ROUND演出中も投入ロック
   if (ctx.state.cutinActive) { // カットイン中は投入ロック。撃破ボーナスは終了後に降らせる
     if (isBonus) ctx.battle.battleLater(function () { ctx.battle.dropCoin(x, true, origin); }, 250);
@@ -10206,17 +10210,20 @@ ctx.phys.container.addEventListener("pointerdown", function (e) {
   // キャンバスは山積み表示のためバトルエリアへ52px重なっているが、
   // 盤面のクリック領域は従来通り中央エリア内だけに保つ
   if (e.clientY < ctx.phys.container.parentElement.getBoundingClientRect().top) return;
-  /* Ver.-85：コイン投入はアクティブポインター2本まで。
-     3本目以降の同時タッチは投入対象外（iOS 3本指ジェスチャー
-     「取り消す／やり直す」バー抑止。1〜2本指連打は不変） */
-  if (!ctx.state.activePointers[e.pointerId] &&
-      Object.keys(ctx.state.activePointers).length >= 2) return;
+  /* 同時タップ本数に上限は設けない（3本目以降も投入対象）。
+     同一 pointerId の二重登録だけを防ぎ、iOS 3本指ジェスチャー
+     抑止は initBattleGestureGuard 側で維持する */
+  if (ctx.state.activePointers[e.pointerId]) return;
   ctx.audio.ensureAudio(true); // 開幕・カットイン中のタップでも音（BGM・着地SE）は開始できる
   if (ctx.state.sleepPaused) return; // スリープ再開待ち中は投入しない
   if (ctx.state.screen !== "battle") return; // ミッション選択・リザルト中は投入しない
   if (ctx.state.finishPhase > 0 || ctx.state.openingActive || ctx.state.cutinActive || ctx.state.warnSeqActive ||
+      ctx.state.waveTransition || ctx.state.battleOver ||
       (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.transitioning)) {
-    ctx.phys.guide.visible = false; return; // 全回収・開幕・カットイン・WARNING・PTM演出中は投入ロック
+    /* 全回収・開幕・カットイン・WARNING・WAVE間・ゲームオーバー後・
+       PTM演出中は投入ロック。指を登録しないため、ロック解除後に
+       押しっぱなしの指から自動投入されることもない */
+    ctx.phys.guide.visible = false; return;
   }
   if (ctx.battle.enemyAttackLockActive()) {
     // 敵の攻撃中は投入ロック。指は登録せず、着弾後に押し直してもらう
@@ -10299,7 +10306,7 @@ window.addEventListener("pointerup", ctx.battle.endHold);
 
 /* Ver.-87 タッチ回収補強（通常・PV共通）：OS横取り等で
    touchcancel／pointercancel が発火したら、アクティブな
-   タッチ／ポインター管理状態（投入上限2本を含む）を確実に
+   タッチ／ポインター管理状態を確実に
    全リセットし、押しっぱなし・操作不能の二次バグを防ぐ */
 ctx.battle.resetActivePointers = function resetActivePointers() {
   ctx.state.activePointers = {};
