@@ -722,7 +722,7 @@ var ORB_PARAMS = {
 
 /* ===== UI・ガチャ・演出定数 ===== */
 var GAME_TITLE = "COIN PUSHER CHRONICLE";
-var GAME_SUBTITLE = "オフライン版";
+var GAME_SUBTITLE = "OFFLINE EDITION";
 var GUIDE_NAME = "コレット先生";
 var GUIDE_TIPS = [
   "コインは<b>タップ連打</b>でどんどん落とせるのよ♪ <b>時間凍結中</b>だけ<b>0.5秒長押し</b>で自動連打もできるから覚えておいてね！",
