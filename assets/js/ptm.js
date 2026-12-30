@@ -1925,7 +1925,8 @@ ctx.ptm.ptmCleanupBattle = function ptmCleanupBattle() {
   ctx.battle.clearBallToastQueue();
   if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs(); // ボム・マグマ玉・凍結を残さない
   document.body.classList.remove("ptm-battle", "swell-active", "tremor-warn", "pinch",
-    "snow-gimmick", "freeze-active", "fullmoon", "avalanche-warn");
+    "snow-gimmick", "freeze-active", "fullmoon", "avalanche-warn",
+    "fever", "stop-active");
   ctx.phys.state.freezeMuScale = 1; // 凍結摩擦倍率をPTM終了後に残さない（確定物理へ復帰）
   ctx.state.battleOver = false;
   ctx.state.waveTransition = false; ctx.state.isWaveTransitioning = false;
