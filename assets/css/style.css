@@ -3340,7 +3340,9 @@
     background:linear-gradient(180deg,#fffdf4,#f0dcb2);
     border:2.5px solid #b8862e;
     box-shadow:inset 0 2px 5px rgba(120,80,20,.35), 0 2px 5px rgba(90,55,10,.3); }
-  .m-slot img { width:100%; height:100%; object-fit:cover; object-position:50% 43%; transform:scale(2.05); transform-origin:50% 43%; display:block; }
+  /* 龍玉アイコン（.orb-icon）は通貨アイコンなので顔トリミング
+     対象から除外する（Ver.-97、DEV_RULES 5.29） */
+  .m-slot img:not(.orb-icon) { width:100%; height:100%; object-fit:cover; object-position:50% 43%; transform:scale(2.05); transform-origin:50% 43%; display:block; }
   /* 未入手枠：落ち着いた暗色背景＋色枠線＋大きな？ボール */
   .m-slot.box-slot:not(.opened) {
     background:radial-gradient(90% 90% at 50% 38%, #26355e 0%, #16213f 62%, #0d1428 100%);
@@ -3390,10 +3392,10 @@
   /* コンプ報酬アイコンは顔中心・上寄せで拡大トリミングし、
      元画像下端のSKILL文字帯を見切れさせない（個別artPos指定の
      インラインstyleより優先） */
-  .m-slot.comp-slot img { filter:saturate(.72) brightness(.94);
+  .m-slot.comp-slot img:not(.orb-icon) { filter:saturate(.72) brightness(.94);
     object-position:50% 36% !important; transform:scale(2.25) !important;
     transform-origin:50% 36% !important; }
-  .m-slot.comp-slot.claimed img { filter:none; }
+  .m-slot.comp-slot.claimed img:not(.orb-icon) { filter:none; }
   /* 透過立ち絵枠（Ver.2026-12-26-27）：クエストのドロップ枠・
      コンプ報酬枠（リザルト進捗も共通）は顔トリミングをやめ、
      属性別グラデーション背景＋object-fit:contain＋余白で全身を
@@ -3452,9 +3454,12 @@
      使わない（5.17）。大きめ表示は各文脈で上書きする */
   .orb-icon { display:inline-block; width:22px; height:22px; flex:none;
     vertical-align:middle; object-fit:contain; pointer-events:none; }
+  /* 保険：龍玉はどの枠に入っても顔トリミング拡大を受けない
+     （下の rainbow-comp 中央配置だけが例外で、詳細度で勝つ） */
+  img.orb-icon { transform:none !important; }
   .m-slot.comp-slot.rainbow-comp .orb-icon { position:absolute;
     left:50%; top:54%; z-index:2; width:54%; height:auto;
-    transform:translate(-50%,-50%); }
+    transform:translate(-50%,-50%) !important; }
   .m-slot.comp-slot.rainbow-comp:not(.claimed) .orb-icon { opacity:.94; }
   .m-slot .comp-rainbow-num { position:absolute; right:3px; bottom:3px; z-index:3;
     padding:0 5px; border-radius:6px; text-align:center; pointer-events:none;
@@ -3529,6 +3534,14 @@
   #resultCompBanner .comp-banner-mon img { width:20px; height:20px; flex:none;
     border-radius:7px;
     object-fit:cover; border:2px solid #fff3d0; box-shadow:0 3px 8px rgba(90,55,10,.45); }
+  /* 龍玉は透過アイコンなのでサムネ枠線・影を付けず、適正サイズ
+     （単独26px／W報酬20px）でそのまま見せる（Ver.-97） */
+  #resultScreen #resultCompBanner .comp-banner-mon img.orb-icon {
+    border:none; border-radius:0; box-shadow:none; object-fit:contain; }
+  #resultScreen #resultCompBanner .rainbow-banner img.orb-icon {
+    width:26px; height:26px; }
+  #resultScreen #resultCompBanner .w-banner-rainbow img.orb-icon {
+    width:20px; height:20px; }
   /* コンプ達成時は巻物内の上下余白・縦配分を締めて全要素を収める */
   #resultCompBanner .comp-banner-mon span { min-width:0; overflow:hidden;
     text-overflow:ellipsis; }

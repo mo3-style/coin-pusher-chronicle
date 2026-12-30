@@ -221,6 +221,29 @@ ctx.ui.syncMenuState = function syncMenuState() {
   document.querySelectorAll(".pv-cutin-btn").forEach(function (b) {
     b.disabled = !D.ENABLE_DEV_TAB || !ctx.state.pvStudio;
   });
+  /* 検証：チュートリアル／紙芝居確認4ボタン（Ver.-97）。
+     バトル中・古龍の塔ラン中・他ガイド／紙芝居再生中は一律
+     disabled。古龍の塔チュートリアルはRANK 10（仮RANK 10含む）
+     のときだけ有効（startPtmTutorialReplay の条件と一致） */
+  var replayBlocked = ctx.ui.devReplayBlocked();
+  ["devReplayPrologueBtn", "devReplayArea4Btn", "devReplayEndingBtn"]
+    .forEach(function (id) {
+      var b = document.getElementById(id);
+      if (b) b.disabled = replayBlocked;
+    });
+  var replayPtmBtn = document.getElementById("devReplayPtmBtn");
+  if (replayPtmBtn) {
+    replayPtmBtn.disabled = replayBlocked ||
+      !(ctx.save.profile && ctx.save.profile.rank >= 10);
+  }
+  var replayStatus = document.getElementById("devReplayStatus");
+  if (replayStatus) {
+    replayStatus.textContent = replayBlocked
+      ? "バトル／古龍の塔ラン／他ガイド中は再生できません。ホーム等へ戻ってから確認してください"
+      : "再生専用です。既読フラグ・報酬・セーブは一切書き換えず、終了後はホームへ戻ります" +
+        ((ctx.save.profile && ctx.save.profile.rank >= 10)
+          ? "" : "（古龍の塔チュートリアルはRANK 10／仮RANK 10時のみ）");
+  }
   var pvStatus = document.getElementById("devPvStatus");
   if (pvStatus) {
     pvStatus.textContent = ctx.state.pvStudio
@@ -998,14 +1021,20 @@ ctx.ui.startFromTitle = function startFromTitle() {
   }, { waitBgm: "menu" });
 };
 
-ctx.ui.showHomeScreen = function showHomeScreen(keepClearBgm) {
+/* opts.skipStoryHooks=true は検証タブの紙芝居replay終了時専用：
+   報酬付与・紙芝居／チュートリアルの自動発火を一切呼ばずに
+   ホームへ戻る（Ver.-97、DEV_RULES 5.30） */
+ctx.ui.showHomeScreen = function showHomeScreen(keepClearBgm, opts) {
+  var skipStoryHooks = !!(opts && opts.skipStoryHooks);
   /* PTM案内中にホームへ戻ったら畳む（本番未完了なら下で step1
      から再発火し、再体験ならそのまま終了する。Ver.-54） */
   if (ctx.state.ptmTutorial && ctx.state.ptmTutorial.step !== 1 &&
       typeof ctx.ui.cancelPtmTutorial === "function") {
     ctx.ui.cancelPtmTutorial();
   }
-  if (ctx.state.postGachaGuide) ctx.ui.completePostGachaGuide();
+  if (ctx.state.postGachaGuide && !skipStoryHooks) {
+    ctx.ui.completePostGachaGuide();
+  }
   ctx.ui.cancelResultOpening();
   ctx.audio.ensureAudio(true);
   /* Ver.-88：大ボス討伐後はリザルトBGM（clear）をホームでも
@@ -1022,21 +1051,23 @@ ctx.ui.showHomeScreen = function showHomeScreen(keepClearBgm) {
   ctx.ui.renderHome();
   ctx.ui.setBottomNav(true, "home");
   ctx.battle.syncBattleLoop();
-  /* エリア4上級クリア報酬（龍玉3,000個）を1回だけ付与し、
-     エリア4初クリア紙芝居→第一章エンディングの順で優先する。
-     紙芝居が出た場合は紙芝居内で案内し、出なければトースト通知 */
-  var area4GiftGranted = ctx.ui.grantArea4RainbowGift();
-  var area4Story = typeof ctx.ui.maybeStartArea4Story === "function" &&
-    ctx.ui.maybeStartArea4Story();
-  if (!area4Story && typeof ctx.ui.maybeStartCh1Ending === "function") {
-    area4Story = ctx.ui.maybeStartCh1Ending();
-  }
-  if (area4GiftGranted && !area4Story) ctx.ui.notifyArea4RainbowGift();
-  if (area4GiftGranted) ctx.ui.renderHome(); // 龍玉表示へ即反映
-  /* RANK 10到達PTMチュートリアル自動発火（Ver.-54） */
-  if (!area4Story &&
-      typeof ctx.ui.maybeStartPtmTutorialOnHome === "function") {
-    ctx.ui.maybeStartPtmTutorialOnHome();
+  if (!skipStoryHooks) {
+    /* エリア4上級クリア報酬（龍玉3,000個）を1回だけ付与し、
+       エリア4初クリア紙芝居→第一章エンディングの順で優先する。
+       紙芝居が出た場合は紙芝居内で案内し、出なければトースト通知 */
+    var area4GiftGranted = ctx.ui.grantArea4RainbowGift();
+    var area4Story = typeof ctx.ui.maybeStartArea4Story === "function" &&
+      ctx.ui.maybeStartArea4Story();
+    if (!area4Story && typeof ctx.ui.maybeStartCh1Ending === "function") {
+      area4Story = ctx.ui.maybeStartCh1Ending();
+    }
+    if (area4GiftGranted && !area4Story) ctx.ui.notifyArea4RainbowGift();
+    if (area4GiftGranted) ctx.ui.renderHome(); // 龍玉表示へ即反映
+    /* RANK 10到達PTMチュートリアル自動発火（Ver.-54） */
+    if (!area4Story &&
+        typeof ctx.ui.maybeStartPtmTutorialOnHome === "function") {
+      ctx.ui.maybeStartPtmTutorialOnHome();
+    }
   }
 };
 
@@ -1260,8 +1291,16 @@ ctx.ui.maybeStartArea4Story = function maybeStartArea4Story() {
   return true;
 };
 ctx.ui.finishArea4Story = function finishArea4Story() {
+  var replay = !!(ctx.state.prologue && ctx.state.prologue.replay);
   ctx.ui.hidePrologue();
   ctx.state.overlayScreenOpen = false;
+  /* 検証replay（Ver.-97）：既読フラグはメモリ上も書き換えず、
+     報酬付与・次紙芝居／チュートリアルの自動発火も呼ばずに
+     ホームへ戻る（DEV_RULES 5.30） */
+  if (replay) {
+    ctx.ui.showHomeScreen(false, { skipStoryHooks: true });
+    return;
+  }
   if (!(typeof ctx.save.devTestActive === "function" &&
         ctx.save.devTestActive())) {
     ctx.save.saveData.area4ClearStoryDone = true;
@@ -1314,8 +1353,15 @@ ctx.ui.maybeStartCh1Ending = function maybeStartCh1Ending() {
   return true;
 };
 ctx.ui.finishCh1Ending = function finishCh1Ending() {
+  var replay = !!(ctx.state.prologue && ctx.state.prologue.replay);
   ctx.ui.hidePrologue();
   ctx.state.overlayScreenOpen = false;
+  /* 検証replay（Ver.-97）：既読フラグはメモリ上も書き換えず、
+     報酬付与・チュートリアルの自動発火も呼ばずにホームへ戻る */
+  if (replay) {
+    ctx.ui.showHomeScreen(false, { skipStoryHooks: true });
+    return;
+  }
   if (!(typeof ctx.save.devTestActive === "function" &&
         ctx.save.devTestActive())) {
     ctx.save.saveData.ch1EndingDone = true;
@@ -1327,6 +1373,44 @@ ctx.ui.finishCh1Ending = function finishCh1Ending() {
       typeof ctx.ui.maybeStartPtmTutorialOnHome === "function") {
     ctx.ui.maybeStartPtmTutorialOnHome();
   }
+};
+
+/* ===== 検証タブ：チュートリアル／紙芝居確認（Ver.-97） =====
+   再生専用（replay）経路。報酬付与（grant系）・自動発火判定
+   （maybeStart系）を一切呼ばず、既読フラグ（area4ClearStoryDone／
+   ch1EndingDone等）はメモリ上も書き換えず、名前登録の入力欄も
+   有効化しない。終了後はホームへ戻る（DEV_RULES 5.30）。
+   プロローグ通しと古龍の塔チュートリアルは既存の再体験経路
+   （startPrologue(true)／startPtmTutorialReplay）をそのまま使う */
+ctx.ui.devReplayBlocked = function devReplayBlocked() {
+  if (!D.ENABLE_DEV_TAB) return true;
+  if (typeof ctx.save.devToggleBlocked === "function" &&
+      ctx.save.devToggleBlocked()) return true; // バトル／リザルト／塔ラン中
+  if (ctx.state.screen === "battle" || ctx.state.battleOver ||
+      ctx.state.finishPhase > 0) return true;
+  if (ctx.state.ptmRun && !ctx.state.ptmRun.finished) return true;
+  if (ctx.state.tutorial || ctx.state.prologue ||
+      ctx.state.ptmTutorial || ctx.state.postGachaGuide ||
+      ctx.state.introGachaGuide || ctx.state.loadingDone ||
+      ctx.state.resultSeqActive) return true; // 他ガイド／紙芝居再生中
+  return false;
+};
+ctx.ui.startStoryReplay = function startStoryReplay(kind) {
+  if (kind !== "area4Clear" && kind !== "ch1Ending") return;
+  if (ctx.ui.devReplayBlocked()) return;
+  if (typeof ctx.ui.cancelPtmTutorial === "function") {
+    ctx.ui.cancelPtmTutorial();
+  }
+  ctx.ui.suspendPostGachaGuide(); // 導線表示を畳むだけ（フラグ不変）
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closeMenuModal();
+  ctx.state.prologue = { kind: kind, step: 0, replay: true,
+    lines: kind === "area4Clear" ? ctx.ui.AREA4_STORY_LINES
+                                 : ctx.ui.CH1_ENDING_LINES };
+  ctx.ui.setBottomNav(false);
+  ctx.state.overlayScreenOpen = true; // 紙芝居中は盤面を止める
+  ctx.ui.renderPrologue();
+  ctx.battle.syncBattleLoop();
 };
 
 /* ガイド吹き出しの表示更新（Ver.2026-12-27-49で2フェーズ化）。
@@ -6304,6 +6388,27 @@ document.getElementById("devRank10Btn").addEventListener("click", function () {
     }
     ctx.ui.refreshAfterDevToggle();
   }
+});
+/* 検証タブ：チュートリアル／紙芝居確認4ボタン（Ver.-97）。
+   いずれも再生専用で、既読フラグ・報酬・セーブへ触れない。
+   プロローグは名前登録を省略し、古龍の塔はRANK 10条件付き */
+[["devReplayPrologueBtn", function () {
+    ctx.audio.ensureAudio(true);
+    ctx.ui.startPrologue(true);
+  }],
+ ["devReplayArea4Btn", function () {
+    ctx.ui.startStoryReplay("area4Clear");
+  }],
+ ["devReplayEndingBtn", function () {
+    ctx.ui.startStoryReplay("ch1Ending");
+  }],
+ ["devReplayPtmBtn", function () {
+    ctx.ui.startPtmTutorialReplay();
+  }]].forEach(function (pair) {
+  document.getElementById(pair[0]).addEventListener("click", function () {
+    if (ctx.ui.devReplayBlocked()) return;
+    pair[1]();
+  });
 });
 document.getElementById("devSkillMaxBtn").addEventListener("click", function () {
   if (!D.ENABLE_DEV_TAB) return;
