@@ -3365,12 +3365,205 @@ var matParchment = new THREE.MeshStandardMaterial({ map:parchmentTex, roughness:
 var matWood = new THREE.MeshStandardMaterial({ map:woodTex, roughness:0.34, metalness:0.55 });
 var matWoodDark = new THREE.MeshStandardMaterial({ color:0x22335c, roughness:0.45, metalness:0.35 });
 var matBrass = new THREE.MeshStandardMaterial({ color:0xf2c94c, roughness:0.26, metalness:0.7, emissive:0x4a3205, emissiveIntensity:0.35 });
-var matPusher = new THREE.MeshStandardMaterial({ map:woodTex, roughness:0.34, metalness:0.55 });
-// プッシャー先端の発光帯（神威衝／終焉衝発動時に黄金に光る）
+// プッシャー先端の発光帯（テーマ連動＋神威衝／終焉衝発動時に高輝度発光）
 var matPusherTrim = new THREE.MeshStandardMaterial({ color:0xffe082, roughness:0.25, metalness:0.6, emissive:0xffb03a, emissiveIntensity:0.25 });
 // 左右フレーム内側のネオンLEDライン
 var matNeon = new THREE.MeshStandardMaterial({ color:0xbffcff, roughness:0.3, metalness:0, emissive:0x37e6ff, emissiveIntensity:1.6 });
 var matNeonPink = new THREE.MeshStandardMaterial({ color:0xffd6f4, roughness:0.3, metalness:0, emissive:0xff4fd8, emissiveIntensity:1.4 });
+
+/* バンク／壁面の素材テクスチャ（石材・木目・鍛鉄・大理石）を遅延キャッシュ生成し、
+   matSlopeInner / matSlopeFace / matSlopeWall のベタ塗りを廃止する */
+var bankTexCache = {};
+function getBankTex(kind) {
+  var key = kind || "stone";
+  if (bankTexCache[key]) return bankTexCache[key];
+  var tex = canvasTex(256, 256, function (g, w, h) {
+    function rnd(seed) {
+      var x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    }
+    if (key === "wood") {
+      var cols = ["#c49a6c", "#b88d60", "#cca274", "#bd9266"];
+      var ph = h / 4;
+      for (var r = 0; r < 4; r++) {
+        g.fillStyle = cols[r % cols.length];
+        g.fillRect(0, r * ph, w, ph + 1);
+        for (var s = 0; s < 10; s++) {
+          var gy = r * ph + 4 + rnd(r * 19 + s * 7) * (ph - 8);
+          g.strokeStyle = s % 2 ? "rgba(70,40,14,0.22)" : "rgba(255,232,192,0.18)";
+          g.lineWidth = 1.4;
+          g.beginPath(); g.moveTo(0, gy);
+          g.bezierCurveTo(w * 0.33, gy + 2, w * 0.66, gy - 2, w, gy);
+          g.stroke();
+        }
+        g.fillStyle = "rgba(42,24,10,0.58)"; g.fillRect(0, r * ph, w, 2.5);
+        g.fillStyle = "rgba(255,236,200,0.20)"; g.fillRect(0, r * ph + 2.5, w, 1.5);
+        var jx = ((r % 2) * 0.5 + 0.25) * w;
+        g.fillStyle = "rgba(42,24,10,0.55)"; g.fillRect(jx - 1, r * ph, 2, ph);
+        g.fillStyle = "rgba(32,18,8,0.72)";
+        [jx - 8, jx + 8].forEach(function (rx) {
+          g.beginPath(); g.arc(rx, r * ph + 11, 2.2, 0, Math.PI * 2); g.fill();
+          g.beginPath(); g.arc(rx, r * ph + ph - 11, 2.2, 0, Math.PI * 2); g.fill();
+        });
+      }
+    } else if (key === "iron") {
+      g.fillStyle = "#b8bec8"; g.fillRect(0, 0, w, h);
+      for (var y = 0; y < h; y += 2) {
+        var a = 0.05 + 0.06 * Math.abs(Math.sin(y * 0.35));
+        g.fillStyle = y % 4 ? "rgba(255,255,255," + a + ")" : "rgba(10,14,22," + a + ")";
+        g.fillRect(0, y, w, 1.2);
+      }
+      for (var n = 0; n < 48; n++) {
+        var hx = rnd(n * 13 + 1) * w, hy = rnd(n * 17 + 3) * h;
+        var hr = 6 + rnd(n * 23 + 5) * 14;
+        g.fillStyle = n % 2 ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.08)";
+        g.beginPath(); g.arc(hx, hy, hr, 0, Math.PI * 2); g.fill();
+      }
+      var pw = 128, ph2 = 128;
+      for (var r2 = 0; r2 < 2; r2++) {
+        for (var c2 = 0; c2 < 2; c2++) {
+          var px = c2 * pw, py = r2 * ph2;
+          g.strokeStyle = "rgba(18,22,30,0.52)"; g.lineWidth = 3;
+          g.strokeRect(px + 2, py + 2, pw - 4, ph2 - 4);
+          g.strokeStyle = "rgba(255,255,255,0.22)"; g.lineWidth = 1.5;
+          g.strokeRect(px + 5, py + 5, pw - 10, ph2 - 10);
+          [[px + 13, py + 13], [px + pw - 13, py + 13],
+           [px + 13, py + ph2 - 13], [px + pw - 13, py + ph2 - 13]].forEach(function (pt) {
+            g.fillStyle = "rgba(20,24,32,0.58)";
+            g.beginPath(); g.arc(pt[0] + 1, pt[1] + 1, 3.2, 0, Math.PI * 2); g.fill();
+            g.fillStyle = "rgba(245,250,255,0.68)";
+            g.beginPath(); g.arc(pt[0], pt[1], 2.6, 0, Math.PI * 2); g.fill();
+          });
+        }
+      }
+    } else if (key === "marble") {
+      g.fillStyle = "#c8d0dc"; g.fillRect(0, 0, w, h);
+      var mbw = 128, mbh = 64;
+      for (var mr = 0; mr < 4; mr++) {
+        for (var mc = -1; mc <= 2; mc++) {
+          var mseed = mr * 31 + ((mc % 2 + 2) % 2) * 19;
+          var mx = mc * mbw + (mr % 2 ? mbw / 2 : 0), my = mr * mbh;
+          var mli = 76 + rnd(mseed) * 10;
+          g.fillStyle = "hsl(214,14%," + mli + "%)";
+          g.fillRect(mx + 2, my + 2, mbw - 4, mbh - 4);
+          g.fillStyle = "rgba(255,255,255,0.42)"; g.fillRect(mx + 2, my + 2, mbw - 4, 3);
+          g.fillStyle = "rgba(35,50,78,0.28)"; g.fillRect(mx + 2, my + mbh - 5, mbw - 4, 3);
+          for (var mv = 0; mv < 3; mv++) {
+            g.strokeStyle = mv % 2 ? "rgba(95,120,160,0.30)" : "rgba(255,255,255,0.48)";
+            g.lineWidth = 1.3;
+            var vx = mx + 10 + rnd(mseed + mv * 9) * (mbw - 20);
+            g.beginPath(); g.moveTo(vx, my + 4);
+            g.bezierCurveTo(vx + 16 - rnd(mseed + mv * 13) * 28, my + mbh * 0.4,
+              vx - 10 + rnd(mseed + mv * 17) * 22, my + mbh * 0.75,
+              vx + 10 - rnd(mseed + mv * 21) * 20, my + mbh - 4);
+            g.stroke();
+          }
+        }
+      }
+    } else {
+      g.fillStyle = "#52565e"; g.fillRect(0, 0, w, h);
+      var sbw = 128, sbh = 64;
+      for (var sr = 0; sr < 4; sr++) {
+        for (var sc = -1; sc <= 2; sc++) {
+          var sseed = sr * 29 + ((sc % 2 + 2) % 2) * 37;
+          var sx = sc * sbw + (sr % 2 ? sbw / 2 : 0), sy = sr * sbh;
+          var sli = 62 + rnd(sseed) * 14;
+          g.fillStyle = "hsl(215,6%," + sli + "%)";
+          g.fillRect(sx + 2.5, sy + 2.5, sbw - 5, sbh - 5);
+          g.fillStyle = "rgba(255,255,255,0.28)"; g.fillRect(sx + 2.5, sy + 2.5, sbw - 5, 3.5);
+          g.fillStyle = "rgba(0,0,0,0.34)"; g.fillRect(sx + 2.5, sy + sbh - 6, sbw - 5, 3.5);
+          for (var sp = 0; sp < 16; sp++) {
+            var px2 = sx + 6 + rnd(sseed + sp * 5) * (sbw - 12);
+            var py2 = sy + 6 + rnd(sseed + sp * 11) * (sbh - 12);
+            g.fillStyle = sp % 2 ? "rgba(0,0,0,0.16)" : "rgba(255,255,255,0.14)";
+            g.fillRect(px2, py2, 2 + rnd(sseed + sp * 13) * 3.5, 1.5);
+          }
+        }
+      }
+    }
+  });
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  bankTexCache[key] = tex;
+  return tex;
+}
+
+/* 古龍の塔（"ptm"）／緊急ミッション（"emergency"）専用床・天板・前面・奥壁テクスチャ（遅延キャッシュ生成） */
+var specialTexCache = {};
+function getSpecialTexSet(kind) {
+  if (specialTexCache[kind]) return specialTexCache[kind];
+  var base = canvasTex(512, 512, function (g, w, h) {
+    function rnd(seed) {
+      var x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    }
+    var isEm = kind === "emergency";
+    g.fillStyle = isEm ? "#0c0406" : "#120c1e";
+    g.fillRect(0, 0, w, h);
+    var bw = 128, bh = 64;
+    for (var r = 0; r < h / bh; r++) {
+      for (var c = -1; c <= w / bw; c++) {
+        var cc = ((c % 4) + 4) % 4;
+        var seed = r * (isEm ? 47 : 43) + cc * (isEm ? 59 : 53);
+        var x = c * bw + (r % 2 ? bw / 2 : 0), y = r * bh;
+        var hue = isEm ? (350 + rnd(seed) * 14) : (258 + rnd(seed) * 14);
+        var sat = isEm ? 18 : 24;
+        var li = (isEm ? 16 : 22) + rnd(seed + 1) * 8;
+        var grad = g.createLinearGradient(x, y, x + bw * 0.3, y + bh);
+        grad.addColorStop(0, "hsl(" + hue + "," + sat + "%," + (li + 6) + "%)");
+        grad.addColorStop(0.55, "hsl(" + hue + "," + sat + "%," + li + "%)");
+        grad.addColorStop(1, "hsl(" + hue + "," + sat + "%," + Math.max(7, li - 5) + "%)");
+        g.fillStyle = grad;
+        g.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+        g.fillStyle = isEm ? "rgba(255,160,130,0.20)" : "rgba(220,196,255,0.24)";
+        g.fillRect(x + 3, y + 3, bw - 6, 4);
+        g.fillStyle = "rgba(0,0,0,0.52)";
+        g.fillRect(x + 3, y + bh - 8, bw - 6, 5);
+        for (var i = 0; i < 16; i++) {
+          var px = x + 8 + rnd(seed + 10 + i) * (bw - 16);
+          var py = y + 8 + rnd(seed + 60 + i) * (bh - 16);
+          g.fillStyle = i % 3 ? "rgba(0,0,0,0.26)"
+            : (isEm ? "rgba(255,110,80,0.16)" : "rgba(218,184,110,0.16)");
+          g.fillRect(px, py, 2 + rnd(seed + 90 + i) * 4, 1.6);
+        }
+        if (isEm) {
+          g.fillStyle = "rgba(20,6,8,0.62)";
+          [[x + 11, y + 11], [x + bw - 11, y + 11],
+           [x + 11, y + bh - 11], [x + bw - 11, y + bh - 11]].forEach(function (pt) {
+            g.beginPath(); g.arc(pt[0], pt[1], 2.4, 0, Math.PI * 2); g.fill();
+          });
+        }
+        if (rnd(seed + 3) < 0.30) {
+          var sx = x + 16 + rnd(seed + 4) * (bw - 40), sy = y + 9;
+          g.strokeStyle = isEm ? "rgba(255,72,42,0.88)" : "rgba(180,125,255,0.78)";
+          g.lineWidth = 2;
+          g.shadowColor = isEm ? "rgba(255,32,16,0.92)" : "rgba(140,82,255,0.85)";
+          g.shadowBlur = 5;
+          g.beginPath(); g.moveTo(sx, sy);
+          g.lineTo(sx + 14 - rnd(seed + 5) * 20, sy + bh * 0.42);
+          g.lineTo(sx + 4 - rnd(seed + 6) * 14, sy + bh - 10);
+          g.stroke(); g.shadowBlur = 0;
+        }
+      }
+    }
+  });
+  base.wrapS = base.wrapT = THREE.RepeatWrapping;
+  var topTex = base.clone();
+  topTex.wrapS = topTex.wrapT = THREE.RepeatWrapping;
+  topTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0);
+  topTex.needsUpdate = true;
+  var frontTex = base.clone();
+  frontTex.wrapS = frontTex.wrapT = THREE.RepeatWrapping;
+  frontTex.repeat.set(1, 0.25);
+  frontTex.needsUpdate = true;
+  var wallTex = base.clone();
+  wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
+  wallTex.repeat.set(2, 0.55);
+  wallTex.needsUpdate = true;
+  var set = { floor: base, top: topTex, front: frontTex, wall: wallTex };
+  specialTexCache[kind] = set;
+  return set;
+}
 
 function addBox(cx,cy,cz,sx,sy,sz,mat,parent) {
   var m = new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz), mat);
@@ -3393,13 +3586,48 @@ function slabGeometry(halfW, height, depth, centerZ, slopeScale) {
   geo.computeVertexNormals();
   return geo;
 }
+/* プッシャー極薄サイドスカート形状（非コライダー。伸縮天板の側面形状に密着） */
+function pusherSkirtGeometry(side) {
+  var zBack = -6.60, zMid = -6.00, zFront = PLATFORM_FRONT;
+  var wBack = halfWAt(-4.50), wFront = halfWAt(-1.50);
+  var thick = 0.016;
+  var yBot = 0.015, yTop = Math.max(0.10, shelfTop() - P.slope * 0.35 - 0.015);
+  var verts = [], norms = [], uvs = [], idx = [];
+  function quad(a, b, c, d, nx, ny, nz) {
+    var base = verts.length / 3;
+    verts.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    for (var k = 0; k < 4; k++) norms.push(nx, ny, nz);
+    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    var e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+    var e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+    var cx = e1y * e2z - e1z * e2y, cy = e1z * e2x - e1x * e2z, cz = e1x * e2y - e1y * e2x;
+    if (cx * nx + cy * ny + cz * nz >= 0) idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  }
+  var segs = [
+    [zBack, wBack, zMid, wBack],
+    [zMid, wBack, zFront, wFront]
+  ];
+  segs.forEach(function (s) {
+    var z0 = s[0], x0In = side * s[1], x0Out = side * (s[1] + thick);
+    var z1 = s[2], x1In = side * s[3], x1Out = side * (s[3] + thick);
+    quad([x0Out, yTop, z0], [x0Out, yBot, z0], [x1Out, yBot, z1], [x1Out, yTop, z1], side, 0, 0);
+    quad([x0In, yTop, z0], [x0Out, yTop, z0], [x1Out, yTop, z1], [x1In, yTop, z1], 0, 1, 0);
+  });
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(norms, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  return geo;
+}
 var floorMesh = new THREE.Mesh(slabGeometry(2.75, 0.5, 6.00, -1.50), matParchment);
 floorMesh.position.set(0, -0.25, -1.50);
 floorMesh.castShadow = true; floorMesh.receiveShadow = true; scene.add(floorMesh);
 function rebuildSlabs() {
-  floorMesh.geometry.dispose();
+  if (floorMesh.geometry) floorMesh.geometry.dispose();
   floorMesh.geometry = slabGeometry(2.75, 0.5, 6.00, -1.50);
-  platformMesh.geometry.dispose();
+  if (platformMesh.geometry) platformMesh.geometry.dispose();
   // 伸縮天板：奥行き7.2。前の3.0だけ台形に絞り、奥の天板は幅5.0のまま
   // 奥壁の開口部へ伸びる（神威衝／終焉衝で手前へ出ても奥に隙間が開かない）
   platformMesh.geometry = slabGeometry(2.625, shelfTop(), PLATFORM_TOP_HALF_Z * 2, -5.10, 0.35);
@@ -3409,13 +3637,43 @@ function rebuildSlabs() {
   platformTopEnv.c[1] = shelfTop() / 2;   platformTopEnv.half[1] = shelfTop() / 2;
   platformFrontEnv.c[1] = shelfTop() / 2 - 0.02;
   platformFrontEnv.half[1] = shelfTop() / 2 + 0.02;
-  railGroup.position.y = -P.slope;         // レールは端の高さに追従
-  platformRailGroup.position.y = -P.slope * 0.35;
+  railGroup.position.y = Math.min(-0.025, -P.slope); // 薄型レール上面 worldY <= -0.025 厳守
+  if (typeof gapBridgeGroup !== "undefined" && gapBridgeGroup) {
+    gapBridgeGroup.position.y = -P.slope;
+  }
   if (typeof pusherTrim !== "undefined" && pusherTrim) pusherTrim.position.y = shelfTop() - 0.02;
+  if (typeof pusherFrontMid !== "undefined" && pusherFrontMid) pusherFrontMid.position.y = shelfTop() * 0.50;
+  if (typeof pusherFrameL !== "undefined" && pusherFrameL) {
+    pusherFrameL.scale.y = shelfTop();
+    pusherFrameL.position.y = shelfTop() / 2;
+  }
+  if (typeof pusherFrameR !== "undefined" && pusherFrameR) {
+    pusherFrameR.scale.y = shelfTop();
+    pusherFrameR.position.y = shelfTop() / 2;
+  }
+  if (typeof pusherSkirtL !== "undefined" && pusherSkirtL) {
+    if (pusherSkirtL.geometry) pusherSkirtL.geometry.dispose();
+    pusherSkirtL.geometry = pusherSkirtGeometry(-1);
+  }
+  if (typeof pusherSkirtR !== "undefined" && pusherSkirtR) {
+    if (pusherSkirtR.geometry) pusherSkirtR.geometry.dispose();
+    pusherSkirtR.geometry = pusherSkirtGeometry(1);
+  }
   if (typeof slotMesh !== "undefined" && slotMesh) {
     slotMesh.scale.y = shelfTop() + 0.02;
     slotMesh.position.y = (shelfTop() + 0.02) / 2;
-    slotTrim.position.y = shelfTop() + 0.05;
+    slotTrim.position.y = shelfTop() + 0.045;
+  }
+  if (typeof slotJambL !== "undefined" && slotJambL) {
+    slotJambL.scale.y = shelfTop() + 0.06;
+    slotJambL.position.y = (shelfTop() + 0.06) / 2;
+  }
+  if (typeof slotJambR !== "undefined" && slotJambR) {
+    slotJambR.scale.y = shelfTop() + 0.06;
+    slotJambR.position.y = (shelfTop() + 0.06) / 2;
+  }
+  if (typeof slotLintel !== "undefined" && slotLintel) {
+    slotLintel.position.y = shelfTop() + 0.10;
   }
   if (typeof hooks.dropPlane !== "undefined" && hooks.dropPlane) hooks.dropPlane.constant = -shelfTop();
 }
@@ -3436,32 +3694,114 @@ var stoneTex = canvasTex(512, 256, function (g, w, h) {
 stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping;
 var matStone = new THREE.MeshStandardMaterial({ map:stoneTex, roughness:0.85, metalness:0.05 });
 stoneTex.repeat.set(1.7, 1);
-addBox(0, 1.6, BACK_WALL_Z-0.30, 9.5, 3.2, 0.6, matStone); // 奥壁（石造り。見た目だけ横へ広げて上部左右の黒い空きを埋める。物理の奥壁は従来通り）
-addBox(0, 3.28, BACK_WALL_Z-0.30, 6.2, 0.09, 0.8, matBrass);
-/* プッシャーが出入りする開口部。高さは直径分のプッシャーがちょうど
-   出入りするスリットで、引っ込み切ると上面が1.2枚分だけ手前に残る */
+// 奥壁本体（物理奥壁 backWallEnv は不変）
+addBox(0, 1.6, BACK_WALL_Z-0.30, 9.5, 3.2, 0.6, matStone);
+// 奥壁フルスパンコーニス（全幅9.6で左右途切れを解消）
+addBox(0, 3.26, BACK_WALL_Z-0.28, 9.6, 0.10, 0.76, matBrass);
+addBox(0, 3.17, BACK_WALL_Z-0.26, 9.56, 0.09, 0.68, matWoodDark);
+// 奥壁中段フリース（水平帯＋上下真鍮モール）
+addBox(0, 2.12, BACK_WALL_Z+0.015, 9.5, 0.14, 0.04, matWoodDark);
+addBox(0, 2.20, BACK_WALL_Z+0.025, 9.52, 0.035, 0.05, matBrass);
+addBox(0, 2.04, BACK_WALL_Z+0.025, 9.52, 0.035, 0.05, matBrass);
+// 奥壁左右隅柱（固定バンク外端と奥壁を継ぎ目なく接合・非コライダー）
+[-1, 1].forEach(function (side) {
+  var cx = side * (SLOPE_TOP_X + 0.14);
+  addBox(cx, 1.60, BACK_WALL_Z-0.08, 0.28, 3.24, 0.26, matWoodDark);
+  addBox(cx, 3.12, BACK_WALL_Z-0.06, 0.34, 0.08, 0.30, matBrass);
+  addBox(cx, 2.12, BACK_WALL_Z-0.05, 0.32, 0.07, 0.28, matBrass);
+  addBox(cx, 0.10, BACK_WALL_Z-0.06, 0.34, 0.12, 0.30, matBrass);
+});
+/* プッシャーが出入りする開口部と開口ゲート枠（slotJambL/R・slotLintel・非コライダー） */
 var matSlot = new THREE.MeshStandardMaterial({ color:0x0d1526, roughness:0.9, metalness:0.1 });
 var slotMesh = addBox(0, (shelfTop()+0.02)/2, BACK_WALL_Z+0.02, 5.30, 1, 0.04, matSlot);
 slotMesh.scale.y = shelfTop() + 0.02;
-var slotTrim = addBox(0, shelfTop()+0.05, BACK_WALL_Z+0.03, 5.38, 0.06, 0.06, matBrass);
-/* 左右の金色レール（低い縁取り。通常時はコインが乗り越えて横から落ちうる） */
-var railGroup = new THREE.Group(); scene.add(railGroup);
-function addRail(side, z0, z1, topY, parent, radius) {
-  var pts = [];
-  for (var i = 0; i <= 8; i++) {
-    var z = z0 + (z1 - z0) * i / 8;
-    pts.push(new THREE.Vector3(side * (halfWAt(z) + 0.06), topY + 0.02, z));
+var slotTrim = addBox(0, shelfTop()+0.045, BACK_WALL_Z+0.045, 5.48, 0.045, 0.09, matBrass);
+var slotJambL = addBox(-2.69, (shelfTop()+0.06)/2, BACK_WALL_Z+0.035, 0.10, 1, 0.09, matWoodDark);
+slotJambL.scale.y = shelfTop() + 0.06;
+var slotJambR = addBox(2.69, (shelfTop()+0.06)/2, BACK_WALL_Z+0.035, 0.10, 1, 0.09, matWoodDark);
+slotJambR.scale.y = shelfTop() + 0.06;
+var slotLintel = addBox(0, shelfTop()+0.10, BACK_WALL_Z+0.035, 5.58, 0.10, 0.10, matWoodDark);
+
+/* バンク／壁面マテリアル（遅延キャッシュ生成テクスチャ付き・ベタ塗り廃止） */
+var matSlopeWall = new THREE.MeshStandardMaterial({ map:getBankTex("iron"), color:0x324570, roughness:0.44, metalness:0.32 });
+var matSlopeFace = new THREE.MeshStandardMaterial({ map:getBankTex("iron"), color:0xf2c94c, roughness:0.30, metalness:0.48, emissive:0x4a3206, emissiveIntensity:0.32 });
+var matSlopeInner = new THREE.MeshStandardMaterial({ map:getBankTex("iron"), color:0x455d94, roughness:0.42, metalness:0.28 });
+
+/* 奥側台形床と固定壁の隙間（z∈[-4.50,-1.60]）を塞ぐギャップブリッジ（非コライダー） */
+var gapBridgeGroup = new THREE.Group(); scene.add(gapBridgeGroup);
+function buildGapBridge(side) {
+  var z0 = BACK_WALL_Z, z1 = SLOPE_Z1;
+  var xIn0 = side * (halfWAt(z0) - 0.01), xIn1 = side * (halfWAt(z1) - 0.01);
+  var xOut = side * (SLOPE_BASE_X + 0.02);
+  var yTop = -0.008, yBot = -0.46;
+  var verts = [], norms = [], uvs = [], idx = [];
+  function quad(a, b, c, d, nx, ny, nz) {
+    var base = verts.length / 3;
+    verts.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    for (var k = 0; k < 4; k++) norms.push(nx, ny, nz);
+    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    var e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+    var e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+    var cx = e1y * e2z - e1z * e2y, cy = e1z * e2x - e1x * e2z, cz = e1x * e2y - e1y * e2x;
+    if (cx * nx + cy * ny + cz * nz >= 0) idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }
-  var tube = new THREE.Mesh(
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, radius || 0.055, 10),
-    side < 0 ? matNeon : matNeonPink);
-  tube.castShadow = true; tube.receiveShadow = true;
-  (parent || railGroup).add(tube);
+  quad([xIn0, yTop, z0], [xOut, yTop, z0], [xOut, yTop, z1], [xIn1, yTop, z1], 0, 1, 0);
+  quad([xIn1, yBot, z1], [xOut, yBot, z1], [xOut, yTop, z1], [xIn1, yTop, z1], 0, 0, 1);
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(norms, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  var mesh = new THREE.Mesh(geo, matSlopeInner);
+  mesh.receiveShadow = true;
+  gapBridgeGroup.add(mesh);
+}
+[-1, 1].forEach(buildGapBridge);
+gapBridgeGroup.position.y = -P.slope;
+
+/* 手前区間レール（z∈[-1.60,+1.50]）：上面 worldY<=-0.025 の薄型モール＆側面スリムネオン。
+   可動壁への埋もれ・幻影壁（x=±2.72）の視認阻害を解消（非コライダー） */
+var railGroup = new THREE.Group(); scene.add(railGroup);
+function makeRailStripMesh(side, z0, z1, xInOff, xOutOff, yBot, yTop, mat) {
+  var xA0 = side * (halfWAt(z0) + xInOff), xA1 = side * (halfWAt(z0) + xOutOff);
+  var xB0 = side * (halfWAt(z1) + xInOff), xB1 = side * (halfWAt(z1) + xOutOff);
+  var verts = [], norms = [], uvs = [], idx = [];
+  function quad(a, b, c, d, nx, ny, nz) {
+    var base = verts.length / 3;
+    verts.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    for (var k = 0; k < 4; k++) norms.push(nx, ny, nz);
+    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    var e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+    var e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+    var cx = e1y * e2z - e1z * e2y, cy = e1z * e2x - e1x * e2z, cz = e1x * e2y - e1y * e2x;
+    if (cx * nx + cy * ny + cz * nz >= 0) idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  }
+  quad([xA0, yTop, z0], [xA1, yTop, z0], [xB1, yTop, z1], [xB0, yTop, z1], 0, 1, 0);
+  quad([xA1, yTop, z0], [xA1, yBot, z0], [xB1, yBot, z1], [xB1, yTop, z1], side, 0, 0);
+  quad([xA1, yBot, z0], [xA0, yBot, z0], [xB0, yBot, z1], [xB1, yBot, z1], 0, -1, 0);
+  quad([xB0, yBot, z1], [xB1, yBot, z1], [xB1, yTop, z1], [xB0, yTop, z1], 0, 0, 1);
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(norms, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  var mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+function addRail(side, z0, z1, topY, parent) {
+  var target = parent || railGroup;
+  var baseTop = (topY || 0) - 0.002;
+  target.add(makeRailStripMesh(side, z0, z1, -0.004, 0.022, baseTop - 0.030, baseTop, matBrass));
+  target.add(makeRailStripMesh(side, z0, z1, 0.012, 0.028, baseTop - 0.062, baseTop - 0.036,
+    side < 0 ? matNeon : matNeonPink));
 }
 [-1, 1].forEach(function (side) {
-  addRail(side, SLOPE_Z1, 3.55, 0);      // 45度バンクより手前の台〜回収ポケットの両端までネオンで縁取る（両壁が上がると壁の内側に隠れる）
+  addRail(side, SLOPE_Z1, FLOOR_FRONT, 0);
 });
-railGroup.position.y = -P.slope;
+railGroup.position.y = Math.min(-0.025, -P.slope);
 /* スキル発動時だけせり上がる両壁の見た目は、常設バンクと断面・高さ・
    素材を統一するため、バンクの造形（bankProfileMesh）で後段に作る */
 /* 手前の回収ポケット（5レーン分の暗い落ちる隙間）。
@@ -3480,6 +3820,61 @@ addBox(0,-1.5, 2.7, 5.9, 0.18, 2.4, matPocket);                     // 受け皿
   addBox(side*2.82, -0.55, 2.55, 0.14, 1.90, 2.10, matPocket);
   addBox(side*2.82, 0.42, 2.55, 0.18, 0.06, 2.14, matBrass);
 });
+/* 回収ポケット両脇の外側頬パネル＆斜め落としショルダー（非コライダー・落下口 |x|<=2.75 完全非干渉） */
+function buildPocketCheek(side) {
+  var xIn = side * 2.89, xOut = side * 3.54;
+  var zBack = 1.505, zFront = 3.58;
+  var yBot = -1.52;
+  var yBackIn = 0.40, yBackOut = 0.16;
+  var yFrontIn = -0.78, yFrontOut = -0.98;
+  var verts = [], norms = [], uvs = [], idx = [];
+  function quad(a, b, c, d, nx, ny, nz) {
+    var base = verts.length / 3;
+    verts.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    for (var k = 0; k < 4; k++) norms.push(nx, ny, nz);
+    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    var e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+    var e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+    var cx = e1y * e2z - e1z * e2y, cy = e1z * e2x - e1x * e2z, cz = e1x * e2y - e1y * e2x;
+    if (cx * nx + cy * ny + cz * nz >= 0) idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  }
+  var ux = xOut - xIn, uy = yBackOut - yBackIn, uz = 0;
+  var vx = 0, vy = yFrontIn - yBackIn, vz = zFront - zBack;
+  var snx = uy * vz - uz * vy, sny = uz * vx - ux * vz, snz = ux * vy - uy * vx;
+  if (sny < 0) { snx = -snx; sny = -sny; snz = -snz; }
+  var sl = Math.hypot(snx, sny, snz) || 1;
+  snx /= sl; sny /= sl; snz /= sl;
+  quad([xIn, yBackIn, zBack], [xOut, yBackOut, zBack],
+       [xOut, yFrontOut, zFront], [xIn, yFrontIn, zFront], snx, sny, snz);
+  quad([xOut, yBackOut, zBack], [xOut, yBot, zBack],
+       [xOut, yBot, zFront], [xOut, yFrontOut, zFront], side, 0, 0);
+  quad([xIn, yBot, zBack], [xIn, yBackIn, zBack],
+       [xIn, yFrontIn, zFront], [xIn, yBot, zFront], -side, 0, 0);
+  quad([xIn, yBot, zFront], [xIn, yFrontIn, zFront],
+       [xOut, yFrontOut, zFront], [xOut, yBot, zFront], 0, 0, 1);
+  quad([xIn, yBackIn, zBack], [xIn, yBot, zBack],
+       [xOut, yBot, zBack], [xOut, yBackOut, zBack], 0, 0, -1);
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(norms, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  geo.addGroup(0, 6, 0);
+  geo.addGroup(6, 24, 1);
+  var mesh = new THREE.Mesh(geo, [matSlopeFace, matSlopeWall]);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  scene.add(mesh);
+  var dz = zFront - zBack, dy = yFrontIn - yBackIn;
+  var len = Math.hypot(dz, dy), ang = Math.atan2(dy, dz);
+  var trim = addBox(side * 2.91, (yBackIn + yFrontIn) / 2 + 0.015, (zBack + zFront) / 2,
+    0.06, 0.035, len, matBrass);
+  trim.rotation.x = -ang;
+  var neonTrim = addBox(side * 3.555, (yBackOut + yFrontOut) / 2 - 0.12, (zBack + zFront) / 2,
+    0.025, 0.032, len * 0.92, side < 0 ? matNeon : matNeonPink);
+  neonTrim.rotation.x = -ang;
+}
+[-1, 1].forEach(buildPocketCheek);
 /* 5レーンの床と床面インレイ線（Ver.-91：仕切りフィン撤廃）。
    床は暗いポケットの中で属性色にほんのり光り、落ちたレーンが目で追える */
 var LANE_COLORS = [0x2ecc71, 0x29b6f6, 0xffca28, 0xff5252, 0xab47bc];
@@ -3495,7 +3890,6 @@ for (var laneI = 0; laneI < LANE_COUNT; laneI++) {
      落ちたレーンは床と同じ材質でフラッシュする（物理は従来通り） */
   addBox(laneCx, -0.44, 1.57, LANE_W - 0.07, 0.86, 0.03, laneMat);
 }
-var matFin = new THREE.MeshStandardMaterial({ color:0x33477a, roughness:0.4, metalness:0.35 });
 /* Ver.-91：旧3D仕切りフィン（高さ1.30）＋真鍮天板を撤去し、トレイ
    床面とほぼフラッシュな真鍮／発光インレイ線へ置換。上面y=-1.381は
    5色レーン床上面（-1.385）のわずか上、コライダーは無くコイン・珠・
@@ -3513,47 +3907,58 @@ var ground = new THREE.Mesh(new THREE.CircleGeometry(16, 40),
 ground.rotation.x = -Math.PI/2; ground.position.y = -2.42;
 ground.receiveShadow = true; scene.add(ground);
 
-/* 2段目兼プッシャー（見た目）：伸縮天板（奥行き7.2）が下の台の上を
-   前後に滑り、奥壁の開口部から伸び縮みする。通常の引っ込みでは上面が
-   コイン1.2枚分だけ残り、神威衝／終焉衝で前面が大きく手前へ出ても
-   天板が奥壁まで連続して奥に隙間が開かない。エンドでは前面が奥壁と
-   平面になるまで埋め込まれてから、手前ギリギリまで押し出す。 */
+/* 2段目兼プッシャー（見た目）：枠線なし連続天板＋前面金属フレーム＋極薄サイドスカート。
+   伸縮天板（奥行き7.2）が下の台の上を前後に滑り、奥壁の開口部から伸び縮みする。 */
 var pusherGroup = new THREE.Group(); scene.add(pusherGroup);
-var pusherTopTex = parchmentTex.clone();
+var pusherTopTex = canvasTex(512, 512, function (g, w, h) {
+  // 枠線なし連続天板：ダークネイビー地＋シームレスダイヤ格子＋微細ゴールド交点
+  g.fillStyle = "#1f2d4c"; g.fillRect(0, 0, w, h);
+  var band = g.createLinearGradient(0, 0, w, 0);
+  band.addColorStop(0, "rgba(10,16,32,0.16)");
+  band.addColorStop(0.5, "rgba(140,190,255,0.08)");
+  band.addColorStop(1, "rgba(10,16,32,0.16)");
+  g.fillStyle = band; g.fillRect(0, 0, w, h);
+  g.strokeStyle = "rgba(120,170,255,0.14)"; g.lineWidth = 2;
+  for (var d = -h; d < w + h; d += 64) {
+    g.beginPath(); g.moveTo(d, 0); g.lineTo(d + h, h); g.stroke();
+    g.beginPath(); g.moveTo(d + h, 0); g.lineTo(d, h); g.stroke();
+  }
+  g.fillStyle = "rgba(242,201,76,0.22)";
+  for (var gy = 0; gy < h; gy += 64) {
+    for (var gx = 0; gx < w; gx += 64) {
+      g.beginPath(); g.arc(gx, gy, 2.2, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(gx + 32, gy + 32, 1.8, 0, Math.PI * 2); g.fill();
+    }
+  }
+});
 pusherTopTex.wrapS = pusherTopTex.wrapT = THREE.RepeatWrapping;
-pusherTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 3.0); // 長くなった分だけ模様を繰り返し、密度を従来通りに
+pusherTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 3.0);
 pusherTopTex.needsUpdate = true;
 var matPusherTop = new THREE.MeshStandardMaterial({ map:pusherTopTex, roughness:0.32, metalness:0.25 });
-/* プッシャー前面専用。エリア3では天板・床と同じレンガ調にし、
-   エリア1・2は従来の単色（matWoodDarkと同色）へ戻す */
+/* プッシャー前面専用。エリア3〜8／PTM／緊急はテクスチャ、エリア1・2は単色 */
 var matPusherFront = new THREE.MeshStandardMaterial({ color:0x22335c, roughness:0.45, metalness:0.35 });
 var platformMesh = new THREE.Mesh(
   slabGeometry(2.625, shelfTop(), PLATFORM_TOP_HALF_Z * 2, -5.10, 0.35),
-  [matWood, matWood, matPusherTop, matWoodDark, matPusherFront, matWood]); // 上面・前面はダークネイビー（エリア3はレンガ調）、側面はゴールド
+  [matWood, matWood, matPusherTop, matWoodDark, matPusherFront, matWood]);
 platformMesh.position.set(0, shelfTop()/2, PLATFORM_BASE_Z + PLATFORM_TOP_CENTER_OFF);
 platformMesh.castShadow = true; platformMesh.receiveShadow = true;
 pusherGroup.add(platformMesh);
-// 前面はコインを立てた1枚分の高さ。真鍮の帯を上・中・下に入れて段差が読めるようにする
-var pusherTrim = addBox(0, shelfTop()-0.02, PLATFORM_FRONT-0.02, 5.05, 0.05, 0.08, matPusherTrim, pusherGroup);
-// 伸縮天板の継ぎ目と両縁の真鍮ライン（天板が奥壁から伸びているのが読める）
-addBox(0, shelfTop()+0.006, PLATFORM_BASE_Z-1.50, 5.02, 0.018, 0.07, matBrass, pusherGroup);
-[-1, 1].forEach(function (sd) {
-  addBox(sd*2.47, shelfTop()+0.006, PLATFORM_BASE_Z-3.55, 0.07, 0.018, 4.15, matBrass, pusherGroup);
-});
-addBox(0, shelfTop()*0.52, PLATFORM_FRONT+0.01, 4.9, 0.035, 0.04, matBrass, pusherGroup);
-addBox(0, 0.025, PLATFORM_FRONT+0.01, 4.9, 0.03, 0.04, matBrass, pusherGroup);
-var platformRailGroup = new THREE.Group(); scene.add(platformRailGroup);
-/* 45度傾斜バンク（見た目）。物理の斜面と寸法を合わせた金色の
-   くさび形で、斜面には45度の向きが分かる真鍮リブを等間隔に入れ、
-   上端にはガードフィン＋ネオン縁を立てる。常設バンク（奥壁から
-   デフォルトのプッシャーの前面位置まで）と、スキル「両壁」で
-   せり上がる壁（バンクの手前端から手前エッジまで）は、この同じ
-   造形を z の範囲だけ変えて作るので、断面・高さ・素材・リブの
-   間隔まで揃い、両壁が上がり切ると一続きのバンクに見える。
-   プッシャーの伸縮天板はその間を前後に滑る。 */
-var matSlopeWall = new THREE.MeshStandardMaterial({ color:0x22335c, roughness:0.4, metalness:0.4 });
-var matSlopeFace = new THREE.MeshStandardMaterial({ color:0xf2c94c, roughness:0.24, metalness:0.6, emissive:0x5a3d06, emissiveIntensity:0.4 });
-var matSlopeInner = new THREE.MeshStandardMaterial({ color:0x2b3d68, roughness:0.38, metalness:0.4 });
+// 前面金属フレーム（上端発光トリム＋下端リップ＋中段帯＋左右縦枠。横継ぎ目バー＆両縁ライン撤去）
+var pusherTrim = addBox(0, shelfTop()-0.02, PLATFORM_FRONT-0.01, 5.24, 0.055, 0.075, matPusherTrim, pusherGroup);
+var pusherFrontMid = addBox(0, shelfTop()*0.50, PLATFORM_FRONT+0.012, 5.14, 0.032, 0.036, matBrass, pusherGroup);
+addBox(0, 0.028, PLATFORM_FRONT+0.012, 5.24, 0.045, 0.045, matBrass, pusherGroup);
+var pusherFrameL = addBox(-2.59, shelfTop()/2, PLATFORM_FRONT+0.010, 0.065, 1, 0.05, matBrass, pusherGroup);
+pusherFrameL.scale.y = shelfTop();
+var pusherFrameR = addBox(2.59, shelfTop()/2, PLATFORM_FRONT+0.010, 0.065, 1, 0.05, matBrass, pusherGroup);
+pusherFrameR.scale.y = shelfTop();
+// 極薄サイドスカート（非コライダー・天板側面と密着）
+var pusherSkirtL = new THREE.Mesh(pusherSkirtGeometry(-1), matWoodDark);
+pusherSkirtL.castShadow = true; pusherSkirtL.receiveShadow = true;
+pusherGroup.add(pusherSkirtL);
+var pusherSkirtR = new THREE.Mesh(pusherSkirtGeometry(1), matWoodDark);
+pusherSkirtR.castShadow = true; pusherSkirtR.receiveShadow = true;
+pusherGroup.add(pusherSkirtR);
+
 deckTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 3.0);
 obsidianTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0); // レンガの奥行きを床と揃える
 snowTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0);
@@ -3561,152 +3966,245 @@ mossTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0);
 sandTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0);
 marbleTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0);
 blackTopTex.repeat.set(1, PLATFORM_TOP_HALF_Z * 2 / 6.0);
-/* 盤面の配色切替：エリア2は甲板の木目（ライトブラウン〜オーク）、
-   エリア1は従来のダークネイビー＋ゴールドへ完全に戻す。
-   共有マテリアルの map／色だけを差し替えるので物理・造形は不変 */
+/* 全10区分（エリア1〜8／古龍の塔 "ptm"／緊急ミッション "emergency"）の筐体配色切替。
+   明るいエリア（2/4/6/7）の床・プッシャー天板へ視認性確保用の中暗ティントを適用し、
+   他エリアでは 0xffffff へ確実復帰させる。物理・コライダーは完全不変 */
+var currentBoardTheme = 1;
+var themeNeonEmissiveL = 0x37e6ff, themeNeonEmissiveR = 0xff4fd8;
+function getCurrentBoardTheme() { return currentBoardTheme; }
+function syncThemeNeon() {
+  matNeon.emissive.setHex(themeNeonEmissiveL);
+  matNeonPink.emissive.setHex(themeNeonEmissiveR);
+}
 function applyAreaBoardTheme(area) {
-  var area2 = area === 2, area3 = area === 3, area4 = area === 4,
-      area5 = area === 5, area6 = area === 6,
-      area7 = area === 7, area8 = area === 8;
-  // エリア5＝苔石床＆エメラルドネオン／エリア6＝砂岩床＆ゴールドネオン
-  var floorTex = area8 ? blackTex : area7 ? marbleTex :
+  var key = (area === "ptm" || area === "emergency") ? area
+    : (area >= 2 && area <= 8 ? area : 1);
+  currentBoardTheme = key;
+  var ptm = key === "ptm", emergency = key === "emergency";
+  var area2 = key === 2, area3 = key === 3, area4 = key === 4,
+      area5 = key === 5, area6 = key === 6,
+      area7 = key === 7, area8 = key === 8;
+  var spSet = ptm ? getSpecialTexSet("ptm")
+    : emergency ? getSpecialTexSet("emergency") : null;
+  var floorTex = spSet ? spSet.floor : area8 ? blackTex : area7 ? marbleTex :
     area6 ? sandTex : area5 ? mossTex : area4 ? snowTex :
     area3 ? obsidianTex : area2 ? deckTex : parchmentTex;
-  var topTex = area8 ? blackTopTex : area7 ? marbleTopTex :
+  var topTex = spSet ? spSet.top : area8 ? blackTopTex : area7 ? marbleTopTex :
     area6 ? sandTopTex : area5 ? mossTopTex : area4 ? snowTopTex :
     area3 ? obsidianTopTex : area2 ? deckTopTex : pusherTopTex;
-  var frontTex = area8 ? blackFrontTex : area7 ? marbleFrontTex :
+  var frontTex = spSet ? spSet.front : area8 ? blackFrontTex : area7 ? marbleFrontTex :
     area6 ? sandFrontTex : area5 ? mossFrontTex :
     area4 ? snowFrontTex : area3 ? obsidianFrontTex : null;
-  var wallTex = area8 ? blackWallTex : area7 ? marbleWallTex :
+  var wallTex = spSet ? spSet.wall : area8 ? blackWallTex : area7 ? marbleWallTex :
     area6 ? sandWallTex : area5 ? mossWallTex :
     area4 ? snowWallTex : area3 ? obsidianWallTex : area2 ? deckTex : stoneTex;
-  var rough = area7 ? 0.38 : (area8 || area6 || area5) ? 0.52 : area4 ? 0.5 :
+  var rough = emergency ? 0.44 : ptm ? 0.50 : area7 ? 0.38 :
+    (area8 || area6 || area5) ? 0.52 : area4 ? 0.50 :
     area3 ? 0.66 : area2 ? 0.58 : 0.32;
-  var metal = area7 ? 0.10 : (area8 || area6 || area5) ? 0.06 : area4 ? 0.08 :
+  var metal = emergency ? 0.24 : ptm ? 0.14 : area7 ? 0.10 :
+    (area8 || area6 || area5) ? 0.06 : area4 ? 0.08 :
     area3 ? 0.06 : area2 ? 0.05 : 0.25;
+  // 明るいエリア（2/4/6/7）の床・プッシャー天板へ視認性確保用の中暗ティント、他は0xffffff復帰
+  var floorTint = area7 ? 0xbccce0 : area4 ? 0xc4d6e8 :
+    area6 ? 0xd4be9c : area2 ? 0xd8c8b4 : 0xffffff;
   matParchment.map = floorTex;
+  matParchment.color.setHex(floorTint);
   matParchment.roughness = rough; matParchment.metalness = metal;
   matParchment.needsUpdate = true;
   matPusherTop.map = topTex;
+  matPusherTop.color.setHex(floorTint);
   matPusherTop.roughness = rough; matPusherTop.metalness = metal;
   matPusherTop.needsUpdate = true;
-  matWood.map = (area8 || area7 || area6 || area5 || area4 || area3 || area2) ? floorTex : woodTex;
-  matWood.roughness = area7 ? 0.38 : (area8 || area6 || area5 || area4) ? 0.52 :
-    area3 ? 0.66 : area2 ? 0.6 : 0.34;
-  matWood.metalness = area7 ? 0.10 : (area8 || area6 || area5) ? 0.06 : area4 ? 0.08 :
-    area3 ? 0.06 : area2 ? 0.05 : 0.55;
+  matWood.map = (spSet || area8 || area7 || area6 || area5 || area4 || area3 || area2) ? floorTex : woodTex;
+  matWood.color.setHex(floorTint);
+  matWood.roughness = emergency ? 0.44 : ptm ? 0.50 : area7 ? 0.38 :
+    (area8 || area6 || area5 || area4) ? 0.52 : area3 ? 0.66 : area2 ? 0.60 : 0.34;
+  matWood.metalness = emergency ? 0.24 : ptm ? 0.14 : area7 ? 0.10 :
+    (area8 || area6 || area5) ? 0.06 : area4 ? 0.08 : area3 ? 0.06 : area2 ? 0.05 : 0.55;
   matWood.needsUpdate = true;
-  matWoodDark.color.setHex(area8 ? 0x1c1233 : area7 ? 0x33465f : area6 ? 0x4a3418 : area5 ? 0x1e3324 :
+  matWoodDark.color.setHex(emergency ? 0x1a090c : ptm ? 0x221933 :
+    area8 ? 0x1c1233 : area7 ? 0x33465f : area6 ? 0x4a3418 : area5 ? 0x1e3324 :
     area4 ? 0x1d3350 : area3 ? 0x2b211e : area2 ? 0x5f3d20 : 0x22335c);
   matPusherFront.map = frontTex;
-  matPusherFront.color.setHex(frontTex ? 0xffffff :
-    area2 ? 0x5f3d20 : 0x22335c);
+  matPusherFront.color.setHex(frontTex ? 0xffffff : area2 ? 0x5f3d20 : 0x22335c);
   matPusherFront.roughness = frontTex ? 0.52 : 0.45;
-  matPusherFront.metalness = frontTex ? 0.08 : 0.35;
+  matPusherFront.metalness = frontTex ? (emergency ? 0.22 : 0.08) : 0.35;
   matPusherFront.needsUpdate = true;
-  matSlopeInner.color.setHex(area8 ? 0x2c1c4d : area7 ? 0x46607f : area6 ? 0x5c421e : area5 ? 0x274d36 :
-    area4 ? 0x274b73 : area3 ? 0x33261f : area2 ? 0x7a5230 : 0x2b3d68);
-  matSlopeFace.color.setHex(area8 ? 0x8a6fd8 : area7 ? 0xbfe2ff : area6 ? 0xe0b45c : area5 ? 0x7fc98a :
-    area4 ? 0x9fd4f2 : area3 ? 0x584a42 : area2 ? 0xb9854d : 0xf2c94c);
-  matSlopeFace.emissive.setHex(area8 ? 0x2c1460 : area7 ? 0x144a7a : area6 ? 0x4a2e06 : area5 ? 0x123d24 :
-    area4 ? 0x123a55 : area3 ? 0x2a1408 : area2 ? 0x3a2410 : 0x5a3d06);
-  matSlopeWall.color.setHex(area8 ? 0x1c1233 : area7 ? 0x33465f : area6 ? 0x4a3418 : area5 ? 0x1e3324 :
-    area4 ? 0x1d3350 : area3 ? 0x2b211e : area2 ? 0x5f3d20 : 0x22335c);
+  // バンク／壁面の素材テクスチャ（石材・木目・鍛鉄・大理石）を遅延キャッシュ適用
+  var bankKind = area2 ? "wood" : area7 ? "marble" :
+    (emergency || key === 1) ? "iron" : "stone";
+  var bankTex = getBankTex(bankKind);
+  var bankRough = bankKind === "iron" ? 0.36 : bankKind === "marble" ? 0.34 :
+    bankKind === "wood" ? 0.56 : 0.54;
+  var bankMetal = bankKind === "iron" ? 0.42 : bankKind === "marble" ? 0.16 :
+    bankKind === "wood" ? 0.08 : 0.12;
+  matSlopeInner.map = bankTex;
+  matSlopeInner.color.setHex(emergency ? 0x38171c : ptm ? 0x3b2c54 :
+    area8 ? 0x452d73 : area7 ? 0x5c7ca3 : area6 ? 0x805e2c : area5 ? 0x3b6e4f :
+    area4 ? 0x45709e : area3 ? 0x5c483d : area2 ? 0x9c6e42 : 0x455d94);
+  matSlopeInner.roughness = bankRough; matSlopeInner.metalness = bankMetal;
+  matSlopeInner.needsUpdate = true;
+  matSlopeFace.map = bankTex;
+  matSlopeFace.color.setHex(emergency ? 0x8e3038 : ptm ? 0x7b63a8 :
+    area8 ? 0x9b80e6 : area7 ? 0xc2e2ff : area6 ? 0xe6bc66 : area5 ? 0x8ad495 :
+    area4 ? 0xaad8f5 : area3 ? 0x8a6d5c : area2 ? 0xd49c5a : 0xf2c94c);
+  matSlopeFace.emissive.setHex(emergency ? 0x3a080c : ptm ? 0x24144a :
+    area8 ? 0x2c1460 : area7 ? 0x144a7a : area6 ? 0x4a2e06 : area5 ? 0x123d24 :
+    area4 ? 0x123a55 : area3 ? 0x2e1406 : area2 ? 0x38200a : 0x4a3206);
+  matSlopeFace.roughness = Math.max(0.24, bankRough - 0.10);
+  matSlopeFace.metalness = Math.min(0.60, bankMetal + 0.14);
+  matSlopeFace.needsUpdate = true;
+  matSlopeWall.map = bankTex;
+  matSlopeWall.color.setHex(emergency ? 0x220c10 : ptm ? 0x291e3e :
+    area8 ? 0x311f54 : area7 ? 0x456082 : area6 ? 0x664920 : area5 ? 0x2c4f3a :
+    area4 ? 0x2f5075 : area3 ? 0x45352d : area2 ? 0x7a502c : 0x324570);
+  matSlopeWall.roughness = bankRough; matSlopeWall.metalness = bankMetal;
+  matSlopeWall.needsUpdate = true;
   matStone.map = wallTex;
-  matStone.color.setHex(area8 ? 0xd8c2ff : area7 ? 0xeaf6ff : area6 ? 0xffe9bb : area5 ? 0xd6f2dc :
+  matStone.color.setHex(emergency ? 0xd8a8a8 : ptm ? 0xd4c2f0 :
+    area8 ? 0xd8c2ff : area7 ? 0xeaf6ff : area6 ? 0xffe9bb : area5 ? 0xd6f2dc :
     area4 ? 0xcfe6ff : area3 ? 0xd8c6b4 : area2 ? 0xa87c50 : 0xffffff);
   matStone.needsUpdate = true;
-  ground.material.color.setHex(area8 ? 0x0d0620 : area7 ? 0x16283f : area6 ? 0x2a1c08 : area5 ? 0x0a2016 :
+  ground.material.color.setHex(emergency ? 0x120406 : ptm ? 0x0e0a1a :
+    area8 ? 0x0d0620 : area7 ? 0x16283f : area6 ? 0x2a1c08 : area5 ? 0x0a2016 :
     area4 ? 0x0a1a30 : area3 ? 0x1c0d08 : area2 ? 0x0d3a52 : 0x16213d);
-  matBrass.color.setHex(area8 ? 0xc4a8ff : area7 ? 0xd8f2ff : area5 ? 0x9fd8a8 : area4 ? 0xbfe3ff :
+  matBrass.color.setHex(emergency ? 0xd88c4a : ptm ? 0xd4a84f :
+    area8 ? 0xc4a8ff : area7 ? 0xd8f2ff : area5 ? 0x9fd8a8 : area4 ? 0xbfe3ff :
     area3 ? 0xc97a3a : 0xf2c94c);
-  matBrass.emissive.setHex(area8 ? 0x341a66 : area7 ? 0x1c4a66 : area5 ? 0x1c4a2c : area4 ? 0x1c3d5c :
+  matBrass.emissive.setHex(emergency ? 0x521208 : ptm ? 0x4a3208 :
+    area8 ? 0x341a66 : area7 ? 0x1c4a66 : area5 ? 0x1c4a2c : area4 ? 0x1c3d5c :
     area3 ? 0x3a1804 : area6 ? 0x5a3d06 : 0x4a3205);
-  matNeon.color.setHex(area8 ? 0xe6d8ff : area7 ? 0xe2f7ff : area6 ? 0xffe9a8 : area5 ? 0xd8ffe9 :
+  // プッシャー前面発光帯をテーマ連動化
+  matPusherTrim.color.setHex(emergency ? 0xff9a6a : ptm ? 0xf5d68a :
+    area8 ? 0xe4ccff : area7 ? 0xe6f8ff : area6 ? 0xfff0a8 : area5 ? 0xc8ffd8 :
+    area4 ? 0xcff4ff : area3 ? 0xffc07a : area2 ? 0xffe296 : 0xffe082);
+  matPusherTrim.emissive.setHex(emergency ? 0xff2e1f : ptm ? 0xb87cff :
+    area8 ? 0x9a4dff : area7 ? 0x35c8ff : area6 ? 0xffc93a : area5 ? 0x2affa8 :
+    area4 ? 0x54d8ff : area3 ? 0xff6a00 : area2 ? 0xffae34 : 0xffb03a);
+  var neonEmL = emergency ? 0xff2a2a : ptm ? 0x8c52ff :
+    area8 ? 0x9a4dff : area7 ? 0x35c8ff : area6 ? 0xffc93a : area5 ? 0x2affa8 :
+    area4 ? 0x54d8ff : area3 ? 0xff6a00 : 0x37e6ff;
+  var neonEmR = emergency ? 0xff7a1a : ptm ? 0xd49a35 :
+    area8 ? 0xd04dff : area7 ? 0xffe95e : area6 ? 0xff8a2a : area5 ? 0x9dff57 :
+    area4 ? 0x2affc4 : area3 ? 0xff3d00 : area2 ? 0xffb03a : 0xff4fd8;
+  themeNeonEmissiveL = neonEmL;
+  themeNeonEmissiveR = neonEmR;
+  matNeon.color.setHex(emergency ? 0xffb8b0 : ptm ? 0xd9c2ff :
+    area8 ? 0xe6d8ff : area7 ? 0xe2f7ff : area6 ? 0xffe9a8 : area5 ? 0xd8ffe9 :
     area4 ? 0xd8fbff : area3 ? 0xffc98a : 0xbffcff);
-  matNeon.emissive.setHex(area8 ? 0x9a4dff : area7 ? 0x35c8ff : area6 ? 0xffc93a : area5 ? 0x2affa8 :
-    area4 ? 0x54d8ff : area3 ? 0xff6a00 : 0x37e6ff);
-  matNeonPink.color.setHex(area8 ? 0xf2d8ff : area7 ? 0xfff7c8 : area6 ? 0xffd9a8 : area5 ? 0xe9ffd8 :
-    area4 ? 0xd2ffe9 : area3 ? 0xffb08a : 0xffd6f4);
-  matNeonPink.emissive.setHex(area8 ? 0xd04dff : area7 ? 0xffe95e : area6 ? 0xff8a2a : area5 ? 0x9dff57 :
-    area4 ? 0x2affc4 : area3 ? 0xff3d00 : 0xff4fd8);
-  matPocket.color.setHex(area8 ? 0x0a0418 : area7 ? 0x0e1e33 : area6 ? 0x180f04 : area5 ? 0x07160e :
+  matNeon.emissive.setHex(neonEmL);
+  matNeonPink.color.setHex(emergency ? 0xffd09a : ptm ? 0xffe4a8 :
+    area8 ? 0xf2d8ff : area7 ? 0xfff7c8 : area6 ? 0xffd9a8 : area5 ? 0xe9ffd8 :
+    area4 ? 0xd2ffe9 : area3 ? 0xffb08a : area2 ? 0xffe4a8 : 0xffd6f4);
+  matNeonPink.emissive.setHex(neonEmR);
+  matPocket.color.setHex(emergency ? 0x0c0305 : ptm ? 0x0a0714 :
+    area8 ? 0x0a0418 : area7 ? 0x0e1e33 : area6 ? 0x180f04 : area5 ? 0x07160e :
     area4 ? 0x081426 : area3 ? 0x140b08 : 0x070c18);
-  matFin.color.setHex(area8 ? 0x3d2a6b : area7 ? 0x4d6f92 : area6 ? 0x6b4d22 : area5 ? 0x2c5c40 :
-    area4 ? 0x2c5078 : area3 ? 0x4a3428 : 0x33477a);
-  matSlot.color.setHex(area8 ? 0x120826 : area7 ? 0x14283f : area6 ? 0x201404 : area5 ? 0x0a2014 :
+  matSlot.color.setHex(emergency ? 0x140507 : ptm ? 0x100b1e :
+    area8 ? 0x120826 : area7 ? 0x14283f : area6 ? 0x201404 : area5 ? 0x0a2014 :
     area4 ? 0x0a1c33 : area3 ? 0x120806 : 0x0d1526);
-  neonL.color.setHex(area8 ? 0x9a4dff : area7 ? 0x35c8ff : area6 ? 0xffc93a : area5 ? 0x2affa8 :
-    area4 ? 0x54d8ff : area3 ? 0xff8a2a : 0x37e6ff);
-  neonR.color.setHex(area8 ? 0xd04dff : area7 ? 0xffe95e : area6 ? 0xff8a2a : area5 ? 0x9dff57 :
-    area4 ? 0x2affc4 : area3 ? 0xff4d00 : 0xff4fd8);
+  neonL.color.setHex(neonEmL);
+  neonR.color.setHex(neonEmR);
 }
+/* 45度傾斜バンク／可動壁の共通造形：非共有頂点6クワッド＋ワールドz基準の連続UV＋
+   厳密な外向き法線。Z方向はみ出しゼロ＆二重継ぎ目バー撤廃。斜面リブは薄型インレイモール */
 function bankProfileMesh(side, zA, zB, parent) {
   var x0 = side * SLOPE_BASE_X, x1 = side * SLOPE_TOP_X;
-  var prof = [ // 断面（x,y）：内側下→斜面下端→斜面上端→外側下
-    [x0, -0.28], [x0, SLOPE_BASE_Y], [x1, SLOPE_TOP_Y], [x1, -0.28]
-  ];
-  var verts = [], idx = [];
-  prof.forEach(function (pt) { verts.push(pt[0], pt[1], zA); });
-  prof.forEach(function (pt) { verts.push(pt[0], pt[1], zB); });
-  for (var i = 0; i < 4; i++) {
-    var j = (i + 1) % 4;
-    if (side > 0) idx.push(i, j, j + 4, i, j + 4, i + 4);
-    else idx.push(i, j + 4, j, i, i + 4, j + 4);
+  var p0 = [x0, -0.28], p1 = [x0, SLOPE_BASE_Y],
+      p2 = [x1, SLOPE_TOP_Y], p3 = [x1, -0.28];
+  var verts = [], norms = [], uvs = [], idx = [];
+  var uA = (zA - SLOPE_Z0) / 2.4, uB = (zB - SLOPE_Z0) / 2.4;
+  function pushQuad(a, b, c, d, uva, uvb, uvc, uvd, nx, ny, nz) {
+    var base = verts.length / 3;
+    verts.push(a[0], a[1], a[2], b[0], b[1], b[2],
+               c[0], c[1], c[2], d[0], d[1], d[2]);
+    for (var k = 0; k < 4; k++) norms.push(nx, ny, nz);
+    uvs.push(uva[0], uva[1], uvb[0], uvb[1], uvc[0], uvc[1], uvd[0], uvd[1]);
+    var e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+    var e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+    var cx = e1y * e2z - e1z * e2y;
+    var cy = e1z * e2x - e1x * e2z;
+    var cz = e1x * e2y - e1y * e2x;
+    if (cx * nx + cy * ny + cz * nz >= 0) {
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    } else {
+      idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    }
   }
-  if (side > 0) idx.push(0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7);
-  else idx.push(0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6);
+  var hInner = (SLOPE_BASE_Y + 0.28) / 1.5;
+  var hSlope = SLOPE_LEN / 1.5;
+  var hOuter = (SLOPE_TOP_Y + 0.28) / 1.5;
+  var wBot = Math.abs(x1 - x0) / 1.5;
+  // Quad 0: 内側垂直面 (matSlopeInner)
+  pushQuad([p0[0], p0[1], zA], [p1[0], p1[1], zA], [p1[0], p1[1], zB], [p0[0], p0[1], zB],
+    [uA, 0], [uA, hInner], [uB, hInner], [uB, 0], -side, 0, 0);
+  // Quad 1: 45度斜面 (matSlopeFace)
+  pushQuad([p1[0], p1[1], zA], [p2[0], p2[1], zA], [p2[0], p2[1], zB], [p1[0], p1[1], zB],
+    [uA, 0], [uA, hSlope], [uB, hSlope], [uB, 0], -side * SLOPE_SIN, SLOPE_COS, 0);
+  // Quad 2: 外側垂直面 (matSlopeWall)
+  pushQuad([p2[0], p2[1], zA], [p3[0], p3[1], zA], [p3[0], p3[1], zB], [p2[0], p2[1], zB],
+    [uA, hOuter], [uA, 0], [uB, 0], [uB, hOuter], side, 0, 0);
+  // Quad 3: 底面 (matSlopeWall)
+  pushQuad([p3[0], p3[1], zA], [p0[0], p0[1], zA], [p0[0], p0[1], zB], [p3[0], p3[1], zB],
+    [uA, wBot], [uA, 0], [uB, 0], [uB, wBot], 0, -1, 0);
+  // Quad 4: 奥側端面 z=zA (matSlopeWall)
+  pushQuad([p0[0], p0[1], zA], [p3[0], p3[1], zA], [p2[0], p2[1], zA], [p1[0], p1[1], zA],
+    [0, 0], [wBot, 0], [wBot, hOuter], [0, hInner], 0, 0, -1);
+  // Quad 5: 手前側端面 z=zB (matSlopeWall)
+  pushQuad([p0[0], p0[1], zB], [p1[0], p1[1], zB], [p2[0], p2[1], zB], [p3[0], p3[1], zB],
+    [0, 0], [0, hInner], [wBot, hOuter], [wBot, 0], 0, 0, 1);
   var geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(norms, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(idx);
-  // 面ごとに材質を分ける：内壁＝木、斜面＝明るい金、外壁・底・端面＝真鍮
-  geo.addGroup(0, 6, 0); geo.addGroup(6, 6, 1); geo.addGroup(12, 6, 2);
-  geo.addGroup(18, 6, 2); geo.addGroup(24, 12, 2);
-  geo.computeVertexNormals();
+  geo.addGroup(0, 6, 0);
+  geo.addGroup(6, 6, 1);
+  geo.addGroup(12, 24, 2);
   var m = new THREE.Mesh(geo, [matSlopeInner, matSlopeFace, matSlopeWall]);
   m.castShadow = true; m.receiveShadow = true;
   (parent || scene).add(m);
   var zMid = (zA + zB) / 2, zLen = zB - zA;
-  // 上端と斜面下端の真鍮の縁取り
-  addBox(side * SLOPE_TOP_X, SLOPE_TOP_Y + 0.02, zMid,
-    0.13, 0.07, zLen + 0.06, matBrass, parent);
+  // 上端と斜面下端の真鍮縁取り（Z方向はみ出しゼロ）
+  addBox(side * SLOPE_TOP_X, SLOPE_TOP_Y + 0.015, zMid,
+    0.11, 0.05, zLen, matBrass, parent);
   addBox(side * SLOPE_BASE_X, SLOPE_BASE_Y, zMid,
-    0.06, 0.05, zLen + 0.04, matBrass, parent);
-  // 斜面上端のガードフィン（物理のガードと同じ位置・高さ）
+    0.045, 0.036, zLen, matBrass, parent);
+  // 斜面上端のガードフィン（物理のガードと同位置・Zはみ出しゼロ）
   addBox(side * (SLOPE_TOP_X + 0.06), SLOPE_TOP_Y + 0.38, zMid,
-    0.12, 0.84, zLen + 0.04, matSlopeWall, parent);
+    0.12, 0.84, zLen, matSlopeWall, parent);
   addBox(side * (SLOPE_TOP_X + 0.06), SLOPE_TOP_Y + 0.82, zMid,
-    0.16, 0.07, zLen + 0.06, matBrass, parent);
-  // 45度斜面のリブ：斜面に沿って等間隔に入れ、傾斜の向きを目で読める
-  // ようにする。位相は奥壁基準で揃え、バンクと両壁の境目でも間隔が
-  // 途切れず一続きに見えるようにする
-  var ribMidX = side * (SLOPE_BASE_X + SLOPE_TOP_X) / 2;
-  var ribMidY = (SLOPE_BASE_Y + SLOPE_TOP_Y) / 2 + 0.012;
-  for (var rz = SLOPE_Z0 + 0.38; rz < zB - 0.10; rz += 0.76) {
-    if (rz < zA + 0.10) continue;
-    var rib = addBox(ribMidX, ribMidY, rz, SLOPE_LEN * 0.96, 0.028, 0.07, matBrass, parent);
+    0.15, 0.06, zLen, matBrass, parent);
+  // 45度斜面の薄型インレイモールリブ（位相は奥壁基準で連続・二重継ぎ目バー廃止）
+  var ribMidX = side * (SLOPE_BASE_X + SLOPE_TOP_X) / 2 - side * 0.003;
+  var ribMidY = (SLOPE_BASE_Y + SLOPE_TOP_Y) / 2 + 0.004;
+  for (var rz = SLOPE_Z0 + 0.38; rz < zB - 0.14; rz += 0.76) {
+    if (rz < zA + 0.14) continue;
+    var rib = addBox(ribMidX, ribMidY, rz, SLOPE_LEN * 0.94, 0.010, 0.036, matBrass, parent);
     rib.rotation.z = side * SLOPE_ANG;
   }
-  // 両端の継ぎ目トリム（バンクと両壁が接する面の縁取り）
-  [zA + 0.035, zB - 0.035].forEach(function (ez) {
-    var seam = addBox(ribMidX, ribMidY, ez, SLOPE_LEN * 0.98, 0.035, 0.07, matBrass, parent);
-    seam.rotation.z = side * SLOPE_ANG;
-  });
-  // フレーム内側のネオンLEDライン（ガードフィンの上端）
-  addBox(side * (SLOPE_TOP_X + 0.06), SLOPE_TOP_Y + 0.875, zMid,
-    0.05, 0.04, zLen + 0.02, side < 0 ? matNeon : matNeonPink, parent);
+  // フレーム内側のネオンLEDライン（最高点 y<=2.60<=2.65 厳守・Zはみ出しゼロ）
+  addBox(side * (SLOPE_TOP_X + 0.06), SLOPE_TOP_Y + 0.868, zMid,
+    0.045, 0.036, zLen, side < 0 ? matNeon : matNeonPink, parent);
 }
-// 常設バンク：奥壁からデフォルトのプッシャーの前面位置まで（奥側だけ）
+// 常設バンク（z∈[-4.55,-1.60]）
 bankProfileMesh(-1, SLOPE_Z0, SLOPE_Z1, scene);
 bankProfileMesh(1, SLOPE_Z0, SLOPE_Z1, scene);
-/* スキル「両壁」でせり上がる壁：バンクの手前端から手前エッジまでを
-   バンクと全く同じ造形で作り、通常は台の下に沈めて隠す。上がり切る
-   と高さも断面もバンクと一致して一続きになる（クリア時全回収の
-   自動両壁も同じ壁を使う） */
+// 固定壁／可動壁の境界（z=-1.60）固定側ガイドピラー＆収納スリット意匠（非コライダー）
+[-1, 1].forEach(function (side) {
+  var pz = SLOPE_Z1 - 0.065;
+  addBox(side * (SLOPE_TOP_X + 0.14), 1.15, pz, 0.14, 2.86, 0.11, matSlopeWall);
+  addBox(side * (SLOPE_TOP_X + 0.14), 2.60, pz, 0.17, 0.05, 0.13, matBrass);
+  addBox(side * (SLOPE_TOP_X + 0.14), SLOPE_TOP_Y + 0.015, pz, 0.16, 0.05, 0.12, matBrass);
+  addBox(side * (SLOPE_TOP_X + 0.06), 1.24, SLOPE_Z1 - 0.006, 0.06, 2.64, 0.012, matSlot);
+  addBox(side * (SLOPE_TOP_X + 0.12), 1.24, SLOPE_Z1 - 0.007, 0.025, 2.68, 0.014, matBrass);
+});
+/* スキル「両壁」でせり上がる壁：z∈[-1.597,+1.500]（固定壁 z=-1.60 とのZ干渉を回避）。
+   最高点 y<=2.65 厳守（WALL_DOWN_OFF=-2.85 格納で床下完全収納） */
+var WALL_VISUAL_Z0 = WALL_Z0 + 0.003;
 function makeSideWall(side) {
   var g = new THREE.Group(); scene.add(g);
-  bankProfileMesh(side, WALL_Z0, WALL_Z1, g);
+  bankProfileMesh(side, WALL_VISUAL_Z0, WALL_Z1, g);
   g.position.y = WALL_DOWN_OFF;
   g.visible = false; // 通常時は両端なし（壁は見えない）
   return g;
@@ -5056,12 +5554,13 @@ return {
     matWood: matWood,
     matWoodDark: matWoodDark,
     matBrass: matBrass,
-    matPusher: matPusher,
     matPusherTrim: matPusherTrim,
     matNeon: matNeon,
     matNeonPink: matNeonPink,
+    getBankTex: getBankTex,
     addBox: addBox,
     slabGeometry: slabGeometry,
+    pusherSkirtGeometry: pusherSkirtGeometry,
     floorMesh: floorMesh,
     rebuildSlabs: rebuildSlabs,
     stoneTex: stoneTex,
@@ -5069,13 +5568,16 @@ return {
     matSlot: matSlot,
     slotMesh: slotMesh,
     slotTrim: slotTrim,
+    slotJambL: slotJambL,
+    slotJambR: slotJambR,
+    slotLintel: slotLintel,
+    gapBridgeGroup: gapBridgeGroup,
     railGroup: railGroup,
     addRail: addRail,
     matPocket: matPocket,
     LANE_COLORS: LANE_COLORS,
     laneFloorMats: laneFloorMats,
     laneFlashUntil: laneFlashUntil,
-    matFin: matFin,
     ground: ground,
     pusherGroup: pusherGroup,
     pusherTopTex: pusherTopTex,
@@ -5083,12 +5585,19 @@ return {
     matPusherFront: matPusherFront,
     platformMesh: platformMesh,
     pusherTrim: pusherTrim,
-    platformRailGroup: platformRailGroup,
+    pusherFrontMid: pusherFrontMid,
+    pusherFrameL: pusherFrameL,
+    pusherFrameR: pusherFrameR,
+    pusherSkirtL: pusherSkirtL,
+    pusherSkirtR: pusherSkirtR,
     matSlopeWall: matSlopeWall,
     matSlopeFace: matSlopeFace,
     matSlopeInner: matSlopeInner,
+    getCurrentBoardTheme: getCurrentBoardTheme,
+    syncThemeNeon: syncThemeNeon,
     applyAreaBoardTheme: applyAreaBoardTheme,
     bankProfileMesh: bankProfileMesh,
+    WALL_VISUAL_Z0: WALL_VISUAL_Z0,
     makeSideWall: makeSideWall,
     wallGroupL: wallGroupL,
     wallGroupR: wallGroupR,
