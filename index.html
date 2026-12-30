@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-30-100" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-30-101" />
 </head>
 <body>
 <div id="app">
@@ -309,9 +309,9 @@
            ティッカーと入れ替えで表示し、縦押し出しゼロを維持する -->
       <button class="hm-emergency-banner" id="homeEmergencyBanner" type="button" hidden>
         <span class="em-banner-tag">緊急</span>
-        <span class="em-banner-main" id="homeEmergencyMain">緊急ミッション発生中</span>
+        <span class="em-banner-main" id="homeEmergencyMain">🔥紅蓮の古龍 Lv1・火属性</span>
         <span class="em-banner-sub" id="homeEmergencySub"></span>
-        <span class="em-banner-go">作戦画面へ ›</span>
+        <span class="em-banner-go">作戦 ▶</span>
       </button>
       <div class="hm-main-btns">
         <button class="hm-main-btn" id="homeQuestBtn" type="button">
@@ -966,11 +966,11 @@
     </div>
     <div class="ts-logo-wrap">
       <img draggable="false" class="ts-logo" id="titleLogo"
-        src="assets/title/logo_title.webp?v=2026-12-30-100"
+        src="assets/title/logo_title.webp?v=2026-12-30-101"
         alt="COIN PUSHER CHRONICLE" decoding="async">
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-30-100）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-30-101）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1659,6 +1659,7 @@
       <h2>緊急ミッション作戦画面</h2>
       <button id="emergencyCloseBtn" class="em-close" type="button" aria-label="作戦画面を閉じる">✕</button>
     </div>
+    <div class="em-scroll" id="emergencyScroll">
     <div class="em-boss" id="emergencyBossInfo"></div>
     <div class="em-relay" id="emergencyRelay" aria-label="リレー状況"></div>
     <div class="em-actions">
@@ -1696,8 +1697,11 @@
         <button id="allyCustomSaveBtn" class="em-custom-save" type="button">この名前・アイコンで保存</button>
       </div>
     </section>
-    <button id="emergencySortieBtn" class="em-sortie" type="button" disabled>出撃準備中</button>
-    <p class="em-sortie-note">※バトル本戦は次フェーズ実装</p>
+    </div>
+    <div class="em-foot">
+      <button id="emergencySortieBtn" class="em-sortie" type="button" disabled>出撃準備中</button>
+      <p class="em-sortie-note">※バトル本戦は次フェーズ実装</p>
+    </div>
   </div>
 </div>
 
@@ -1804,12 +1808,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-30-100" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-30-100" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-30-100" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-30-100" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-30-100" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-30-100" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-30-101" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -2250,7 +2254,9 @@ ctx.save.getDuplicateSummary = function getDuplicateSummary() {
 };
 
 /* 仲間3隊への配属検証（3隊×最大5枠）。空枠は null／空文字を許容。
-   不正ID・枠数不正・3隊合算が余剰数（count-1）超過を検知する */
+   不正ID・枠数不正・1隊内の同種重複（ユニーク制約）・3隊合算が
+   余剰数（count-1）超過を検知する。別隊間の同種使用は合算が
+   余剰上限内なら許可する */
 ctx.save.validateRaidAllyAssignments = function validateRaidAllyAssignments(teamIdsList) {
   var errors = [], usageById = {};
   if (!Array.isArray(teamIdsList)) {
@@ -2269,12 +2275,19 @@ ctx.save.validateRaidAllyAssignments = function validateRaidAllyAssignments(team
       errors.push((ti + 1) + "隊目の枠数が5枠を超えています（" +
         team.length + "枠）");
     }
+    var seen = {};
     team.forEach(function (id) {
       if (id == null || id === "") return; // 空枠
       if (!ctx.save.MONSTERS[id]) {
         errors.push("存在しないモンスターIDです: " + String(id));
         return;
       }
+      if (seen[id]) {
+        errors.push((ti + 1) + "隊目に" + ctx.save.MONSTERS[id].name +
+          "（" + id + "）が重複配属されています" +
+          "（1隊の中は同じモンスターを複数配属できません）");
+      }
+      seen[id] = true;
       usageById[id] = (usageById[id] || 0) + 1;
     });
   });
@@ -2437,15 +2450,20 @@ ctx.save.normalizeEmergency = function normalizeEmergency(raw, inventory) {
     Math.max(0, Math.floor(Number(src.ceilingCount)) || 0));
   out.firstSpawnDone = !!src.firstSpawnDone || out.active;
   out.pendingNotice = !!src.pendingNotice && out.active;
-  /* 配属：3隊×5枠へ整形し、存在しないID・余剰超過は空枠化する。
+  /* 配属：3隊×5枠へ整形し、存在しないID・1隊内の同種重複
+     （2体目以降）・余剰超過は空枠化する。隊内重複の空枠化では
+     usage へ加算しない（後続隊の同種を巻き添えで消さないため）。
      余剰判定は実 inventory（DEV仮解放を含まない）の count-1 */
   var usage = {};
   var rawTeams = Array.isArray(src.assignments) ? src.assignments : [];
   out.assignments = [0, 1, 2].map(function (ti) {
     var rawTeam = Array.isArray(rawTeams[ti]) ? rawTeams[ti] : [];
+    var seen = {};
     return [0, 1, 2, 3, 4].map(function (si) {
       var id = rawTeam[si];
       if (typeof id !== "string" || !ctx.save.MONSTERS[id]) return null;
+      if (seen[id]) return null; // 隊内重複：usage 非加算で空枠化
+      seen[id] = true;
       var e = inv[id];
       var spare = (e && e.owned)
         ? Math.max(0, ctx.save.normalizeOwnedCount(e) - 1) : 0;
@@ -3935,7 +3953,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-30-100";
+  var VERSION = "2026-12-30-101";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は

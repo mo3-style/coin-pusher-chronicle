@@ -5295,7 +5295,7 @@ ctx.ui.bindSlider = function bindSlider(id, outId, fmt, apply) {
   });
 };
 
-/* ===== 緊急ミッション Phase 2A（Ver.1.2・2026-12-30-100） =====
+/* ===== 緊急ミッション Phase 2A（Ver.1.2・2026-12-30-101） =====
    発生基盤・ホーム常駐バナー・作戦画面（余剰15枠編成）・
    2/3隊目の脱<input>カスタム・検証タブ確認フック。本戦バトルは
    未接続で出撃ボタンは disabled 固定。配属候補・残数・検証は
@@ -5530,8 +5530,15 @@ ctx.ui.closeEmergencyNotice = function closeEmergencyNotice() {
   if (modal) modal.hidden = true;
 };
 
+/* 属性の短縮表示用絵文字（バナー本文・5列カードのメタ短縮用） */
+ctx.ui.emergencyElementEmoji = function emergencyElementEmoji(element) {
+  return { fire: "🔥", water: "💧", wood: "🌿",
+           light: "✨", dark: "🌑" }[element] || "";
+};
 /* ホーム常駐バナー同期（renderHome から呼ぶ）。発生中のみ
-   ティッカーと入れ替え表示し、縦押し出しゼロを維持する */
+   ティッカーと入れ替え表示し、縦押し出しゼロを維持する。
+   本文は [緊急] バッジと重複させず、ボス名・Lv・属性を先頭に
+   置いて SE 幅でも主情報が ellipsis で消えないようにする */
 ctx.ui.renderEmergencyBanner = function renderEmergencyBanner() {
   var banner = document.getElementById("homeEmergencyBanner");
   var ticker = document.getElementById("homeTicker");
@@ -5544,8 +5551,12 @@ ctx.ui.renderEmergencyBanner = function renderEmergencyBanner() {
   if (home) home.classList.toggle("emergency-on", on);
   if (!on) return;
   var boss = D.EMERGENCY_BOSS;
+  var bossElement = em.element || boss.element;
+  var bossElemLabel =
+    (ctx.save.ELEMENT_INFO[bossElement] || {}).label || "";
   document.getElementById("homeEmergencyMain").textContent =
-    "緊急ミッション発生中：" + boss.name + " Lv" + em.lv;
+    ctx.ui.emergencyElementEmoji(bossElement) + boss.name +
+    " Lv" + em.lv + "・" + bossElemLabel + "属性";
   document.getElementById("homeEmergencySub").textContent =
     "リレー残り" + em.relayLeft + "回";
   banner.setAttribute("aria-label",
@@ -5572,8 +5583,11 @@ ctx.ui.emergencyMonScore = function emergencyMonScore(mon) {
   };
 };
 /* おすすめ編成（属性有利）：実所持の余剰容量制約付き貪欲割当。
-   既存 applyRecommendParty は流用しない。余剰が15体未満なら
-   埋まる分だけ配置し、残りは空枠で正常扱い */
+   既存 applyRecommendParty は流用しない。1隊内ユニーク制約のため
+   1種類の採用上限は min(3, spare) とし、同種が未配属かつ合計
+   スコア最小の隊へ割り当てる。上位種の余剰が足りない枠は別種
+   （N等）の余剰を繰り上げ、種別総余剰が不足する場合のみ空枠を
+   正常扱いとする */
 ctx.ui.recommendEmergencyAssignments = function recommendEmergencyAssignments() {
   var copies = [];
   Object.keys(ctx.save.MONSTERS).forEach(function (id) {
@@ -5581,7 +5595,8 @@ ctx.ui.recommendEmergencyAssignments = function recommendEmergencyAssignments() 
     if (spare <= 0) return;
     var mon = ctx.save.MONSTERS[id];
     var s = ctx.ui.emergencyMonScore(mon);
-    for (var i = 0; i < spare; i++) {
+    var cap = Math.min(3, spare); // 1隊内ユニーク：最大でも3隊分
+    for (var i = 0; i < cap; i++) {
       copies.push({ id: id, score: s.score, atk: s.atk, hp: s.hp });
     }
   });
@@ -5591,15 +5606,22 @@ ctx.ui.recommendEmergencyAssignments = function recommendEmergencyAssignments() 
   });
   var teams = [[], [], []];
   var totals = [0, 0, 0];
-  copies.slice(0, 15).forEach(function (copy) {
+  var placed = 0;
+  copies.forEach(function (copy) {
+    if (placed >= 15) return;
     var best = -1;
     for (var ti = 0; ti < 3; ti++) {
       if (teams[ti].length >= 5) continue;
+      var dupInTeam = teams[ti].some(function (c) {
+        return c.id === copy.id;
+      });
+      if (dupInTeam) continue; // 1隊内ユニーク
       if (best === -1 || totals[ti] < totals[best]) best = ti;
     }
-    if (best === -1) return;
+    if (best === -1) return; // 置ける隊なし：別種の繰り上げへ
     teams[best].push(copy);
     totals[best] += copy.score;
+    placed++;
   });
   return teams.map(function (team) {
     team.sort(function (a, b) { return b.score - a.score; });
@@ -5662,18 +5684,26 @@ ctx.ui.renderEmergencyScreen = function renderEmergencyScreen() {
       var mon = ctx.save.MONSTERS[id];
       var monElem = ctx.save.ELEMENT_INFO[mon.element] || {};
       var s = ctx.ui.emergencyMonScore(mon);
+      /* 5列の狭幅でも切れない短縮メタ（例：💧有利／🔥火／🌑闇）。
+         正式な属性名・相性は aria-label 側に残す */
+      var metaShort = ctx.ui.emergencyElementEmoji(mon.element) +
+        (s.mult > 1 ? '有利' : s.mult < 1 ? '不利' : (monElem.label || ""));
+      var metaFormal = (monElem.label || "") + '属性' +
+        (s.mult > 1 ? '・有利' : s.mult < 1 ? '・不利' : '');
       return '<button class="em-assign-slot" type="button" data-em-team="' + ti +
         '" data-em-assign-slot="' + si + '" aria-label="' +
         ctx.ui.escapeHtmlText(prof.teamName) + (si + 1) + '枠目・' +
-        ctx.ui.escapeHtmlText(mon.name) + '。タップで変更">' +
+        ctx.ui.escapeHtmlText(mon.name) + '（' + metaFormal +
+        '）。タップで変更">' +
         '<span class="mon-card em-mon-card" style="--c:' +
         (monElem.color || "#888") + '">' +
         '<img draggable="false" src="' + mon.battleSprite + '" alt="">' +
         '<span class="mc-rarity">' + mon.rarity + '</span>' +
-        '<span class="mc-name">' + ctx.ui.escapeHtmlText(mon.name) +
+        '<span class="mc-name' +
+        (mon.name.length >= 6 ? ' em-name-long' : '') + '">' +
+        ctx.ui.escapeHtmlText(mon.name) +
         '</span></span>' +
-        '<span class="em-assign-slot-meta">' + (monElem.label || "") +
-        '属性' + (s.mult > 1 ? '・有利' : s.mult < 1 ? '・不利' : '') +
+        '<span class="em-assign-slot-meta">' + metaShort +
         '</span></button>';
     }).join("");
     return '<section class="em-team" aria-label="' +
@@ -5719,7 +5749,7 @@ ctx.ui.openEmergencyScreen = function openEmergencyScreen() {
   ctx.ui.renderEmergencyScreen();
   var screen = document.getElementById("emergencyScreen");
   screen.hidden = false;
-  screen.querySelector(".em-card").scrollTop = 0;
+  document.getElementById("emergencyScroll").scrollTop = 0;
   return true;
 };
 ctx.ui.closeEmergencyScreen = function closeEmergencyScreen() {
@@ -5757,7 +5787,12 @@ ctx.ui.renderEmergencyPicker = function renderEmergencyPicker() {
       var s = ctx.ui.emergencyMonScore(mon);
       var remaining = ctx.ui.emergencyEffectiveSpare(id) -
         (usage[id] || 0) + (currentId === id ? 1 : 0);
-      return { id: id, mon: mon, s: s, remaining: remaining };
+      /* 1隊内ユニーク：編集対象と同隊に配属済み（自枠を除く）は
+         選択不可。別隊への配属は余剰上限内で許可する */
+      var sameTeam = currentId !== id &&
+        em.assignments[pick.team].indexOf(id) !== -1;
+      return { id: id, mon: mon, s: s, remaining: remaining,
+               sameTeam: sameTeam };
     })
     .sort(function (a, b) {
       return (b.s.score - a.s.score) || (b.s.atk - a.s.atk) ||
@@ -5766,11 +5801,14 @@ ctx.ui.renderEmergencyPicker = function renderEmergencyPicker() {
   var list = document.getElementById("emergencyPickerList");
   list.innerHTML = candidates.map(function (c) {
     var elem = ctx.save.ELEMENT_INFO[c.mon.element] || {};
-    var disabled = c.remaining <= 0;
+    var disabled = c.remaining <= 0 || c.sameTeam;
     return '<button class="em-pick' + (currentId === c.id ? " current" : "") +
+      (c.sameTeam ? " same-team" : "") +
       '" type="button" data-em-pick="' + c.id + '"' +
       (disabled ? " disabled" : "") + ' aria-label="' +
-      ctx.ui.escapeHtmlText(c.mon.name) + '。余剰残り' +
+      ctx.ui.escapeHtmlText(c.mon.name) +
+      (c.sameTeam ? '。同隊に編成済のため選択できません' : '') +
+      '。余剰残り' +
       Math.max(0, c.remaining) + '体">' +
       '<span class="mon-card em-mon-card" style="--c:' +
       (elem.color || "#888") + '">' +
@@ -5782,7 +5820,10 @@ ctx.ui.renderEmergencyPicker = function renderEmergencyPicker() {
       (c.s.mult > 1 ? '・有利×1.5' : c.s.mult < 1 ? '・不利×0.75' : '') +
       '<br>ATK ' + ctx.battle.fmtNum(c.s.atk) + '／HP ' +
       ctx.battle.fmtNum(c.s.hp) + '<br>余剰残り ' +
-      Math.max(0, c.remaining) + '体</span></button>';
+      Math.max(0, c.remaining) + '体' +
+      (c.sameTeam
+        ? '<br><span class="em-same-team">同隊に編成済</span>' : '') +
+      '</span></button>';
   }).join("") || '<p class="em-picker-note">実所持モンスターがいません</p>';
   list.querySelectorAll("[data-em-pick]").forEach(function (btn) {
     btn.addEventListener("click", function () {

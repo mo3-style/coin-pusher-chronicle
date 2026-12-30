@@ -7248,7 +7248,7 @@
   #ptmCollectSkipBtn:active { transform:translateY(3px) scale(.98);
     filter:brightness(1.1); }
 
-  /* ===== 緊急ミッション Phase 2A（Ver.1.2・2026-12-30-100） =====
+  /* ===== 緊急ミッション Phase 2A（Ver.1.2・2026-12-30-101） =====
      ホーム常駐バナーはティッカー（21px）と入れ替えで固定48px。
      差分27pxはカルーセル高さから引いて縦押し出しゼロを維持する */
   .hm-ticker[hidden] { display:none; }
@@ -7258,11 +7258,11 @@
     max-height:48px; display:flex; align-items:center; gap:7px;
     padding:4px 10px; cursor:pointer; font-family:inherit; text-align:left;
     color:#fff; border-radius:12px; border:2.5px solid #ffd75e;
-    background:linear-gradient(180deg,#8a1212,#5c0a0a 55%,#3d0606);
+    background:linear-gradient(100deg,#a31616,#6d0d0d 55%,#3d0606);
     box-shadow:0 4px 0 #2a0404, 0 10px 20px rgba(0,0,0,.6),
       inset 0 1px 0 rgba(255,255,255,.45);
     touch-action:manipulation; }
-  .hm-emergency-banner[hidden] { display:none; }
+  .hm-emergency-banner[hidden] { display:none !important; }
   .hm-emergency-banner:active { transform:translateY(2px) scale(.99);
     filter:brightness(1.15); }
   .em-banner-tag { flex:none; padding:2px 8px; border-radius:99px;
@@ -7275,8 +7275,10 @@
   .em-banner-sub { flex:none; font-size:11.5px; font-weight:800;
     color:#ffe9a8; white-space:nowrap;
     font-variant-numeric:tabular-nums; }
-  .em-banner-go { flex:none; font-size:12.5px; font-weight:900;
-    color:#ffd75e; white-space:nowrap; }
+  .em-banner-go { flex:none; padding:3px 9px; border-radius:99px;
+    font-size:12.5px; font-weight:900; color:#ffe9a8; white-space:nowrap;
+    background:rgba(255,215,94,.18);
+    border:1.5px solid rgba(255,215,94,.8); }
   @media (max-width:380px) {
     .em-banner-main { font-size:13px; }
     .em-banner-sub { display:none; }
@@ -7284,22 +7286,36 @@
 
   /* 作戦画面オーバーレイ（ホーム36・下部ナビ39・メニュー40より
      前面、タイトル44・スリープ46・合言葉48より背面の z42） */
+  /* 背高オーバーレイは中央寄せ＋単一スクロールにしない（上端が
+     画面外へはみ出してタイトル・×が消えるため）。flex 配置＋
+     safe-area でヘッダー／フッターを固定し、中央 .em-scroll
+     のみ縦スクロールさせる */
   #emergencyScreen { position:fixed; inset:0; z-index:42;
-    display:grid; place-items:center; background:rgba(8,5,3,.72);
+    display:flex; justify-content:center; align-items:stretch;
+    box-sizing:border-box; background:rgba(8,5,3,.72);
     backdrop-filter:blur(3px);
-    padding:12px 10px max(12px, env(safe-area-inset-bottom, 0px),
-      var(--bottom-padding, 0px)); }
+    padding:max(10px, env(safe-area-inset-top, 0px)) 10px
+      max(10px, env(safe-area-inset-bottom, 0px),
+        var(--bottom-padding, 0px)); }
   #emergencyScreen[hidden] { display:none; }
-  .em-card { width:min(520px, 100%); max-height:100%; overflow-y:auto;
-    overflow-x:hidden; box-sizing:border-box; border-radius:18px;
-    padding:14px 12px 16px; color:#f3e5c3;
+  .em-card { display:flex; flex-direction:column;
+    width:min(520px, 100%); max-height:100%; min-height:0;
+    overflow:hidden; box-sizing:border-box; border-radius:18px;
+    padding:0; color:#f3e5c3;
     background:linear-gradient(180deg,#3a1408,#24160d 34%,#180d06);
     border:3px solid #d4a84f;
     box-shadow:0 22px 60px rgba(0,0,0,.7),
-      inset 0 1px 0 rgba(255,240,200,.4);
+      inset 0 1px 0 rgba(255,240,200,.4); }
+  .em-head { flex:none; display:flex; align-items:center; gap:8px;
+    padding:14px 12px 10px; }
+  .em-scroll { flex:1 1 auto; min-height:0; overflow-y:auto;
+    overflow-x:hidden; padding:0 12px 12px; box-sizing:border-box;
     scrollbar-width:none; -webkit-overflow-scrolling:touch; }
-  .em-card::-webkit-scrollbar { display:none; }
-  .em-head { display:flex; align-items:center; gap:8px; }
+  .em-scroll::-webkit-scrollbar { display:none; }
+  .em-foot { flex:none; padding:10px 12px 14px;
+    border-top:1.5px solid rgba(212,168,79,.45);
+    background:rgba(8,5,3,.35); }
+  .em-foot .em-sortie { margin-top:0; }
   .em-head h2 { flex:1; margin:0; font-size:19px; font-weight:900;
     letter-spacing:.04em; color:#ffe082;
     text-shadow:0 2px 0 rgba(0,0,0,.85); }
@@ -7379,7 +7395,11 @@
     flex-direction:column; gap:3px; touch-action:manipulation; }
   .em-assign-slot:active .em-mon-card { transform:scale(.95); }
   .em-mon-card { border-width:2.5px; }
-  .em-assign-slot-meta { font-size:10px; font-weight:800; color:#ffe9a8;
+  /* 5列カード（SE幅で約57px）：名前10px・6文字以上9pxで切れ防止 */
+  .em-mon-card .mc-name { font-size:10px; letter-spacing:-.02em;
+    padding:0 1px; }
+  .em-mon-card .mc-name.em-name-long { font-size:9px; }
+  .em-assign-slot-meta { font-size:10.5px; font-weight:800; color:#ffe9a8;
     text-align:center; white-space:nowrap; overflow:hidden;
     text-overflow:ellipsis; }
   .em-assign-slot.empty { aspect-ratio:1; align-items:center;
@@ -7410,6 +7430,7 @@
     flex-direction:column; gap:3px; touch-action:manipulation; }
   .em-pick:disabled { opacity:.42; cursor:default;
     filter:grayscale(.7); }
+  .em-pick-meta .em-same-team { color:#ffd75e; font-weight:900; }
   .em-pick.current .em-mon-card { border-color:#ffe95e;
     box-shadow:0 0 0 2.5px #fff3d0, 0 0 14px rgba(255,215,94,.9); }
   .em-pick-meta { font-size:10px; font-weight:800; line-height:1.45;
