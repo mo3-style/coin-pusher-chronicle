@@ -8066,11 +8066,20 @@
   #emergencyPartBreakNotice[hidden] { display:none; }
   #emergencyPartBreakNotice.show { opacity:1;
     transform:translateX(-50%) translateY(0) scale(1); }
-  /* 緊急CLEAR山積み鑑賞後の暗転フェード（約0.35秒）。
-     リザルトz44より下、見出し・盤面より上で滑らかに落とす */
-  #finishDark.emergency-clear-fade { z-index:39;
-    transition-duration:.35s; }
+  /* 緊急CLEAR完全暗転（Ver.-110）：盤面・ボス・見出し・下段
+     カード・HPバーまで全画面を純黒#000で覆う。リザルトz44／
+     交換所z45より一時的に上のz46に置き、黒100%ホールドの裏で
+     リザルトを準備してから黒幕だけを明ける。明け完了・次戦・
+     ホーム・リセットではクラスを外しpointer-events:noneへ戻す。 */
+  #finishDark.emergency-clear-black { position:fixed; inset:0;
+    z-index:46; background:#000; pointer-events:auto;
+    transition:opacity .48s ease; }
+  #finishDark.emergency-clear-black.show { opacity:1; }
+  #finishDark.emergency-clear-black.emergency-clear-reveal {
+    transition-duration:.28s; }
   @media (prefers-reduced-motion: reduce) {
     #emergencyPartBreakNotice { transition:none; }
-    #finishDark.emergency-clear-fade { transition-duration:.01s; }
+    #finishDark.emergency-clear-black,
+    #finishDark.emergency-clear-black.emergency-clear-reveal {
+      transition-duration:.01s; }
   }

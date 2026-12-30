@@ -90,13 +90,29 @@ function clearEmergencyClearNoise() {
     ctx.battle.hideEmergencyPartBreakNotice();
   }
 };
-/* 緊急CLEAR暗転フェードの解除：リザルト遷移後・次戦・リセット・
-   ホーム復帰の全経路で呼び、暗転と専用クラスを残さない */
+/* 緊急CLEAR演出の直列タイマー（Ver.-110）：シャワー開始から
+   暗転開始まで3.30秒（着地した山積みを約1.4〜1.5秒鑑賞）→
+   純黒フェードアウト0.48秒→黒100%ホールド0.25秒（裏で
+   リザルトDOM準備・盤面掃除・プッシャー固定解除）→
+   リザルト上の黒幕を0.28秒で明ける。 */
+ctx.battle.EMERGENCY_CLEAR_TIMING = {
+  rainToDarkMs: 3300,
+  fadeOutMs: 480,
+  blackHoldMs: 250,
+  revealMs: 280
+};
+/* 緊急CLEAR完全暗転の解除：リザルト明け完了・次戦・リセット・
+   ホーム復帰・リタイアの全経路で呼び、黒幕クラス・不透明度・
+   pointer-eventsを残さない（フェイルセーフ） */
 ctx.battle.clearEmergencyClearFade =
 function clearEmergencyClearFade() {
   if (typeof document === "undefined") return;
   var fd = document.getElementById("finishDark");
-  if (fd) fd.classList.remove("show", "emergency-clear-fade");
+  if (!fd) return;
+  fd.classList.remove("show", "emergency-clear-fade",
+    "emergency-clear-black", "emergency-clear-reveal");
+  fd.style.opacity = "";
+  fd.style.pointerEvents = "";
 };
 /* 大ボス数値（data.js EMERGENCY_RAID 一元管理・k=lv-1）。
    hpMult は検証タブ Phase 2B フック（メモリのみ・既定1） */
@@ -5482,6 +5498,7 @@ ctx.battle.finishRaid = function finishRaid(mode, result) {
   var body = ctx.state.enemies[1];
   if (result !== "win" && body && body.hp <= 0) result = "win";
   session.finished = true;
+  ctx.battle.clearEmergencyClearFade(); // 敗北・リタイア含め黒幕残留なし
   session.phase = "finished";
   session.result = result;
   session.clearCollectionBlocked = result === "win";
@@ -5541,31 +5558,48 @@ ctx.battle.finishRaid = function finishRaid(mode, result) {
   var showResult = function () {
     if (gen !== ctx.state.battleGeneration) return;
     ctx.battle.absorbEmergencyReward(session);
-    if (result === "win") ctx.phys.releaseClearPusherHold(false);
     if (typeof ctx.ui.showEmergencyResult === "function") {
       ctx.ui.showEmergencyResult(session, result);
     }
-    /* リザルト（z44）の背後で暗転をフェードアウトし、遷移後も
-       オーバーレイを残さない */
-    ctx.battle.battleLater(function () {
-      if (gen === ctx.state.battleGeneration) {
-        ctx.battle.clearEmergencyClearFade();
-      }
-    }, 80, true);
+    ctx.battle.clearEmergencyClearFade();
+  };
+  /* 勝利時だけ、完全暗転（黒100%）の裏でリザルトDOMを準備する。
+     ここへ入る時点でフェードアウト0.48秒が完了しているため、
+     リザルトが暗転前に先行表示されることはない。盤面掃除と
+     プッシャー最奥固定解除も真っ暗な間に済ませる。 */
+  var prepareWinResultBehindBlack = function () {
+    if (gen !== ctx.state.battleGeneration) return false;
+    ctx.battle.hideBattleBanner();
+    ctx.battle.stopClearSparkles(true);
+    ctx.battle.absorbEmergencyReward(session);
+    if (typeof ctx.phys.clearBoardBodiesForClear === "function") {
+      ctx.phys.clearBoardBodiesForClear();
+    }
+    ctx.phys.releaseClearPusherHold(false);
+    if (typeof ctx.ui.showEmergencyResult === "function") {
+      ctx.ui.showEmergencyResult(session, result);
+    }
+    return true;
   };
   if (result === "win") {
     /* 見出しは最初から上部へ置き、盤面中央を隠さない。
        最奥到達後に翠龍貨を約0.8〜1.1秒雨のように降らせ、
-       山積み鑑賞を含め全体約2.6秒で、最後の約0.35秒を
-       暗転フェードアウトにして専用リザルトへ移る。 */
+       シャワー開始から3.30秒（山積み鑑賞約1.4〜1.5秒）で
+       純黒フェードアウトへ入る。0.48秒で黒100%→0.25秒
+       ホールド（裏でリザルト準備）→0.28秒で明ける直列遷移。 */
     ctx.state.targetEnemy = -1;
     ctx.battle.updateTargetMarker(-1);
     ctx.battle.pvSyncRaidHud();
     ctx.audio.fadeOutBgm(250);
     ctx.audio.preloadClearBgm();
     ctx.battle.spawnFinishFlash(1);
+    var rainStartDelayMs = Math.round(clearHoldSec * 1000) + 50;
+    var clearTiming = ctx.battle.EMERGENCY_CLEAR_TIMING;
+    session.clearRainStartDelayMs = rainStartDelayMs;
+    session.clearDarkStartDelayMs =
+      rainStartDelayMs + clearTiming.rainToDarkMs;
     ctx.battle.startEmergencyRewardRain(session, gen,
-      Math.round(clearHoldSec * 1000) + 50);
+      rainStartDelayMs);
     ctx.battle.battleLater(function () {
       if (gen !== ctx.state.battleGeneration) return;
       if (!ctx.audio.playSample("se10", 1.0)) {
@@ -5583,13 +5617,33 @@ ctx.battle.finishRaid = function finishRaid(mode, result) {
       if (banner) banner.classList.add("bb-fading");
       ctx.battle.stopClearSparkles(false);
       var fd = document.getElementById("finishDark");
-      if (fd) fd.classList.add("show", "emergency-clear-fade");
-    }, 2250, true);
-    ctx.battle.battleLater(function () {
-      if (gen !== ctx.state.battleGeneration) return;
-      ctx.battle.hideBattleBanner();
-      showResult();
-    }, 2600, true);
+      if (fd) {
+        fd.classList.remove("emergency-clear-reveal");
+        fd.classList.add("emergency-clear-black");
+        void fd.offsetWidth; // opacity 0から0.48秒で純黒へ
+        fd.classList.add("show");
+      }
+      /* フェードアウト完了（黒100%）後にだけ準備へ進む */
+      ctx.battle.battleLater(function () {
+        if (gen !== ctx.state.battleGeneration) return;
+        if (!prepareWinResultBehindBlack()) return;
+        /* 黒100%ホールド：透けゼロのまま一呼吸置く */
+        ctx.battle.battleLater(function () {
+          if (gen !== ctx.state.battleGeneration) return;
+          var veil = document.getElementById("finishDark");
+          if (veil) {
+            veil.classList.add("emergency-clear-reveal");
+            void veil.offsetWidth; // 0.28秒へ切替えてから明ける
+            veil.classList.remove("show");
+          }
+          ctx.battle.battleLater(function () {
+            if (gen === ctx.state.battleGeneration) {
+              ctx.battle.clearEmergencyClearFade();
+            }
+          }, clearTiming.revealMs, true);
+        }, clearTiming.blackHoldMs, true);
+      }, clearTiming.fadeOutMs, true);
+    }, session.clearDarkStartDelayMs, true);
   } else {
     ctx.audio.fadeOutBgm(250);
     ctx.audio.preloadClearBgm();
@@ -5918,7 +5972,9 @@ ctx.battle.resetBattle = function resetBattle(keepBgm) {
   ctx.state.maxCombo = 0;
   var fd = document.getElementById("finishDark");
   if (fd) fd.classList.remove("show", "fast", "pv-instant",
-    "emergency-clear-fade"); // 暗転オーバーレイを消す
+    "emergency-clear-fade", "emergency-clear-black",
+    "emergency-clear-reveal"); // 暗転オーバーレイを消す
+  if (fd) { fd.style.opacity = ""; fd.style.pointerEvents = ""; }
   ctx.battle.hideEmergencyPartBreakNotice();
   ctx.state.playerHp = ctx.save.PLAYER_MAX_HP;
   ctx.battle.updatePlayerHp();
