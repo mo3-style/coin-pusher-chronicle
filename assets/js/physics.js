@@ -1665,6 +1665,11 @@ function generateContacts() {
   gridUsed.length = 0;
   for (i = 0; i < bodies.length; i++) {
     var sb = bodies[i];
+    /* Ver.-95：回収確定（counted）ボディはゴースト化し、接触生成・
+       支え・障害物・多体衝突の対象から即座に除外する。受け皿で
+       後続をせき止めるダム化・山積み・密集処理落ちの根治。見た目は
+       syncMeshes の軽量重力落下＋沈み込みのみ（物理位置は凍結） */
+    if (sb.counted) { sb._supported = false; sb._overlap = 0; sb._pushedByFront = false; sb._coinPressed = false; continue; }
     sb._supported = false;
     sb._overlap = 0;
     sb._pushedByFront = false;
@@ -1694,6 +1699,7 @@ function generateContacts() {
   // 台との接触
   for (i = 0; i < bodies.length; i++) {
     a = bodies[i];
+    if (a.counted) continue; // Ver.-95：ゴーストは台・受け皿とも接触しない
     if (a.dropping || a.shelfDrop || (a.magnetMember || a.ponHop)) continue; // 落下中・磁力吸着中は接触を作らない
     if (a.asleep) {
       if (a.sideFallen) continue; // 横落ちして着地したコインは回収までそのまま
@@ -1783,7 +1789,7 @@ function generateContacts() {
   // コイン同士（近傍グリッド）
   for (i = 0; i < bodies.length; i++) {
     a = bodies[i];
-    if (a.kind !== "coin" || a.dropping || a.shelfDrop) continue;
+    if (a.kind !== "coin" || a.counted || a.dropping || a.shelfDrop) continue;
     for (var gx = -1; gx <= 1; gx++)
     for (var gy = -1; gy <= 1; gy++)
     for (var gz = -1; gz <= 1; gz++) {
@@ -1798,7 +1804,7 @@ function generateContacts() {
   // 箱が相手のペア（箱は最大5個なので総当たり）
   for (i = 0; i < bodies.length; i++) {
     a = bodies[i];
-    if (a.kind !== "box" || a.dropping || a.shelfDrop) continue;
+    if (a.kind !== "box" || a.counted || a.dropping || a.shelfDrop) continue;
     for (j = 0; j < bodies.length; j++) {
       if (j === i) continue;
       b = bodies[j];
@@ -1811,7 +1817,7 @@ function generateContacts() {
   // 相手のサンプル点×球の両方向で接触を作り、山に押されて転がる
   for (i = 0; i < bodies.length; i++) {
     a = bodies[i];
-    if (a.kind !== "ball" || a.dropping || a.shelfDrop) continue;
+    if (a.kind !== "ball" || a.counted || a.dropping || a.shelfDrop) continue;
     for (j = 0; j < bodies.length; j++) {
       if (j === i) continue;
       b = bodies[j];
@@ -1847,6 +1853,7 @@ function measurePairPen(a, b, ai, bi) {
 }
 function processPair(i, j) {
   var a = bodies[i], b = bodies[j];
+  if (a.counted || b.counted) return; // Ver.-95：ゴーストは押し合いも支えもしない
   if (a.dropping || b.dropping || a.shelfDrop || b.shelfDrop ||
       (a.magnetMember || a.ponHop) || (b.magnetMember || b.ponHop)) return; // 落下中・磁力吸着中は押し合いもしない
   var ddx=a.p[0]-b.p[0], ddy=a.p[1]-b.p[1], ddz=a.p[2]-b.p[2];
@@ -2131,7 +2138,7 @@ function dropSupport(b) {
   }
   for (var i = 0; i < bodies.length; i++) {
     var o = bodies[i];
-    if (o === b || (o.magnetMember || o.ponHop)) continue;
+    if (o === b || o.counted || (o.magnetMember || o.ponHop)) continue; // Ver.-95：ゴーストは支えにならない
     var dx = b.p[0] - o.p[0], dz = b.p[2] - o.p[2];
     var limit = o.kind === "coin" ? 0.98 : o.kind === "ball" ? 1.05 : 0.88;
     if (dx*dx + dz*dz > limit*limit) continue;
@@ -2178,7 +2185,7 @@ function landDropping(b) {
         if (impactS > 1.2) impactQueue.push(Math.min(impactS, 3.2));
         for (var wi = 0; wi < bodies.length; wi++) {
           var wo = bodies[wi];
-          if (wo === b || wo.dropping) continue;
+          if (wo === b || wo.counted || wo.dropping) continue; // Ver.-95：ゴーストは起こさない
           var wdx = b.p[0]-wo.p[0], wdy = b.p[1]-wo.p[1], wdz = b.p[2]-wo.p[2];
           if (wdx*wdx + wdy*wdy + wdz*wdz < 1.7) { wo.asleep = false; wo.sleepT = 0; }
         }
@@ -2201,7 +2208,7 @@ function landDropping(b) {
   if (impact > 1.2) impactQueue.push(impact); // 着地の「チャリン」
   for (var i = 0; i < bodies.length; i++) {   // 着地の衝撃で周りの山を起こす
     var o = bodies[i];
-    if (o === b || o.dropping) continue;
+    if (o === b || o.counted || o.dropping) continue; // Ver.-95：ゴーストは起こさない
     var dx = b.p[0]-o.p[0], dy = b.p[1]-o.p[1], dz = b.p[2]-o.p[2];
     if (dx*dx + dy*dy + dz*dz < 1.7) { o.asleep = false; o.sleepT = 0; }
   }
@@ -2240,7 +2247,7 @@ function shelfSupport(b) {
   }
   for (var i = 0; i < bodies.length; i++) {
     var o = bodies[i];
-    if (o === b || (o.magnetMember || o.ponHop) || o.dropping || o.shelfDrop) continue;
+    if (o === b || o.counted || (o.magnetMember || o.ponHop) || o.dropping || o.shelfDrop) continue; // Ver.-95：ゴーストは支え・障害物にならない
     if (o.p[2] < front + 0.05 && o.p[1] > shelfTop() - 0.30) continue; // プッシャー上のもの
     var dx = b.p[0] - o.p[0], dz = b.p[2] - o.p[2];
     var limit = o.kind === "coin" ? 0.98 : o.kind === "ball" ? 1.05 : 0.88;
@@ -2258,7 +2265,7 @@ function highSupportAhead(b) {
   var front = pusherFrontZ();
   for (var i = 0; i < bodies.length; i++) {
     var o = bodies[i];
-    if (o === b || (o.magnetMember || o.ponHop) || o.dropping || o.shelfDrop) continue;
+    if (o === b || o.counted || (o.magnetMember || o.ponHop) || o.dropping || o.shelfDrop) continue; // Ver.-95：ゴーストは支え・障害物にならない
     if (o.p[2] < front + 0.05 && o.p[1] > shelfTop() - 0.30) continue; // プッシャー上のもの
     var dx = b.p[0] - o.p[0], dz = (b.p[2] + 0.35) - o.p[2];
     var limit = o.kind === "coin" ? 0.98 : o.kind === "ball" ? 1.05 : 0.88;
@@ -2272,7 +2279,7 @@ function updateShelfDropTriggers() {
   var front = pusherFrontZ();
   for (var i = 0; i < bodies.length; i++) {
     var b = bodies[i];
-    if (b.kind !== "coin" || b.dropping || b.shelfDrop || (b.magnetMember || b.ponHop)) continue;
+    if (b.kind !== "coin" || b.counted || b.dropping || b.shelfDrop || (b.magnetMember || b.ponHop)) continue;
     if (b.initialUpper && upperGuardActive()) continue; // 無操作中は上段初期コインを落下遷移させない
     if (state.simTime < b.taipanFlyUntil) continue; // 台パンで放物線を描いている間は専用落下に切り替えない
     var flat = Math.abs(coinAxisY(b)) > 0.72;
@@ -2317,7 +2324,7 @@ function frontObstructed(b) {
   var h = P.thick/2;
   for (var i = 0; i < bodies.length; i++) {
     var o = bodies[i];
-    if (o === b || (o.magnetMember || o.ponHop) || o.dropping || o.shelfDrop) continue; // 先に落ちているものは邪魔にならない
+    if (o === b || o.counted || (o.magnetMember || o.ponHop) || o.dropping || o.shelfDrop) continue; // 先に落ちているもの・ゴーストは邪魔にならない（Ver.-95）
     // コインは、はっきり前にいる場合だけ邪魔とみなす（横に並んだコインや
     // 上に乗ったコインで止めると、縁で傾き始めて一回転してしまう）。
     // 箱は大きいので、横に並んでいても進路を塞ぐものとして扱う。
@@ -2365,7 +2372,7 @@ function updateFrontDropTriggers() {
 function sideObstructed(b, sgn) {
   for (var i = 0; i < bodies.length; i++) {
     var o = bodies[i];
-    if (o === b || (o.magnetMember || o.ponHop) || o.dropping || o.shelfDrop) continue;
+    if (o === b || o.counted || (o.magnetMember || o.ponHop) || o.dropping || o.shelfDrop) continue; // Ver.-95：ゴーストは障害物にならない
     if (o.kind === "coin" && (o.p[0] - b.p[0]) * sgn < 0.12) continue;
     if ((o.p[0] - b.p[0]) * sgn < -0.20) continue;
     if (Math.abs(o.p[2] - b.p[2]) > 0.85) continue;
@@ -2484,7 +2491,7 @@ function advanceShelfDrop(b, dt) {
   if (impact > 1.2) impactQueue.push(impact); // 着地の「チャリン」
   for (var j = 0; j < bodies.length; j++) {   // 着地の衝撃で周りの山を起こす
     var o = bodies[j];
-    if (o === b || o.dropping || o.shelfDrop) continue;
+    if (o === b || o.counted || o.dropping || o.shelfDrop) continue; // Ver.-95：ゴーストは起こさない
     var dx = b.p[0]-o.p[0], dy = b.p[1]-o.p[1], dz = b.p[2]-o.p[2];
     if (dx*dx + dy*dy + dz*dz < 1.7) { o.asleep = false; o.sleepT = 0; }
   }
@@ -2512,6 +2519,7 @@ function stepPhysics(dt) {
   for (i = 0; i < bodies.length; i++) {
     b = bodies[i];
     b.pv[0]=0; b.pv[1]=0; b.pv[2]=0; b.pw[0]=0; b.pw[1]=0; b.pw[2]=0;
+    if (b.counted) continue; // Ver.-95：ゴーストは重力・慣性も受けず物理位置を凍結（見た目落下はsyncMeshes）
     if ((b.magnetMember || b.ponHop)) continue; // 磁力吸着中は個別物理を止め、コアに相対固定
     if (b.initialUpper && upperGuardActive()) { updateInvIWorld(b); continue; } // ガード中は重力・慣性を効かせない
     // 盤面一掃の押し出し中は眠った残存物も起こして加速補正を効かせる
@@ -2585,6 +2593,7 @@ function stepPhysics(dt) {
   pinInitialUpper(); // ソルバの押し戻しでもガード中の上段初期コインは動かさない
   for (i = 0; i < bodies.length; i++) {
     b = bodies[i];
+    if (b.counted) continue; // Ver.-95：ゴーストは位置・姿勢・スリープ判定とも凍結
     if (b.initialUpper && upperGuardActive()) continue; // 位置はプッシャーと一体（pinInitialUpper）
     if ((b.magnetMember || b.ponHop)) continue; // 位置は磁力コアと一体（pinMagnetMembers）
     if (b.asleep) continue;
@@ -4522,12 +4531,41 @@ function syncMeshes(nowMs) {
   nowMs = nowMs || performance.now(); // カットイン中は停止時刻で凍結する
   for (var i = 0; i < bodies.length; i++) {
     var b = bodies[i];
-    var sinkY = 0;
-    if (b.counted && b.countedAt && !b.shelfDrop) {
-      // ポケット底に着地したコイン／Boxは、下部カードの上端（裏側）へ
-      // 吸い込まれるように沈んで消える。空中で消えることはない
-      var sinkStart = b.countedAt + (b.kind === "box" ? 680 : b.kind === "ball" ? 620 : 500);
-      var sp = Math.min(1, Math.max(0, (nowMs - sinkStart) / 620));
+    var sinkY = 0, ghostX = 0, ghostY = 0;
+    if (b.counted && b.countedAt) {
+      /* Ver.-95 ゴースト見た目：物理位置（b.p）は counted 瞬間で凍結し、
+         mesh だけが他ボディと干渉しない軽量重力落下で受け皿上面
+         （y=-1.41）へ落ち切り、そのまま沈み込んで消える。counted
+         判定（銀コイン y<-0.2 等）は受け皿上面より上で発生するため
+         空中停止させない。沈み込み開始は銀コイン等250ms／BOX300ms／
+         珠350ms、沈み込み550/500/500msで removeAt（800/800/850ms）
+         と一致させる。時刻は countedAt 基準のため歯車メニュー・
+         カットイン・スリープの停止／再開ずらし（3点セット）で
+         そのまま凍結・再開する。盤面上（フィニッシュ強制回収等、
+         ポケット外）の counted は落下させず沈み込みのみ */
+      var ageMs = Math.max(0, nowMs - b.countedAt);
+      if (b.p[2] > FLOOR_FRONT - 0.20 && b.p[1] < 0.60) {
+        var restY = -1.41 + (b.kind === "ball" ? BALL_R
+          : b.kind === "box" ? b.half[1] : P.thick / 2);
+        var dropH = Math.max(0, b.p[1] - restY);
+        var v0 = Math.max(-6, Math.min(0, b.v[1] || 0)); // counted時の落下初速を引き継ぐ
+        var tSec = ageMs / 1000;
+        var fallen = Math.min(dropH, -v0 * tSec + 12 * tSec * tSec); // g=24の軽量重力
+        ghostY = -fallen;
+        if (b.kind === "coin") {
+          /* 銀コインのみ微小横バラけ±0.15〜0.25（id由来の決定論的
+             ハッシュ。レーン判定・報酬は確定済みで影響なし）。
+             珠・BOX・結晶・ボムは対象外。両脇ガード内へクランプ */
+          var hsh = (b.id * 1103515245 + 12345) >>> 0;
+          var mag = 0.15 + ((hsh >>> 8) % 101) / 1000;
+          var prog = dropH > 0.01 ? fallen / dropH : Math.min(1, ageMs / 250);
+          var targetX = b.p[0] + ((hsh & 1) ? mag : -mag) * prog;
+          ghostX = Math.max(-2.55, Math.min(2.55, targetX)) - b.p[0];
+        }
+      }
+      var sinkDelay = b.kind === "ball" ? 350 : b.kind === "box" ? 300 : 250;
+      var sinkDur = b.kind === "coin" ? 550 : 500;
+      var sp = Math.min(1, Math.max(0, (ageMs - sinkDelay) / sinkDur));
       sinkY = -0.95 * sp * sp;
     }
     // 開幕セットアップ：最終位置へ上空から落下する見た目（物理は確定済み）
@@ -4540,7 +4578,7 @@ function syncMeshes(nowMs) {
         if (fallP < 1) fallY = b.openingFall.dropH * (1 - fallP * fallP); // 重力落下
       }
     }
-    b.mesh.position.set(b.p[0], b.p[1] + sinkY + fallY, b.p[2]);
+    b.mesh.position.set(b.p[0] + ghostX, b.p[1] + ghostY + sinkY + fallY, b.p[2]);
     b.mesh.quaternion.set(b.q[0], b.q[1], b.q[2], b.q[3]);
     if (fallP >= 0 && fallP < 1) { // 落下中だけ軽く揺れて、着地でピタッと整列する
       if (b.kind === "coin") b.mesh.rotateX(Math.sin(fallP * Math.PI * 2) * 0.16 * (1 - fallP));

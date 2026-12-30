@@ -749,13 +749,14 @@ ctx.battle.dropCoin = function dropCoin(x, isBonus, origin) {
      全スキル発動をロック。システム側のボーナス・スキル自動
      ドロップ（isBonus）は従来通り降る */
   if (!isBonus && ctx.battle.enemyAttackLockActive()) return false;
-  var coinCount = ctx.phys.bodies.filter(function (b) { return b.kind === "coin"; }).length;
+  /* Ver.-95：countedゴーストはMAX_COINS(160)枠を消費せず投入を妨げない */
+  var coinCount = ctx.phys.bodies.filter(function (b) { return b.kind === "coin" && !b.counted; }).length;
   if (coinCount + ctx.state.pendingRainCoins >= ctx.phys.MAX_COINS) {
     // 上限：いちばん古くて眠っているコインを静かに回収
     var victim = null;
     for (var i = 0; i < ctx.phys.bodies.length; i++) {
       var b = ctx.phys.bodies[i];
-      if (b.kind === "coin" && b.asleep && b.p[1] < 1.2) { victim = b; break; }
+      if (b.kind === "coin" && !b.counted && !b.sideFallen && b.asleep && b.p[1] < 1.2) { victim = b; break; }
     }
     if (!victim) return false;
     ctx.phys.scene.remove(victim.mesh);
@@ -3296,6 +3297,14 @@ ctx.battle.pauseForMenu = function pauseForMenu() {
 
 ctx.battle.resumeFromMenu = function resumeFromMenu(dur) {
   if (dur > 0) {
+    /* Ver.-95：歯車メニュー中は fxNow 凍結でゴースト見た目も止まるため、
+       再開時に countedAt／removeAt を停止分ずらして落下・沈み込み・
+       削除を残り時間から再開する（カットイン・スリープと同方式の
+       3点セット。従来は再開時に沈み込みが跳んで即削除されていた） */
+    ctx.phys.bodies.forEach(function (b) {
+      if (b.countedAt) b.countedAt += dur;
+      if (b.removeAt) b.removeAt += dur;
+    });
     /* 開幕がメニュー開放中に再開されていない場合だけ落下位置をずらす
        （スリープ復帰で開幕を再生し直した場合は新しい開始時刻が正） */
     if ((ctx.state.openingStartedAt || 0) === (ctx.state.menuOpeningStartedAt || 0)) {
@@ -5738,9 +5747,10 @@ ctx.battle.collectRemainingForFinish = function collectRemainingForFinish() {
     }
     if (b.counted || b.sideFallen) return;
     b.counted = true; b.countedAt = nowMs;
-    b.removeAt = nowMs + 1280;
+    b.removeAt = nowMs + 800; // Ver.-95：ゴースト化に合わせ1280→800ms
     b.asleep = false; b.sleepT = 0;
-    if (b.v[2] < 3.0) b.v[2] = 3.0; // 暗転中に手前へ流れ込む見た目にする
+    /* Ver.-95：counted後は物理凍結のため手前流れ込み速度は不要。
+       盤面上の強制回収分は syncMeshes で沈み込みのみ再生する */
     var lane = ctx.phys.laneIndexAt(Math.max(-2.75, Math.min(2.75, b.p[0])));
     if (b.kind === "ball") {
       /* タイムアウト強制回収でもボールはGET扱い（GET!!表示・保持数
@@ -7546,7 +7556,7 @@ ctx.battle.convertGimmickInPlace = function convertGimmickInPlace(lane, magma, p
   });
   var born = [];
   var coinCount = ctx.phys.bodies.filter(function (x) {
-    return x.kind === "coin";
+    return x.kind === "coin" && !x.counted; // Ver.-95：ゴーストは160枠外
   }).length;
   targets.forEach(function (t) {
     var bx = t.p[0], by = Math.max(t.p[1], 0.35), bz = t.p[2];
@@ -8204,7 +8214,7 @@ ctx.battle.collectFallen = function collectFallen() {
          Math.abs(b.p[0]) > 3.55);
       if (ballGot) {
         b.counted = true; b.countedAt = performance.now();
-        b.removeAt = b.countedAt + 1250;
+        b.removeAt = b.countedAt + 850; // Ver.-95：珠もゴースト化し1250→850ms（落下＋沈み込み）
         ctx.state.heldBallColors.push(b.ballColor);
         ctx.battle.updateBallHud(true);
         var laneB = ctx.phys.laneIndexAt(b.p[0]);
@@ -8237,7 +8247,7 @@ ctx.battle.collectFallen = function collectFallen() {
       // ポケットへ落ち切る前に消えないよう、回収は落下完了後まで待つ。
       // 着地後はカード上端へ吸い込まれるように沈んでから消える（syncMeshes）
       b.counted = true; b.countedAt = performance.now();
-      b.removeAt = b.countedAt + 1280;
+      b.removeAt = b.countedAt + 800; // Ver.-95：即物理除外ゴースト化＋見た目落下・沈み込みで1280→800ms
       var lane = ctx.phys.laneIndexAt(b.p[0]); // 落ちた横位置でレーンを判定
       if (b.isCrystal) ctx.battle.onCrystalFallen(lane); // 結晶を手前へ＝獲得+1（PTM専用）
       else if (b.isSporePod) ctx.battle.sporeBurst(b, lane); // 胞子ポッド破裂（ストック+1）
@@ -8505,7 +8515,12 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
        珠ドロップ強制はメモリ保持のみで保存しない） */
     ballChance: ctx.save.BALL_DEFAULTS.chance,
     ballRedRate: ctx.save.BALL_DEFAULTS.redRate,
-    bodies: opening ? [] : ctx.phys.bodies.map(function (b) {
+    /* Ver.-95：countedゴーストは報酬計上済みのためスリープ保存へ
+       含めず、復元へ混入させない（旧保存に残る counted は復元側で
+       ゴーストとして安全に消える） */
+    bodies: opening ? [] : ctx.phys.bodies.filter(function (b) {
+      return !b.counted;
+    }).map(function (b) {
       /* 獄炎引力球体塊のメンバーは回転した球面姿勢ではなく解除用
          スロット姿勢で保存する（磁力は復元せず、めり込み・吹き飛び
          なしに個別アイテムとして再開。生きている塊は解除しない） */
