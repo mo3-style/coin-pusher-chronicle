@@ -2072,6 +2072,12 @@ ctx.ui.switchPartyPreset = function switchPartyPreset(slot, confirmed) {
   var refill = (typeof ctx.ptm.ptmNormalizeSubParties === "function")
     ? ctx.ptm.ptmNormalizeSubParties({ autoRefill: true })
     : { refilled: 0, emptied: 0 };
+  /* 枠切替確定後：緊急配属を新確定編成基準で再正規化する
+     （Ver.-103）。persistSave 内の正規化より先に呼び、空枠化
+     件数を通知用に捕捉する。ドラフト段階では呼ばない */
+  if (typeof ctx.ui.reconcileEmergencyAssignments === "function") {
+    ctx.ui.reconcileEmergencyAssignments();
+  }
   ctx.save.persistSave(); // DEV中は既存遮断でメモリのみ
   ctx.ui.renderPartyScreen();
   ctx.ui.updateMenuActionButtons();
@@ -2106,6 +2112,12 @@ ctx.ui.saveDraftParty = function saveDraftParty() {
   var refill = (typeof ctx.ptm.ptmNormalizeSubParties === "function")
     ? ctx.ptm.ptmNormalizeSubParties({ autoRefill: true })
     : { refilled: 0, emptied: 0 };
+  /* 編成確定後：緊急配属を新確定編成基準で再正規化する
+     （Ver.-103）。persistSave 内の正規化より先に呼び、空枠化
+     件数を通知用に捕捉する。ドラフト編集途中では消さない */
+  if (typeof ctx.ui.reconcileEmergencyAssignments === "function") {
+    ctx.ui.reconcileEmergencyAssignments();
+  }
   ctx.save.persistSave();
   ctx.ui.updateMenuActionButtons();
   ctx.ui.partyRefillToast(refill);
@@ -5295,7 +5307,7 @@ ctx.ui.bindSlider = function bindSlider(id, outId, fmt, apply) {
   });
 };
 
-/* ===== 緊急ミッション Phase 2A（Ver.1.2・2026-12-30-102） =====
+/* ===== 緊急ミッション Phase 2A（Ver.1.2・2026-12-30-103） =====
    発生基盤・ホーム常駐バナー・作戦画面（余剰15枠編成）・
    2/3隊目の脱<input>カスタム・検証タブ確認フック。本戦バトルは
    未接続で出撃ボタンは disabled 固定。配属候補・残数・検証は
@@ -5312,6 +5324,10 @@ ctx.state.emergencyDevSpareBonusMode = 0; // 0=OFF／1=Nのみ+3／2=全種+3
 ctx.state.emergencyDevProfiles = {};
 ctx.state.emergencyPicker = null;
 ctx.state.allyCustomDraft = null;
+/* 本隊優先で空枠化された枠数の最小通知（メモリのみ・セーブ／
+   スリープ不投入）。作戦画面のバリデーション行へ1回だけ出し、
+   手動編集・おすすめ・画面を閉じたらクリアして残留させない */
+ctx.state.emergencyReconcileNotice = 0;
 
 ctx.ui.emergencyDevActive = function emergencyDevActive() {
   return typeof ctx.save.devTestActive === "function" &&
@@ -5379,8 +5395,11 @@ ctx.ui.ensureEmergencyDevOverride = function ensureEmergencyDevOverride() {
   }
   return ctx.state.emergencyDevOverride;
 };
-/* 配属の保存。検証中はオーバーライドのみ、通常は主セーブへ永続化 */
+/* 配属の保存。検証中はオーバーライドのみ、通常は主セーブへ永続化。
+   手動ピッカー・おすすめ編成・全消去はすべてここを通るため、
+   本隊優先の空枠化通知はこの時点でクリアして残留させない */
 ctx.ui.setEmergencyAssignments = function setEmergencyAssignments(next) {
+  ctx.state.emergencyReconcileNotice = 0;
   var clone = next.map(function (team) { return team.slice(0, 5); });
   if (ctx.ui.emergencyDevActive()) {
     ctx.ui.ensureEmergencyDevOverride().assignments = clone;
@@ -5388,6 +5407,86 @@ ctx.ui.setEmergencyAssignments = function setEmergencyAssignments(next) {
   }
   ctx.save.saveData.emergency.assignments = clone;
   ctx.save.persistSave();
+};
+
+/* 貸出超過で空枠化される枠数だけを数える（隊内重複・不正IDの
+   空枠化は含めない）。前隊優先・隊内重複 usage 非加算・別隊間は
+   貸出上限内許可という既存正規化と同じ走査順で判定する */
+ctx.ui.countEmergencyLendingExcess =
+function countEmergencyLendingExcess(assignments, spareOf) {
+  var usage = {}, excess = 0;
+  [0, 1, 2].forEach(function (ti) {
+    var team = Array.isArray(assignments && assignments[ti])
+      ? assignments[ti] : [];
+    var seen = {};
+    [0, 1, 2, 3, 4].forEach(function (si) {
+      var id = team[si];
+      if (typeof id !== "string" || !ctx.save.MONSTERS[id]) return;
+      if (seen[id]) return; // 隊内重複：usage 非加算
+      seen[id] = true;
+      usage[id] = (usage[id] || 0) + 1;
+      if (usage[id] > spareOf(id)) excess++;
+    });
+  });
+  return excess;
+};
+/* 主人公編成変更時の緊急配属 再正規化（Ver.-103）。
+   呼び出しは編成確定・プリセット枠切替・作戦画面オープン冒頭
+   （render 前）の3箇所のみ。ドラフト編集中は呼ばず、render 内
+   では副作用を持たせない。
+   通常モード：残留オーバーライドを破棄し、確定編成
+   （partyPresets 有効枠）基準で再正規化して、変化時のみ保存。
+   検証モード：本セーブへ一切書かず、オーバーライド側のみ
+   確定編成＋余剰ボーナス（OFF／Nのみ+3／全種+3）込みの
+   貸出上限で再正規化する。オーバーライド未作成でも超過が
+   あれば、その時点で作成して表示側だけを寄せる。
+   空枠化が1枠以上あれば通知件数をメモリへ積み、作戦画面の
+   バリデーション行で1回表示する（セーブ不投入） */
+ctx.ui.reconcileEmergencyAssignments =
+function reconcileEmergencyAssignments() {
+  var emptied = 0, active = false;
+  if (ctx.ui.emergencyDevActive()) {
+    var hadOverride = !!ctx.state.emergencyDevOverride;
+    var source = hadOverride ? ctx.state.emergencyDevOverride
+      : ctx.ui.effectiveEmergency();
+    active = !!(source && source.active);
+    emptied = ctx.ui.countEmergencyLendingExcess(
+      source && source.assignments,
+      function (id) { return ctx.ui.emergencyEffectiveSpare(id); });
+    var next = ctx.ui.normalizeEmergencyAssignmentsEffective(
+      source && source.assignments);
+    if (JSON.stringify(next) !==
+        JSON.stringify(source && source.assignments)) {
+      var over = hadOverride ? source
+        : ctx.ui.ensureEmergencyDevOverride();
+      over.assignments = next;
+    }
+  } else {
+    if (ctx.state.emergencyDevOverride) {
+      /* 非検証時の残留オーバーライド破棄・初期化 */
+      ctx.state.emergencyDevOverride = null;
+      ctx.state.emergencyDevSpareBonusMode = 0;
+      ctx.state.emergencyDevProfiles = {};
+      ctx.state.emergencyReconcileNotice = 0;
+    }
+    var sd = ctx.save.saveData;
+    if (!sd) return 0;
+    var current = sd.emergency;
+    active = !!(current && current.active);
+    emptied = ctx.ui.countEmergencyLendingExcess(
+      current && current.assignments,
+      function (id) { return ctx.save.lendableMonsterCount(id); });
+    var normalized = ctx.save.normalizeEmergency(current);
+    if (JSON.stringify(normalized) !== JSON.stringify(current)) {
+      sd.emergency = normalized;
+      ctx.save.persistSave(); // 変化時のみ保存
+    }
+  }
+  if (emptied > 0 && active) {
+    ctx.state.emergencyReconcileNotice =
+      (ctx.state.emergencyReconcileNotice || 0) + emptied;
+  }
+  return emptied;
 };
 /* 相棒プロフィール実効値（検証カスタムのオーバーライド反映） */
 ctx.ui.effectiveAllyProfile = function effectiveAllyProfile(id) {
@@ -5668,12 +5767,23 @@ ctx.ui.renderEmergencyScreen = function renderEmergencyScreen() {
     }).join('<span class="em-relay-arrow">→</span>');
   var validation = ctx.ui.validateEmergencyAssignments(em.assignments);
   var valEl = document.getElementById("emergencyValidation");
+  /* 本隊優先の空枠化通知（メモリのみ）。render は表示だけを行い、
+     件数のクリアや配属の書き換え等の副作用を持たない。クリアは
+     手動編集・おすすめ（setEmergencyAssignments）と画面を閉じた
+     時点で行うため、閉じて開き直すと残留しない */
+  var noticeCount = ctx.state.emergencyReconcileNotice || 0;
+  var noticeText = noticeCount > 0
+    ? "主人公編成を優先し、貸出超過の" + noticeCount +
+      "枠を空枠にしました"
+    : "";
   if (validation.ok) {
-    valEl.textContent = "配属OK（" + filled + "／15枠）" +
+    valEl.textContent = (noticeText ? noticeText + "／" : "") +
+      "配属OK（" + filled + "／15枠）" +
       (filled < 15 ? "。空枠があっても出撃準備は進められます" : "");
     valEl.classList.remove("ng");
   } else {
-    valEl.textContent = validation.errors.join("／");
+    valEl.textContent = (noticeText ? noticeText + "／" : "") +
+      validation.errors.join("／");
     valEl.classList.add("ng");
   }
   var teamsEl = document.getElementById("emergencyTeams");
@@ -5754,6 +5864,10 @@ ctx.ui.renderEmergencyScreen = function renderEmergencyScreen() {
   });
 };
 ctx.ui.openEmergencyScreen = function openEmergencyScreen() {
+  /* 開く冒頭・render 前に1回だけ整合チェック（Ver.-103）。
+     通常時は残留オーバーライド破棄もここで効くため、発生中
+     判定より先に実行する。render 内では再正規化しない */
+  ctx.ui.reconcileEmergencyAssignments();
   var em = ctx.ui.effectiveEmergency();
   if (!em || !em.active) return false;
   ctx.audio.ensureAudio(true);
@@ -5768,6 +5882,7 @@ ctx.ui.openEmergencyScreen = function openEmergencyScreen() {
   return true;
 };
 ctx.ui.closeEmergencyScreen = function closeEmergencyScreen() {
+  ctx.state.emergencyReconcileNotice = 0; // 通知は1回表示で終了
   document.getElementById("emergencyScreen").hidden = true;
   document.getElementById("emergencyPicker").hidden = true;
   document.getElementById("allyCustomPanel").hidden = true;
@@ -6079,6 +6194,7 @@ ctx.ui.devEmergencyForceSpawn = function devEmergencyForceSpawn() {
 ctx.ui.devEmergencyForceClear = function devEmergencyForceClear() {
   if (ctx.ui.devEmergencyBlocked()) return;
   ctx.state.emergencyDevOverride = null;
+  ctx.state.emergencyReconcileNotice = 0;
   ctx.ui.renderHome();
   ctx.ui.syncMenuState();
 };
