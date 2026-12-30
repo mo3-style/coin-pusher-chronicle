@@ -7634,6 +7634,15 @@
     #raidTimer { font-size:15px; }
     body.raid-emergency .topbar-row.main { gap:5px; padding-left:7px; }
   }
+  /* 緊急ミッション／大ボス（紅蓮の古龍）専用：暗紅・漆黒鍛鉄 .stage 背景＆ネオン帯 */
+  body.raid-emergency .stage, body.raid-pv .stage {
+    background:linear-gradient(180deg, #320b10 0%, #1d0609 18%, #100305 56%, #070203 100%);
+  }
+  body.raid-emergency .neon-strip, body.raid-pv .neon-strip {
+    background:linear-gradient(180deg,#ffd09a,#ff5232 28%,#b71c1c 56%,#ff7a1a 82%,#ffd09a);
+    background-size:100% 220%;
+    box-shadow:0 0 14px rgba(255,46,31,.75), 0 0 26px rgba(183,28,28,.55);
+  }
   /* 出撃ボタン有効化（Phase 2B） */
   .em-sortie { color:#fff; opacity:1; cursor:pointer;
     border-color:#fff3d0; touch-action:manipulation;

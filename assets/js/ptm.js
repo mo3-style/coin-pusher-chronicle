@@ -1577,9 +1577,10 @@ ctx.ptm.ptmAfterInitWave = function ptmAfterInitWave() {
 ctx.ptm.ptmAfterResetBattle = function ptmAfterResetBattle() {
   if (!ctx.state.ptmRun || !ctx.state.ptmRun.inBattle) return;
   document.body.classList.add("ptm-battle");
-  document.body.classList.remove("area2", "area3", "area4");
+  document.body.classList.remove("area2", "area3", "area4",
+    "area5", "area6", "area7", "area8");
   ctx.ptm.preloadPtmBg();
-  ctx.phys.applyAreaBoardTheme(3); // 黒曜石盤面でダンジョン背景と統一
+  ctx.phys.applyAreaBoardTheme("ptm"); // 古龍の塔専用テーマで統一
 };
 
 /* WAVEクリア（beginWaveClearからPTM時に呼ばれる） */

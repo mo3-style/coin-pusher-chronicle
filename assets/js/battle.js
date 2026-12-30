@@ -4696,6 +4696,9 @@ ctx.battle.applyRaidBoss = function applyRaidBoss(mode, opts) {
   ctx.battle.pvLoadRaidImages();
   ctx.battle.pvFitRaidBoss();
   ctx.battle.pvSyncRaidHud();
+  if (ctx.phys && typeof ctx.phys.applyAreaBoardTheme === "function") {
+    ctx.phys.applyAreaBoardTheme("emergency");
+  }
   /* Ver.-81／-82：登場遷移でラスボス専用曲へ切替。再適用時も
      同曲指定（再生中なら継続・頭戻しなし）で確実に bgm_13 へ寄せる。
      Ver.-89直前演出の暗転裏適用（deferBgm）では暗転解除まで
@@ -4768,6 +4771,16 @@ ctx.battle.clearRaidVisual = function clearRaidVisual() {
     var badge = document.getElementById("waveBadge");
     if (badge) badge.innerHTML = ctx.state.pvRaidPrevBadge;
     ctx.state.pvRaidPrevBadge = null;
+  }
+  /* 緊急／PVレイド解除時に盤面テーマを元の区分（PTM中なら "ptm"、通常戦なら現在エリア）へ確実復帰 */
+  if (ctx.phys && typeof ctx.phys.applyAreaBoardTheme === "function" &&
+      (wasRaid || (typeof ctx.phys.getCurrentBoardTheme === "function" &&
+        ctx.phys.getCurrentBoardTheme() === "emergency"))) {
+    var restoreArea = (ctx.state.ptmRun && ctx.state.ptmRun.inBattle)
+      ? "ptm"
+      : (ctx.save && typeof ctx.save.currentMission === "function" &&
+         ctx.save.currentMission() ? ctx.save.currentMission().area : 1);
+    ctx.phys.applyAreaBoardTheme(restoreArea);
   }
   /* Ver.-81／-82：解除遷移（true→false）でのみ元のBGMへ安全復帰。
      クリア確定・ゲームオーバー後はクリア曲／メニュー曲を上書きしない */
@@ -10966,6 +10979,15 @@ ctx.battle.renderBattleFrame = function renderBattleFrame(now) {
       var hue = (fxNow / 1400) % 1;
       ctx.phys.matNeon.emissive.setHSL(hue, 1, 0.62);
       ctx.phys.matNeonPink.emissive.setHSL((hue + 0.5) % 1, 1, 0.62);
+    } else if (typeof ctx.phys.syncThemeNeon === "function") {
+      ctx.phys.syncThemeNeon();
+    } else if (document.body.classList.contains("raid-emergency") ||
+               document.body.classList.contains("raid-pv")) {
+      ctx.phys.matNeon.emissive.setHex(0xff2a2a);
+      ctx.phys.matNeonPink.emissive.setHex(0xff7a1a);
+    } else if (document.body.classList.contains("ptm-battle")) {
+      ctx.phys.matNeon.emissive.setHex(0x8c52ff);
+      ctx.phys.matNeonPink.emissive.setHex(0xd49a35);
     } else if (document.body.classList.contains("area8")) {
       ctx.phys.matNeon.emissive.setHex(0x9a4dff);     // ダークパープル
       ctx.phys.matNeonPink.emissive.setHex(0xd04dff); // マゼンタ紫
@@ -10981,8 +11003,7 @@ ctx.battle.renderBattleFrame = function renderBattleFrame(now) {
     } else if (document.body.classList.contains("area4")) {
       ctx.phys.matNeon.emissive.setHex(0x54d8ff);     // 氷晶シアン
       ctx.phys.matNeonPink.emissive.setHex(0x2affc4); // オーロラグリーン
-    } else if (document.body.classList.contains("area3") ||
-               document.body.classList.contains("ptm-battle")) {
+    } else if (document.body.classList.contains("area3")) {
       ctx.phys.matNeon.emissive.setHex(0xff6a00);     // 溶岩オレンジ
       ctx.phys.matNeonPink.emissive.setHex(0xff3d00); // 赤熱
     } else {
