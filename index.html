@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-30-104" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-30-105" />
 </head>
 <body>
 <div id="app">
@@ -311,7 +311,7 @@
            ティッカーと入れ替えで表示し、縦押し出しゼロを維持する -->
       <button class="hm-emergency-banner" id="homeEmergencyBanner" type="button" hidden>
         <span class="em-banner-tag">緊急</span>
-        <span class="em-banner-main" id="homeEmergencyMain"><span class="em-banner-name" id="homeEmergencyName">🔥紅蓮の古龍</span><span class="em-banner-lv" id="homeEmergencyLv">Lv1</span></span>
+        <span class="em-banner-main" id="homeEmergencyMain"><span class="em-banner-icon" id="homeEmergencyIcon" aria-hidden="true">🔥</span><span class="em-banner-name" id="homeEmergencyName">紅蓮の古龍</span><span class="em-banner-lv" id="homeEmergencyLv">Lv1</span></span>
         <span class="em-banner-sub" id="homeEmergencySub">残4回</span>
         <span class="em-banner-go">作戦 ▶</span>
       </button>
@@ -968,11 +968,11 @@
     </div>
     <div class="ts-logo-wrap">
       <img draggable="false" class="ts-logo" id="titleLogo"
-        src="assets/title/logo_title.webp?v=2026-12-30-104"
+        src="assets/title/logo_title.webp?v=2026-12-30-105"
         alt="COIN PUSHER CHRONICLE" decoding="async">
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-30-104）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-30-105）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1698,6 +1698,7 @@
       <button id="emergencyClearBtn" class="em-clear-all" type="button">全枠クリア</button>
     </div>
     <p class="em-validation" id="emergencyValidation" aria-live="polite"></p>
+    <p class="em-target-note">各隊の狙い部位を指定できます。※本体は前哨でHP30%まで</p>
     <div id="emergencyTeams"></div>
     <section id="emergencyPicker" class="em-picker" hidden aria-label="配属モンスター選択">
       <div class="em-picker-head">
@@ -1755,11 +1756,19 @@
 <div id="emergencyVanguard" aria-live="polite" hidden>
   <div class="em-vg-dim"></div>
   <div class="em-vg-band"></div>
-  <div class="em-vg-inner">
-    <div class="em-vg-team" id="emVanguardTeam"></div>
+  <div class="em-vg-slash" id="emVanguardSlash" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="em-vg-inner" id="emVanguardInner" role="button" tabindex="-1" aria-label="タップで前哨演出を早送り">
+    <div class="em-vg-head">
+      <span class="mon-card em-vg-face" id="emVanguardFace"></span>
+      <span class="em-vg-head-main">
+        <span class="em-vg-team" id="emVanguardTeam"></span>
+        <span class="em-vg-speech" id="emVanguardSpeech"></span>
+      </span>
+    </div>
     <div class="em-vg-sub" id="emVanguardSub"></div>
     <div class="em-vg-mons" id="emVanguardMons"></div>
     <div class="em-vg-damage" id="emVanguardDamage"></div>
+    <div class="em-vg-skip">タップで早送り</div>
   </div>
 </div>
 
@@ -1877,12 +1886,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-30-104" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-30-104" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-30-104" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-30-104" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-30-104" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-30-104" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-30-105" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-30-105" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-30-105" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-30-105" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-30-105" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-30-105" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -2533,8 +2542,19 @@ ctx.save.defaultEmergency = function defaultEmergency() {
     pendingNotice: false,
     assignments: [0, 1, 2].map(function () {
       return [null, null, null, null, null];
-    })
+    }),
+    /* 隊ごとの狙い部位（Ver.-105）：長さ3・left/right/body。
+       デフォルトは全隊 left（左腕）。おすすめ／全消去では初期化しない */
+    targets: ["left", "left", "left"]
   };
+};
+/* 狙い部位の正規化：不正値・欠損は左腕（left）へ寄せる */
+ctx.save.normalizeEmergencyTargets = function normalizeEmergencyTargets(raw) {
+  var list = Array.isArray(raw) ? raw : [];
+  return [0, 1, 2].map(function (i) {
+    var v = list[i];
+    return (v === "left" || v === "right" || v === "body") ? v : "left";
+  });
 };
 ctx.save.normalizeEmergency = function normalizeEmergency(raw, inventory, partyIds) {
   var out = ctx.save.defaultEmergency();
@@ -2580,6 +2600,7 @@ ctx.save.normalizeEmergency = function normalizeEmergency(raw, inventory, partyI
       return id;
     });
   });
+  out.targets = ctx.save.normalizeEmergencyTargets(src.targets);
   return out;
 };
 
@@ -4089,7 +4110,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-30-104";
+  var VERSION = "2026-12-30-105";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は

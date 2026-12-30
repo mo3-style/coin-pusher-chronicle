@@ -1805,13 +1805,22 @@
      暗転の裏で敵を差し替えてから解除と同時にEMERGENCY!!を出す */
   #finishDark.pv-instant { transition-duration:.12s; }
   /* 緊急ミッション用バナー（赤い EMERGENCY MISSION!!） */
+  #battleBanner.bb-emergency { overflow:visible; }
   #battleBanner.bb-emergency .bb-inner {
     position:absolute; left:50%; top:50%;
-    width:min(100%, calc(100vw - 24px));
+    width:min(100%, calc(100vw - 16px));
     transform:translate(-50%,-50%);
-    animation:bbBounceCenter .62s cubic-bezier(.2,1.6,.35,1); }
+    animation:bbEmergencyIn .62s cubic-bezier(.2,1.6,.35,1); }
+  @keyframes bbEmergencyIn {
+    0% { transform:translate(-50%,-50%) scale(.3) rotate(-5deg); opacity:0; }
+    55% { transform:translate(-50%,-50%) scale(1.02) rotate(1deg); opacity:1; }
+    74% { transform:translate(-50%,-50%) scale(.98) rotate(-1deg); }
+    100% { transform:translate(-50%,-50%) scale(1) rotate(-1deg); opacity:1; } }
   #battleBanner.bb-emergency .bb-title {
-    font-size:clamp(26px, 8.6vw, 50px); letter-spacing:.02em;
+    /* EMERGENCY MISSION!!（18文字）がSE幅320〜375pxでも右端Nまで
+       完全収容（7.2vw級・letter-spacing0・余白込み。-105） */
+    font-size:clamp(20px, 7.2vw, 44px); letter-spacing:0;
+    box-sizing:border-box; padding-inline:10px; white-space:nowrap;
     background:linear-gradient(180deg,#fff2e2 4%,#ffb199 30%,#ff3b1f 62%,#b80f08 96%);
     -webkit-background-clip:text; background-clip:text;
     filter:drop-shadow(0 2px 0 #fff) drop-shadow(-2px 0 0 #fff)
@@ -7273,6 +7282,7 @@
     align-items:baseline; gap:5px; font-size:14.5px;
     font-weight:900; white-space:nowrap;
     text-shadow:0 2px 0 rgba(0,0,0,.8); }
+  .em-banner-icon { flex:none; } /* 🔥はellipsis外で絶対に切れない */
   .em-banner-name { flex:1 1 auto; min-width:0; overflow:hidden;
     text-overflow:ellipsis; }
   /* Lv は flex:none の別 span：Lv99 でも絶対に切れない */
@@ -7377,6 +7387,30 @@
   .em-validation { margin:8px 2px 0; font-size:12.5px; font-weight:800;
     line-height:1.5; color:#a8e6a1; overflow-wrap:break-word; }
   .em-validation.ng { color:#ffb3a7; }
+  .em-target-note { margin:4px 2px 0; font-size:11.5px; font-weight:800;
+    color:#f5d682; }
+  .em-team-controls { display:flex; align-items:center; gap:6px;
+    margin-top:8px; min-width:0; }
+  .em-target-label { flex:none; font-size:12px; font-weight:900;
+    color:#f5d682; }
+  .em-target-pill { flex:none; min-height:36px; padding:0 13px;
+    cursor:pointer; font-family:inherit; font-size:13px;
+    font-weight:900; color:#e8d5a8; border-radius:99px;
+    border:2px solid rgba(212,168,79,.7);
+    background:rgba(8,5,3,.55); touch-action:manipulation; }
+  .em-target-pill.on { color:#5c0a0a;
+    background:linear-gradient(180deg,#fff3b0,#ffd75e);
+    border-color:#fff; box-shadow:0 0 10px rgba(255,190,40,.55); }
+  .em-target-pill:active { transform:scale(.95); }
+  .em-forecast { flex:1 1 auto; min-width:0; text-align:right;
+    font-size:13px; font-weight:900; color:#ffe082; white-space:nowrap;
+    font-variant-numeric:tabular-nums;
+    text-shadow:0 2px 0 rgba(0,0,0,.8); }
+  @media (max-width:380px) {
+    .em-team-controls { gap:4px; }
+    .em-target-label { font-size:11px; }
+    .em-target-pill { padding:0 8px; font-size:12.5px; }
+    .em-forecast { font-size:11.5px; letter-spacing:-.02em; } }
   .em-team { margin-top:12px; padding:10px; border-radius:14px;
     background:rgba(36,22,13,.82);
     border:1.5px solid rgba(212,168,79,.65); }
@@ -7574,18 +7608,20 @@
     text-shadow:0 2px 0 rgba(0,0,0,.7); }
   .em-sortie:active { transform:translateY(3px) scale(.99);
     filter:brightness(1.15); }
-  /* 前哨カットイン：暗転幕＋炎の光帯＋5体カード＋ダメージ。
-     アニメーションSVG filter 不使用（5.17） */
+  /* 総動員リレー突撃（Ver.-105）：大ボス画面のまま相棒丸顔＋
+     隊名・セリフ＋最大5体battleSprite勢揃い→斬撃・大ポップ。
+     アニメーションSVG filter不使用（5.17）、相棒顔.m-slot非使用
+     （5.29）。innerだけタップ早送りを受け、歯車を塞がない */
   #emergencyVanguard { position:fixed; inset:0; z-index:37;
     pointer-events:none; display:grid; place-items:center; }
   #emergencyVanguard[hidden] { display:none; }
   .em-vg-dim { position:absolute; inset:0;
-    background:rgba(10,2,2,.55); }
-  .em-vg-band { position:absolute; left:-6%; right:-6%; top:30%;
-    height:34%; transform:rotate(-3deg);
+    background:rgba(10,2,2,.42); }
+  .em-vg-band { position:absolute; left:-6%; right:-6%; top:24%;
+    height:44%; transform:rotate(-3deg);
     background:linear-gradient(90deg, rgba(183,28,28,0),
-      rgba(229,57,53,.82) 18%, rgba(255,145,0,.88) 50%,
-      rgba(229,57,53,.82) 82%, rgba(183,28,28,0));
+      rgba(229,57,53,.78) 16%, rgba(255,145,0,.84) 50%,
+      rgba(229,57,53,.78) 84%, rgba(183,28,28,0));
     border-top:3px solid rgba(255,224,130,.9);
     border-bottom:3px solid rgba(255,224,130,.9); }
   #emergencyVanguard.play .em-vg-band {
@@ -7593,32 +7629,75 @@
   @keyframes emVgBand {
     from { transform:rotate(-3deg) translateX(-46%); opacity:0; }
     to { transform:rotate(-3deg) translateX(0); opacity:1; } }
-  .em-vg-inner { position:relative; z-index:1; width:min(520px,96vw);
-    text-align:center; padding:0 10px; box-sizing:border-box; }
+  .em-vg-slash { position:absolute; left:50%; top:42%; z-index:2;
+    width:min(560px,96vw); height:180px; pointer-events:none;
+    transform:translate(-50%,-50%) rotate(-14deg); opacity:0; }
+  .em-vg-slash i { position:absolute; left:0; right:0; height:10px;
+    border-radius:99px;
+    background:linear-gradient(90deg,transparent,#fff 22%,#ffe95e 55%,transparent);
+    box-shadow:0 0 18px rgba(255,210,60,.95); }
+  .em-vg-slash i:nth-child(1) { top:28px; }
+  .em-vg-slash i:nth-child(2) { top:84px; height:14px; }
+  .em-vg-slash i:nth-child(3) { top:140px; }
+  #emergencyVanguard.hit .em-vg-slash {
+    animation:emVgSlash .42s ease-out both; }
+  @keyframes emVgSlash {
+    0% { opacity:0; transform:translate(-62%,-50%) rotate(-14deg) scaleX(.55); }
+    35% { opacity:1; }
+    100% { opacity:0; transform:translate(-38%,-50%) rotate(-14deg) scaleX(1.08); } }
+  .em-vg-inner { position:relative; z-index:1; width:min(540px,96vw);
+    text-align:center; padding:0 8px; box-sizing:border-box;
+    pointer-events:auto; touch-action:manipulation; cursor:pointer; }
   #emergencyVanguard.play .em-vg-inner {
     animation:emVgIn .4s ease-out both; }
   @keyframes emVgIn {
     from { transform:translateX(9%) scale(.96); opacity:0; }
     to { transform:translateX(0) scale(1); opacity:1; } }
-  .em-vg-team { font-size:clamp(28px,8vw,42px); font-weight:900;
-    color:#fff; letter-spacing:.04em;
+  .em-vg-head { display:flex; align-items:center; justify-content:center;
+    gap:10px; min-width:0; }
+  .em-vg-face { flex:none; width:58px; height:58px; border-width:3px;
+    border-radius:50%; }
+  .em-vg-head-main { display:flex; flex-direction:column;
+    align-items:flex-start; min-width:0; }
+  .em-vg-team { font-size:clamp(27px,7.6vw,40px); font-weight:900;
+    line-height:1.1; color:#fff; letter-spacing:.03em; white-space:nowrap;
     text-shadow:0 3px 0 rgba(0,0,0,.85), 0 0 22px rgba(255,145,0,.8); }
-  .em-vg-sub { margin-top:2px; font-size:15px; font-weight:900;
+  .em-vg-speech { margin-top:3px; padding:2px 11px; border-radius:99px;
+    font-size:13.5px; font-weight:900; color:#5c0a0a; white-space:nowrap;
+    background:linear-gradient(180deg,#fff8e1,#ffe082);
+    border:2px solid #fff; box-shadow:0 4px 14px rgba(0,0,0,.5); }
+  .em-vg-sub { margin-top:7px; font-size:15px; font-weight:900;
     color:#ffe082; text-shadow:0 2px 0 rgba(0,0,0,.85); }
-  .em-vg-mons { display:grid;
-    grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px;
-    margin-top:12px; }
-  .em-vg-slot { min-width:0; }
-  .em-vg-slot .mc-name { font-size:9.5px; padding:0 1px; }
-  .em-vg-slot.empty { display:grid; place-items:center;
-    aspect-ratio:1; border-radius:11px; font-size:11px;
-    font-weight:900; color:#f5d682;
-    border:2px dashed rgba(212,168,79,.75);
-    background:rgba(8,5,3,.55); }
-  .em-vg-damage { margin-top:12px; min-height:34px;
-    font-size:clamp(22px,6.4vw,32px); font-weight:900; color:#ffe95e;
+  .em-vg-mons { display:grid; gap:4px; margin-top:8px;
+    align-items:end; }
+  .em-vg-mon { min-width:0; display:flex; flex-direction:column;
+    align-items:center; animation:emVgMonIn .38s ease-out both; }
+  @keyframes emVgMonIn {
+    from { transform:translateX(26px) translateY(8px) scale(.9); opacity:0; }
+    to { transform:translateX(0) translateY(0) scale(1); opacity:1; } }
+  .em-vg-mon img { width:100%; max-height:150px; object-fit:contain;
+    display:block; }
+  .em-vg-mon-name { margin-top:1px; padding:1px 7px; border-radius:99px;
+    max-width:100%; box-sizing:border-box; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap;
+    font-size:10.5px; font-weight:900; color:#fff;
+    background:rgba(8,5,3,.72); border:1.5px solid var(--c,#888); }
+  .em-vg-damage { margin-top:10px; min-height:40px;
+    font-size:clamp(24px,6.8vw,34px); font-weight:900; color:#ffe95e;
     font-variant-numeric:tabular-nums;
     text-shadow:0 3px 0 rgba(0,0,0,.9), 0 0 18px rgba(255,213,79,.75); }
+  .em-vg-damage.done { animation:emVgDamagePop .42s ease-out both; }
+  @keyframes emVgDamagePop {
+    0% { transform:scale(.55); opacity:0; }
+    55% { transform:scale(1.16); opacity:1; }
+    100% { transform:scale(1); opacity:1; } }
+  .em-vg-skip { margin-top:2px; font-size:11px; font-weight:800;
+    color:rgba(255,233,168,.85); text-shadow:0 1px 0 rgba(0,0,0,.8); }
+  @media (max-width:380px) {
+    .em-vg-face { width:50px; height:50px; }
+    .em-vg-speech { font-size:12.5px; }
+    .em-vg-mon img { max-height:122px; }
+    .em-vg-mon-name { font-size:9.5px; padding:1px 4px; } }
   /* 専用リザルト：flex＋safe-area、ヘッダー／フッター固定、
      中央寄せ禁止（5.32）。作戦画面42・通知43より前面の z44 */
   #emergencyResult { position:fixed; inset:0; z-index:44;
@@ -7637,7 +7716,7 @@
     box-shadow:0 22px 60px rgba(0,0,0,.7),
       inset 0 1px 0 rgba(255,240,200,.4); }
   .em-result-head { flex:none; text-align:center;
-    padding:16px 14px 10px; }
+    padding:16px 14px 14px; }
   .em-result-tag { display:inline-block; padding:3px 16px;
     border-radius:99px; font-size:13px; font-weight:900;
     letter-spacing:.18em; color:#5c0a0a;
@@ -7649,8 +7728,9 @@
   .em-result-head h2 { margin:10px 0 4px; font-size:27px;
     font-weight:900; color:#fff;
     text-shadow:0 3px 0 rgba(0,0,0,.85); }
-  .em-result-head p { margin:0; font-size:13.5px; font-weight:800;
-    line-height:1.6; color:#ffe9a8; }
+  .em-result-head p { margin:7px 10px 0; font-size:13.5px;
+    font-weight:800; line-height:1.6; letter-spacing:.02em;
+    color:#ffe9a8; }
   .em-result-scroll { flex:1 1 auto; min-height:0; overflow-y:auto;
     overflow-x:hidden; padding:4px 14px 12px; box-sizing:border-box;
     scrollbar-width:none; -webkit-overflow-scrolling:touch; }
@@ -7693,6 +7773,8 @@
     transform:translateY(2px) scale(.99); filter:brightness(1.1); }
   @media (prefers-reduced-motion: reduce) {
     #raidTimer.danger, #emergencyVanguard.play .em-vg-band,
-    #emergencyVanguard.play .em-vg-inner { animation:none; }
+    #emergencyVanguard.play .em-vg-inner, .em-vg-mon,
+    #emergencyVanguard.hit .em-vg-slash, .em-vg-damage.done {
+      animation:none; }
     .em-result-bar i { transition:none; }
   }

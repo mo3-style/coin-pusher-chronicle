@@ -806,26 +806,33 @@ var EMERGENCY_BOSS = {
 var EMERGENCY_SPAWN = { rate: 0.30, ceiling: 5 };
 /* ===== 緊急ミッション本戦数値（Ver.1.2 Phase 2B・一元管理） =====
    k = lv - 1（lv 1〜99）。Phase 2D の最終バランス調整は
-   ここの係数だけを変更する。
-   本体HP = 15000 + 900k + 28k^2（Lv1 15000／Lv10 25368／
-   Lv99 371028）、両腕HP = round(本体HP×0.22)、
+   ここの係数だけを変更する（Ver.-105でHP・カウント再設計）。
+   本体HP = 45000 + 2700k + 84k^2（Lv1 45000／Lv10 76104／
+   Lv99 1116336）、両腕HP = round(本体HP×0.30)（Lv1 各13500・
+   総72000／Lv10 各22831・総121766）、
    本体ATK = round(680 + 9k + 0.03k^2)、両腕ATK = round(本体×0.75)。
+   緊急限定カウントは初期 左腕120／本体180／右腕240、再チャージ
+   他生存最大残+80（腕）／+90（本体）。PVスタジオの25/50/75・
+   +24/+28とは完全分離し、HP引上げ時はカウント・ATKと同時設計
+   すること（5.33）。
    前哨ダメージ = Σ(実覚醒 effAtk × 属性倍率) × allyDamageRate。
    前哨で本体は max(1, ceil(本体最大HP×allyBodyFloorRate)) 未満へ
    減らさず、トドメは必ずプレイヤーへ渡す。部位破壊で本体被
-   ダメージ +partBreakBonusRate／腕（最大+0.60）＋BOX確定＋
-   銀コイン partBreakCoinBonus 枚＋スキルゲージ
-   +partBreakGaugeBonus（全レーン） */
+   ダメージ +partBreakBonusRate／腕（最大+0.60）。前哨破壊は
+   封印＋倍率＋決戦開始時ゲージ+partBreakGaugeBonusのみ、
+   BOX確定＋銀コイン partBreakCoinBonus 枚は決戦中プレイヤー
+   破壊限定（-105ボーナス分離） */
 var EMERGENCY_RAID = {
-  bodyHpBase: 15000, bodyHpPerLv: 900, bodyHpQuad: 28,
-  armHpRate: 0.22,
+  bodyHpBase: 45000, bodyHpPerLv: 2700, bodyHpQuad: 84,
+  armHpRate: 0.30,
   bodyAtkBase: 680, bodyAtkPerLv: 9, bodyAtkQuad: 0.03,
   armAtkRate: 0.75,
   allyDamageRate: 2.5, allyBodyFloorRate: 0.30,
   timeLimitSec: 120,
   partBreakBonusRate: 0.30,
   partBreakCoinBonus: 6, partBreakGaugeBonus: 2,
-  turnLeftArm: 25, turnBody: 50, turnRightArm: 75
+  turnLeftArm: 120, turnBody: 180, turnRightArm: 240,
+  rechargeArm: 80, rechargeBody: 90
 };
 /* 相棒2・3隊目の名前プリセット候補（脱<input>カスタム用） */
 var ALLY_NAME_PRESETS = ["アレス", "ミラ", "レオ", "カイ", "ルナ",

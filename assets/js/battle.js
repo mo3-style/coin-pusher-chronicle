@@ -62,9 +62,9 @@ ctx.battle.emergencyRaidStats = function emergencyRaidStats(lv, hpMult) {
   var k = level - 1;
   var mult = (typeof hpMult === "number" && hpMult > 0) ? hpMult : 1;
   var bodyHp = Math.max(1, Math.round(
-    ((R.bodyHpBase || 15000) + (R.bodyHpPerLv || 900) * k +
-     (R.bodyHpQuad || 28) * k * k) * mult));
-  var armHp = Math.max(1, Math.round(bodyHp * (R.armHpRate || 0.22)));
+    ((R.bodyHpBase || 45000) + (R.bodyHpPerLv || 2700) * k +
+     (R.bodyHpQuad || 84) * k * k) * mult));
+  var armHp = Math.max(1, Math.round(bodyHp * (R.armHpRate || 0.30)));
   var bodyAtk = Math.round((R.bodyAtkBase || 680) +
     (R.bodyAtkPerLv || 9) * k + (R.bodyAtkQuad || 0.03) * k * k);
   var armAtk = Math.round(bodyAtk * (R.armAtkRate || 0.75));
@@ -93,32 +93,65 @@ function emergencyAllyRawDamage(teamIds, atkOf, multOf, rateMult) {
     ((typeof rateMult === "number") ? rateMult : 1);
   return { damage: Math.floor(sum * rate), filled: filled };
 };
-/* 前哨ダメージ適用（純粋計算）：左腕→右腕→本体の順に削り、
-   実際に減少した実ダメージ量だけを返す。両腕は破壊可能だが
-   本体は bodyFloor 未満へ減らさない（トドメはプレイヤー）。
+/* 狙い部位文字列→敵スロット（0左腕／1本体／2右腕。不正は左腕） */
+ctx.battle.emergencyTargetIndex = function emergencyTargetIndex(target) {
+  return target === "body" ? 1 : target === "right" ? 2 : 0;
+};
+/* 決戦開始時の初期ターゲット：生存腕（左→右）優先、両腕破壊なら本体 */
+ctx.battle.emergencyInitialTarget = function emergencyInitialTarget(parts) {
+  var list = parts || ctx.state.enemies || [];
+  if (list[0] && list[0].alive && list[0].hp > 0) return 0;
+  if (list[2] && list[2].alive && list[2].hp > 0) return 2;
+  if (list[1] && list[1].alive && list[1].hp > 0) return 1;
+  return -1;
+};
+/* 前哨ダメージ適用（純粋計算・Ver.-105部位指定）：
+   指定部位から削り、破壊・既破壊・本体30%下限到達時の余剰は
+   生存腕→本体（本体指定時は生存腕 左→右）へ自動追い打ちして
+   空振りゼロにする。腕キャップなし。本体は破壊腕数による
+   被ダメ倍率（1.0／1.3／1.6）を適用し、生ダメージ消費と
+   実減少量を分離する（貢献・予想は実減少量のみ）。
    parts は [{hp,maxHp,alive}×3] を直接書き換える */
 ctx.battle.applyEmergencyAllyDamage =
-function applyEmergencyAllyDamage(parts, rawDamage, bodyFloor) {
+function applyEmergencyAllyDamage(parts, rawDamage, bodyFloor, target) {
   var remain = Math.max(0, Math.floor(rawDamage) || 0);
+  var initialRemain = remain;
   var applied = 0, broken = [];
-  [0, 2, 1].forEach(function (idx) {
+  var targetIdx = (target === 0 || target === 1 || target === 2)
+    ? target : ctx.battle.emergencyTargetIndex(target);
+  var order = targetIdx === 1 ? [1, 0, 2]
+    : targetIdx === 2 ? [2, 0, 1] : [0, 2, 1];
+  order.forEach(function (idx) {
     if (remain <= 0) return;
     var part = parts[idx];
     if (!part || !part.alive || part.hp <= 0) return;
-    var floor = idx === 1 ? Math.max(1, bodyFloor || 1) : 0;
-    var can = Math.max(0, part.hp - floor);
-    var dealt = Math.min(can, remain);
+    if (idx === 1) {
+      var floor = Math.max(1, bodyFloor || 1);
+      var can = Math.max(0, part.hp - floor);
+      if (can <= 0) return;
+      var mult = ctx.battle.emergencyBodyDamageMult(parts);
+      var dealtBody = Math.min(can, Math.floor(remain * mult));
+      if (dealtBody <= 0) return;
+      var consumed = dealtBody >= can
+        ? Math.min(remain, Math.ceil(can / mult)) : remain;
+      part.hp -= dealtBody;
+      remain -= consumed;
+      applied += dealtBody;
+      return;
+    }
+    var dealt = Math.min(part.hp, remain);
     if (dealt <= 0) return;
     part.hp -= dealt;
     remain -= dealt;
     applied += dealt;
-    if (idx !== 1 && part.hp <= 0) {
+    if (part.hp <= 0) {
       part.hp = 0;
       part.alive = false;
       broken.push(idx);
     }
   });
-  return { applied: applied, broken: broken };
+  return { applied: applied, broken: broken,
+           rawConsumed: initialRemain - remain, remain: remain };
 };
 /* 破壊腕数による本体被ダメージ倍率（中央1箇所の計算） */
 ctx.battle.emergencyBodyDamageMult =
@@ -548,6 +581,34 @@ ctx.battle.showTreasurePop = function showTreasurePop(crystalCount) {
   }, 1850);
 };
 
+/* 緊急限定 deferOpening：暗転〜前哨中は空盤面＆投入ロック。
+   旧盤面コイン・BOX・珠を描画／物理から除去し、開幕SE予約も
+   止める。FIGHT同時の startOpeningSetup が buildPile で
+   28枚＋BOX1を再配置する（配置・物理・15秒0枚は不変） */
+ctx.battle.clearEmergencyBoardForDefer =
+function clearEmergencyBoardForDefer() {
+  ctx.battle.endRound();
+  ctx.battle.clearTreasurePop();
+  ctx.battle.cancelCutin();
+  ctx.battle.cancelCoinRain();
+  if (typeof ctx.audio.cancelCoinClicks === "function") {
+    ctx.audio.cancelCoinClicks();
+  }
+  ctx.state.openingToken++;
+  ctx.battle.clearOpeningTimers();
+  ctx.state.openingActive = true; // FIGHT開幕完了まで投入ロック
+  ctx.state.openingBannerUntil = 0;
+  ctx.state.activePointers = {};
+  ctx.state.pendingRainCoins = 0;
+  ctx.state.pendingBonusCoins = 0;
+  if (ctx.phys.guide) ctx.phys.guide.visible = false;
+  ctx.phys.bodies.forEach(function (b) {
+    if (b.mesh && ctx.phys.scene) ctx.phys.scene.remove(b.mesh);
+  });
+  ctx.phys.bodies.length = 0;
+  ctx.battle.hideBattleBanner();
+};
+
 ctx.battle.cancelOpeningSetup = function cancelOpeningSetup() {
   ctx.battle.clearTreasurePop();
   if (typeof ctx.audio.cancelCoinClicks === "function") {
@@ -562,7 +623,10 @@ ctx.battle.cancelOpeningSetup = function cancelOpeningSetup() {
   });
 };
 
-ctx.battle.startOpeningSetup = function startOpeningSetup() {
+/* onOpeningDone は緊急ミッション deferOpening 専用の完了接続
+   （通常・塔・PVは未指定で従来通り）。指定時は開幕完了まで
+   beginRound せず、完了タイマーで1回だけコールバックする */
+ctx.battle.startOpeningSetup = function startOpeningSetup(onOpeningDone) {
   ctx.battle.endRound(); // 開幕配置中は味方攻撃カウント除外（完了でbeginRound）
   ctx.battle.clearTreasurePop();
   ctx.battle.cancelCutin();
@@ -678,7 +742,9 @@ ctx.battle.startOpeningSetup = function startOpeningSetup() {
   ctx.state.openingBannerUntil = performance.now() + Math.max(900, openingMs);
   /* 動きを減らす設定では配置演出自体がないため即正式開始（従来挙動維持）。
      通常は下の完了タイマーで beginRound する */
-  if (openingMs === 0 && !ctx.state.battleOver) ctx.battle.beginRound();
+  if (openingMs === 0 && !ctx.state.battleOver && !onOpeningDone) {
+    ctx.battle.beginRound();
+  }
   ctx.state.battleStartAt = performance.now(); // クリアタイムはROUND 1開始から数える
   ctx.battle.updateHud();
   if (isPtmBattle) {
@@ -718,7 +784,9 @@ ctx.battle.startOpeningSetup = function startOpeningSetup() {
     ctx.phys.bodies.forEach(function (b) {
       if (b.openingFall) { delete b.openingFall; b.mesh.visible = true; }
     });
-    if (!ctx.state.battleOver && !ctx.state.pvIntroBannerHold) {
+    if (!ctx.state.battleOver && onOpeningDone) {
+      onOpeningDone(); // deferOpening：完了接続で正式開始（-105）
+    } else if (!ctx.state.battleOver && !ctx.state.pvIntroBannerHold) {
       ctx.battle.hideBattleBanner();
       ctx.battle.beginRound(); // 開幕配置完了＝ラウンド正式開始、計上再開
     }
@@ -4168,8 +4236,8 @@ ctx.battle.applyRaidBoss = function applyRaidBoss(mode, opts) {
   var wasRaid = !!ctx.battle.raidActive();
   if (!wasRaid) ctx.state.pvRaidPrevBgm = ctx.battle.currentBattleBgmId();
   ctx.battle.setRaidMode(mode);
-  /* Ver.-85／-86：攻撃カウント初期段階配置 左腕25／本体50／右腕75
-     （-86で間隔をさらに緩和し連続ロックを解消。通常・PTM不変） */
+  /* 攻撃カウント初期配置：PVは左腕25／本体50／右腕75を完全維持。
+     緊急限定はVer.-105で左腕120／本体180／右腕240（data一元） */
   var R = D.EMERGENCY_RAID || {};
   var stats = mode === "emergency"
     ? ctx.battle.emergencyRaidStats(ctx.state.emergencyRaid.lv,
@@ -4179,13 +4247,13 @@ ctx.battle.applyRaidBoss = function applyRaidBoss(mode, opts) {
   var defs = mode === "emergency" ? [
     { name: "左腕", rarity: "SR", hp: stats.armHp, atk: stats.armAtk,
       boss: false, midboss: true, pattern: "rush",
-      turn: R.turnLeftArm || 25 },
+      turn: R.turnLeftArm || 120 },
     { name: "紅蓮の古龍", rarity: "SSR", hp: stats.bodyHp,
       atk: stats.bodyAtk, boss: true, midboss: false,
-      pattern: "shot", turn: R.turnBody || 50 },
+      pattern: "shot", turn: R.turnBody || 180 },
     { name: "右腕", rarity: "SR", hp: stats.armHp, atk: stats.armAtk,
       boss: false, midboss: true, pattern: "rush",
-      turn: R.turnRightArm || 75 }
+      turn: R.turnRightArm || 240 }
   ] : [
     { name: "左腕", rarity: "SR", hp: 30000, atk: 260, boss: false,
       midboss: true, pattern: "rush", turn: 25 },
@@ -4621,13 +4689,14 @@ ctx.battle.syncRaidTimer = function syncRaidTimer() {
   el.setAttribute("aria-label",
     "決戦残り時間 " + Math.floor(sec / 60) + "分" + (sec % 60) + "秒");
 };
-/* 前哨1隊の実ダメージ計算（実覚醒のみ・仮覚醒を混ぜない） */
-ctx.battle.emergencyTeamDamage = function emergencyTeamDamage(teamIdx) {
-  var session = ctx.state.emergencyRaid;
-  if (!session) return { damage: 0, filled: 0 };
+/* 前哨1隊の生ダメージ計算（実覚醒のみ・仮覚醒を混ぜない）。
+   作戦画面の予想ダメージも同じ関数を使うため、予想と実適用が
+   必ず一致する */
+ctx.battle.emergencyTeamRawDamage =
+function emergencyTeamRawDamage(teamIds, allyMult) {
   var bossElement = (D.EMERGENCY_BOSS || {}).element || "fire";
   return ctx.battle.emergencyAllyRawDamage(
-    session.assignments[teamIdx],
+    teamIds,
     function (id) {
       var mon = ctx.save.MONSTERS[id];
       if (!mon) return 0;
@@ -4642,102 +4711,176 @@ ctx.battle.emergencyTeamDamage = function emergencyTeamDamage(teamIdx) {
       return typeof chart[bossElement] === "number"
         ? chart[bossElement] : 1;
     },
-    session.allyMult);
+    allyMult);
+};
+ctx.battle.emergencyTeamDamage = function emergencyTeamDamage(teamIdx) {
+  var session = ctx.state.emergencyRaid;
+  if (!session) return { damage: 0, filled: 0 };
+  return ctx.battle.emergencyTeamRawDamage(
+    session.assignments[teamIdx], session.allyMult);
 };
 /* 前哨ダメージを実適用し、実減少量だけ貢献へ計上する。
-   腕破壊ボーナスは決戦開始時にまとめて付与する
-   （前哨中は roundActive 前でゲージ加算が効かないため） */
+   各隊1回だけ適用する（タップ早送り・タイマー競合でも二重／
+   未適用ゼロ）。前哨で腕を破壊してもBOX・銀コイン・テロップは
+   出さず、封印＋本体倍率＋決戦開始時ゲージ+2だけを予約する */
 ctx.battle.applyEmergencyVanguardTeam =
 function applyEmergencyVanguardTeam(teamIdx) {
   var session = ctx.state.emergencyRaid;
   if (!session || !ctx.battle.emergencyRaidActive()) {
     return { applied: 0, broken: [], filled: 0 };
   }
+  if (!session.vanguardApplied) session.vanguardApplied = [false, false, false];
+  if (session.vanguardApplied[teamIdx]) {
+    var prev = (session.vanguardResults || [])[teamIdx];
+    return prev || { applied: 0, broken: [], filled: 0, already: true };
+  }
+  session.vanguardApplied[teamIdx] = true;
   var calc = ctx.battle.emergencyTeamDamage(teamIdx);
   var floor = session.stats ? session.stats.bodyFloor : 1;
+  var target = session.targets ? session.targets[teamIdx] : "left";
   var result = ctx.battle.applyEmergencyAllyDamage(
-    ctx.state.enemies, calc.damage, floor);
+    ctx.state.enemies, calc.damage, floor, target);
   session.contributions[teamIdx] += result.applied;
+  if (!session.pendingGaugeBonus) session.pendingGaugeBonus = [];
   result.broken.forEach(function (idx) {
-    session.pendingBreakBonus.push(idx);
+    session.pendingGaugeBonus.push(idx);
     var el = document.getElementById("enemy" + idx);
     if (el) el.classList.add("dead");
-    ctx.battle.updateEnemyUi(idx);
   });
-  if (ctx.state.targetEnemy >= 0 &&
-      !ctx.state.enemies[ctx.state.targetEnemy].alive) {
-    ctx.state.targetEnemy = ctx.battle.leftmostAlive();
-    ctx.battle.updateTargetMarker(ctx.state.targetEnemy);
-  }
+  [0, 1, 2].forEach(function (idx) { ctx.battle.updateEnemyUi(idx); });
+  ctx.state.targetEnemy = ctx.battle.emergencyInitialTarget();
+  ctx.battle.updateTargetMarker(-1);
   ctx.battle.pvSyncRaidHud();
-  return { applied: result.applied, broken: result.broken,
-           filled: calc.filled };
+  var out = { applied: result.applied, broken: result.broken,
+              filled: calc.filled, rawConsumed: result.rawConsumed };
+  if (!session.vanguardResults) session.vanguardResults = [];
+  session.vanguardResults[teamIdx] = out;
+  return out;
 };
-/* 部位破壊ボーナス③：BOX確定＋銀コイン6枚（MAX_COINS上限は
-   dropCoin 側チェック遵守・countedゴースト化5.28不変）＋
-   スキルゲージ+2（全レーン・ストック上限1は chargeLane 側） */
-ctx.battle.grantEmergencyPartBreakBonus =
-function grantEmergencyPartBreakBonus(idx) {
+/* スキルゲージ+2（全レーン・ストック上限1は chargeLane 側）。
+   前哨破壊分は決戦正式開始（beginRound後）にここで付与する */
+ctx.battle.grantEmergencyGaugeBonus =
+function grantEmergencyGaugeBonus() {
   if (!ctx.battle.emergencyRaidActive()) return;
   var R = D.EMERGENCY_RAID || {};
-  ctx.battle.battleLater(function () {
-    if (!ctx.battle.emergencyRaidActive() || ctx.state.battleOver) return;
-    ctx.battle.dropSkillBox([-1.02, 0, 1.02][idx] || 0, -0.55, 0);
-  }, 420);
-  ctx.battle.dropEnemyCoins(idx, R.partBreakCoinBonus || 6);
   var gauge = R.partBreakGaugeBonus || 2;
   for (var lane = 0; lane < 5; lane++) {
     for (var g = 0; g < gauge; g++) ctx.battle.chargeLane(lane);
   }
   ctx.battle.updateHud();
 };
+/* 決戦中プレイヤー自身の腕破壊限定ボーナス：BOX確定＋銀6枚
+   （MAX_COINS=160は dropCoin 側チェック・countedゴースト化
+   5.28不変）＋スキルゲージ+2。前哨破壊では呼ばない */
+ctx.battle.grantEmergencyPartBreakBonus =
+function grantEmergencyPartBreakBonus(idx) {
+  var session = ctx.state.emergencyRaid;
+  if (!ctx.battle.emergencyRaidActive() || !session ||
+      session.phase !== "fight" || session.finished ||
+      ctx.state.battleOver) return;
+  var R = D.EMERGENCY_RAID || {};
+  ctx.battle.battleLater(function () {
+    if (!ctx.battle.emergencyRaidActive() || ctx.state.battleOver) return;
+    ctx.battle.dropSkillBox([-1.02, 0, 1.02][idx] || 0, -0.55, 0);
+  }, 420);
+  ctx.battle.dropEnemyCoins(idx, R.partBreakCoinBonus || 6);
+  ctx.battle.grantEmergencyGaugeBonus();
+};
+/* 総動員リレー突撃（Ver.-105）：大ボス画面のまま相棒丸顔
+   （.m-slot非使用5.29）＋隊名・セリフ＋配属最大5体の
+   battleSprite勢揃い→斬撃・ボス揺れ・大ポップ・HP減少。
+   結果確定前は「突撃中！」とし「ダメージなし」は出さない。
+   0体隊は明確にスキップ表示する */
 ctx.battle.showEmergencyVanguard =
-function showEmergencyVanguard(teamIdx, applied, filled) {
+function showEmergencyVanguard(teamIdx, applied, filled, opts) {
+  opts = opts || {};
   var session = ctx.state.emergencyRaid;
   var root = document.getElementById("emergencyVanguard");
   if (!root || !session) return;
+  var done = !!opts.done;
+  var broken = opts.broken || [];
+  var faceEl = document.getElementById("emVanguardFace");
   var nameEl = document.getElementById("emVanguardTeam");
+  var speechEl = document.getElementById("emVanguardSpeech");
   var subEl = document.getElementById("emVanguardSub");
   var monsEl = document.getElementById("emVanguardMons");
   var dmgEl = document.getElementById("emVanguardDamage");
+  var profile = (session.teamProfiles || [])[teamIdx] || {};
+  if (faceEl) {
+    faceEl.style.setProperty("--c", profile.faceColor || "#ffca28");
+    faceEl.innerHTML = profile.faceImage
+      ? '<img draggable="false" src="' + profile.faceImage + '" alt="" style="' +
+        'object-position:' + (profile.facePos || "50% 40%") +
+        ';transform:scale(' + (profile.faceScale || 2) +
+        ');transform-origin:' + (profile.facePos || "50% 40%") + '">'
+      : "";
+  }
   if (nameEl) nameEl.textContent = session.teamNames[teamIdx] || "";
+  if (speechEl) speechEl.textContent = profile.speech || "";
   if (subEl) {
-    subEl.textContent = filled > 0
-      ? "仲間隊の先制攻撃！" : "配属なしのため見守る…";
+    subEl.textContent = filled <= 0
+      ? "配属なしのため見守る…（スキップ）"
+      : done && broken.length
+        ? "部位破壊！ 本体へのダメージUP！"
+        : "総動員リレー突撃！";
   }
   if (monsEl) {
-    monsEl.innerHTML = session.assignments[teamIdx].map(function (id) {
-      var mon = id ? ctx.save.MONSTERS[id] : null;
-      if (!mon) return '<span class="em-vg-slot empty">空枠</span>';
+    var ids = (session.assignments[teamIdx] || []).filter(function (id) {
+      return id && ctx.save.MONSTERS[id];
+    }).slice(0, 5);
+    monsEl.style.gridTemplateColumns =
+      "repeat(" + Math.max(1, ids.length) + ",minmax(0,1fr))";
+    monsEl.innerHTML = ids.map(function (id, i) {
+      var mon = ctx.save.MONSTERS[id];
       var elem = ctx.save.ELEMENT_INFO[mon.element] || {};
-      return '<span class="mon-card em-vg-slot" style="--c:' +
-        (elem.color || "#888") + '">' +
+      return '<span class="em-vg-mon" style="--c:' +
+        (elem.color || "#888") + ';animation-delay:' + (i * 70) + 'ms">' +
         '<img draggable="false" src="' + mon.battleSprite + '" alt="">' +
-        '<span class="mc-rarity">' + mon.rarity + '</span>' +
-        '<span class="mc-name">' +
+        '<span class="em-vg-mon-name">' +
         String(mon.name).replace(/&/g, "&amp;").replace(/</g, "&lt;") +
         '</span></span>';
     }).join("");
   }
   if (dmgEl) {
-    dmgEl.textContent = applied > 0
-      ? ctx.battle.fmtNum(applied) + " ダメージ！"
-      : filled > 0 ? "ダメージなし" : "";
+    dmgEl.textContent = filled <= 0 ? "スキップ"
+      : !done ? "突撃中！"
+      : ctx.battle.fmtNum(applied || 0) + " ダメージ！";
+    dmgEl.classList.toggle("done", done && filled > 0);
   }
   root.hidden = false;
-  root.classList.remove("play");
+  root.classList.remove("play", "hit");
   void root.offsetWidth;
   root.classList.add("play");
+  if (done && filled > 0) root.classList.add("hit");
 };
 ctx.battle.hideEmergencyVanguard = function hideEmergencyVanguard() {
   var root = document.getElementById("emergencyVanguard");
   if (root) {
     root.hidden = true;
-    root.classList.remove("play");
+    root.classList.remove("play", "hit");
   }
+  var session = ctx.state.emergencyRaid;
+  if (session) session.vanguardAdvance = null;
 };
+/* 総動員タップ早送り結線：innerだけ pointer-events:auto とし、
+   歯車ボタン（topbar）を塞がない。適用1回保証は runTeam 側 */
+(function () {
+  var inner = document.getElementById("emVanguardInner");
+  if (!inner) return;
+  inner.addEventListener("pointerdown", function (e) {
+    var session = ctx.state.emergencyRaid;
+    if (!session || !ctx.battle.emergencyRaidActive() ||
+        session.phase !== "vanguard" ||
+        typeof session.vanguardAdvance !== "function") return;
+    e.preventDefault();
+    e.stopPropagation();
+    session.vanguardAdvance();
+  });
+})();
 /* 直前演出〜前哨〜FIGHT の接続。暗転・黄色EMERGENCY!!・se15・
-   BGMアンロックは出撃タップ同一タスクで開始済み（ui側） */
+   BGMアンロックは出撃タップ同一タスクで開始済み（ui側）。
+   開幕コインは deferOpening で空盤面のまま前哨を終え、
+   FIGHT!!同時 startOpeningSetup→開幕完了接続で正式開始する */
 ctx.battle.emergencyRaidIntroSequence =
 function emergencyRaidIntroSequence() {
   var session = ctx.state.emergencyRaid;
@@ -4757,61 +4900,98 @@ function emergencyRaidIntroSequence() {
   var startFight = function () {
     if (!alive()) return;
     ctx.battle.hideEmergencyVanguard();
-    session.phase = "fight";
-    ctx.battle.showBattleBanner("FIGHT!!",
-      "制限時間内に紅蓮の古龍を討伐せよ！", false, "bb-emergency");
-    ctx.battle.battleLater(function () {
-      if (!alive()) return;
+    session.phase = "opening"; // 開幕中はタイマー停止・カウント除外
+    ctx.state.targetEnemy = ctx.battle.emergencyInitialTarget();
+    ctx.battle.updateTargetMarker(-1);
+    ctx.battle.startOpeningSetup(function () {
+      if (!alive() || session.openingDone) return;
+      session.openingDone = true;
+      session.phase = "fight";
       ctx.battle.hideBattleBanner();
       ctx.state.warnSeqActive = false;
       ctx.state.pvIntroBannerHold = false;
       if (ctx.state.comboEl) {
         ctx.state.comboEl.classList.remove("warn-hidden");
       }
+      ctx.state.targetEnemy = ctx.battle.emergencyInitialTarget();
+      ctx.battle.updateTargetMarker(-1);
       ctx.battle.beginRound(); // 決戦正式開始＝120秒計測開始
       ctx.battle.updateHitComboDisplay(false);
       ctx.battle.flushBallToastQueue();
       ctx.battle.syncRaidTimer();
-      /* 前哨で破壊した腕のボーナスは決戦開始時に付与する */
-      var pending = session.pendingBreakBonus.splice(0);
-      pending.forEach(function (idx) {
-        ctx.battle.grantEmergencyPartBreakBonus(idx);
+      /* 前哨破壊はゲージ+2/腕のみ（BOX・銀6枚なし） */
+      var pending = (session.pendingGaugeBonus || []).splice(0);
+      pending.forEach(function () {
+        ctx.battle.grantEmergencyGaugeBonus();
       });
-    }, 950, true);
+    });
+    /* startOpeningSetup の hideBattleBanner より後にFIGHT!!を出す */
+    ctx.battle.showBattleBanner("FIGHT!!",
+      "制限時間内に紅蓮の古龍を討伐せよ！", false, "bb-emergency");
+  };
+  var cancelTimer = function (entry) {
+    if (!entry) return;
+    if (entry.id) clearTimeout(entry.id);
+    var i = ctx.state.battleTimers.indexOf(entry);
+    if (i >= 0) ctx.state.battleTimers.splice(i, 1);
   };
   var runTeam = function (teamIdx) {
     if (!alive()) return;
     if (teamIdx >= 3) { startFight(); return; }
     session.phase = "vanguard";
     var calc = ctx.battle.emergencyTeamDamage(teamIdx);
+    var state = { teamIdx: teamIdx, filled: calc.filled,
+                  appliedDone: false, advancing: false, timers: [] };
+    session.vanguardState = state;
+    var schedule = function (fn, ms) {
+      var entry = ctx.battle.battleLater(fn, ms, true);
+      state.timers.push(entry);
+      return entry;
+    };
+    var next = function () {
+      if (state.advancing || !alive()) return;
+      state.advancing = true;
+      state.timers.forEach(cancelTimer);
+      ctx.battle.hideEmergencyVanguard();
+      runTeam(teamIdx + 1);
+    };
+    var applyOnce = function () {
+      if (state.appliedDone || !alive()) return null;
+      state.appliedDone = true;
+      var result = ctx.battle.applyEmergencyVanguardTeam(teamIdx);
+      ctx.battle.showEmergencyVanguard(
+        teamIdx, result.applied, result.filled,
+        { done: true, broken: result.broken });
+      ctx.battle.pvShake(result.broken.length ? 0.14 : 0.08, 460);
+      ctx.audio.enemyDownSound();
+      return result;
+    };
+    /* タップ早送り：突撃中なら即適用して結果表示、結果表示中／
+       0体スキップ中なら次隊へ。各隊の適用は applyOnce＋
+       vanguardApplied の二重ガードで必ず1回だけ */
+    session.vanguardAdvance = function () {
+      if (!alive() || state.advancing) return;
+      if (typeof ctx.ui.isMenuModalOpen === "function" &&
+          ctx.ui.isMenuModalOpen()) return; // 歯車中は凍結
+      if (calc.filled <= 0 || state.appliedDone) { next(); return; }
+      state.timers.forEach(cancelTimer);
+      state.timers.length = 0;
+      applyOnce();
+      schedule(next, 520);
+    };
     if (calc.filled === 0) {
-      /* 0体隊は短縮スキップ（貢献0） */
-      ctx.battle.showEmergencyVanguard(teamIdx, 0, 0);
+      ctx.battle.showEmergencyVanguard(teamIdx, 0, 0, { done: true });
       ctx.audio.skillSound();
-      ctx.battle.battleLater(function () {
-        ctx.battle.hideEmergencyVanguard();
-        runTeam(teamIdx + 1);
-      }, 520, true);
+      schedule(next, 520);
       return;
     }
     ctx.battle.showEmergencyVanguard(teamIdx, 0, calc.filled);
     ctx.audio.cutinSound();
-    ctx.battle.battleLater(function () {
+    schedule(function () {
       if (!alive()) return;
-      var result = ctx.battle.applyEmergencyVanguardTeam(teamIdx);
-      ctx.battle.showEmergencyVanguard(
-        teamIdx, result.applied, result.filled);
-      ctx.battle.pvShake(result.broken.length ? 0.14 : 0.08, 460);
-      ctx.audio.enemyDownSound();
-      if (result.broken.length) {
-        ctx.battle.showBallToast("部位破壊！ 本体へのダメージUP！",
-          "gold", 1800);
-      }
-    }, 620, true);
-    ctx.battle.battleLater(function () {
-      ctx.battle.hideEmergencyVanguard();
-      runTeam(teamIdx + 1);
-    }, 1550, true);
+      applyOnce();
+    }, 620);
+    schedule(next, 1550);
   };
   ctx.battle.battleLater(function () { // 登場：暗転解除＋bgm_13
     if (!alive()) return;
@@ -5908,8 +6088,10 @@ ctx.battle.killEnemy = function killEnemy(idx) {
      即座にキャンセルし、ダメージを受けずに済む（爽快感の核） */
   ctx.battle.cancelEnemyAttack(idx);
   if (idx === ctx.state.targetEnemy) {
-    // ターゲットを倒した瞬間、生存している一番左の敵へ自動移行
-    ctx.state.targetEnemy = ctx.battle.leftmostAlive();
+    // ターゲットを倒した瞬間に自動移行（緊急は生存腕 左→右優先）
+    ctx.state.targetEnemy = ctx.battle.emergencyRaidActive()
+      ? ctx.battle.emergencyInitialTarget()
+      : ctx.battle.leftmostAlive();
     ctx.battle.updateTargetMarker(ctx.state.targetEnemy);
   }
   var el = document.getElementById("enemy" + idx);
@@ -5936,7 +6118,11 @@ ctx.battle.killEnemy = function killEnemy(idx) {
        ボーナス③（BOX確定＋銀6枚＋ゲージ+2）を付与する。
        ①破壊腕は alive=false で攻撃封印・自動再ターゲット済み */
     e.halfCoinDropped = true;
-    if (idx !== 1) ctx.battle.grantEmergencyPartBreakBonus(idx);
+    /* 本体撃破に連動した腕撃破ではボーナスを出さない */
+    if (idx !== 1 && ctx.state.enemies[1] &&
+        ctx.state.enemies[1].alive) {
+      ctx.battle.grantEmergencyPartBreakBonus(idx);
+    }
   } else {
     var killCoins = Math.max(0,
       ctx.battle.enemyCoinTotal(e) - (e.coinDropped || 0));
@@ -6929,9 +7115,9 @@ ctx.battle.dispersedResetTurn = function dispersedResetTurn(idx, extra) {
   var e = ctx.state.enemies[idx];
   if (!e) return 18;
   extra = extra || 0;
-  /* Ver.-85／-86大ボス攻撃カウント間隔化（pvRaidActive限定）：
-     リセット値＝他生存部位の最大残カウント＋間隔（腕24／本体28）。
-     3部位の攻撃が連続ロックにならないテンポにする */
+  /* 大ボス攻撃カウント間隔化：リセット値＝他生存部位の最大残
+     ＋間隔。PVは腕24／本体28を完全維持し、緊急限定は
+     Ver.-105で腕80／本体90（data EMERGENCY_RAID一元） */
   if (ctx.battle.raidActive()) {
     var maxOther = 0;
     ctx.state.enemies.forEach(function (o, oi) {
@@ -6939,6 +7125,11 @@ ctx.battle.dispersedResetTurn = function dispersedResetTurn(idx, extra) {
         maxOther = Math.max(maxOther, o.turn || 0);
       }
     });
+    if (ctx.battle.emergencyRaidActive()) {
+      var R = D.EMERGENCY_RAID || {};
+      return maxOther + (idx === 1
+        ? (R.rechargeBody || 90) : (R.rechargeArm || 80)) + extra;
+    }
     return maxOther + (idx === 1 ? 28 : 24) + extra;
   }
   var others = [];

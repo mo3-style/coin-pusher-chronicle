@@ -5428,6 +5428,51 @@ ctx.ui.setEmergencyAssignments = function setEmergencyAssignments(next) {
   ctx.save.persistSave();
 };
 
+/* 狙い部位の保存（Ver.-105）：通常は主セーブ、検証中は
+   emergencyDevOverride のみ（本番非破壊5.32）。おすすめ編成・
+   全消去は assignments のみ書き換えるため targets は初期化
+   されない */
+ctx.ui.emergencyTargets = function emergencyTargets(em) {
+  var src = em || ctx.ui.effectiveEmergency();
+  return ctx.save.normalizeEmergencyTargets(src && src.targets);
+};
+ctx.ui.setEmergencyTarget = function setEmergencyTarget(teamIdx, target) {
+  if (!(teamIdx >= 0 && teamIdx < 3)) return false;
+  var value = (target === "right" || target === "body") ? target : "left";
+  if (ctx.ui.emergencyDevActive()) {
+    var over = ctx.ui.ensureEmergencyDevOverride();
+    over.targets = ctx.ui.emergencyTargets(over);
+    over.targets[teamIdx] = value;
+    return true;
+  }
+  var em = ctx.save.saveData.emergency;
+  em.targets = ctx.ui.emergencyTargets(em);
+  em.targets[teamIdx] = value;
+  ctx.save.persistSave();
+  return true;
+};
+/* 予想ダメージ：3隊を順番にシミュレーションした実減少量。
+   実適用と同じ emergencyTeamRawDamage＋applyEmergencyAllyDamage
+   を使うため予想と実適用が一致する（検証HP／前哨倍率も反映） */
+ctx.ui.emergencyForecastDamage = function emergencyForecastDamage(em) {
+  var hooks = D.ENABLE_DEV_TAB ? ctx.state.emergencyDevRaid
+    : { hpMult: 1, allyMult: 1 };
+  var stats = ctx.battle.emergencyRaidStats(em.lv, hooks.hpMult);
+  var parts = [
+    { hp: stats.armHp, maxHp: stats.armHp, alive: true },
+    { hp: stats.bodyHp, maxHp: stats.bodyHp, alive: true },
+    { hp: stats.armHp, maxHp: stats.armHp, alive: true }
+  ];
+  var targets = ctx.ui.emergencyTargets(em);
+  return [0, 1, 2].map(function (ti) {
+    var calc = ctx.battle.emergencyTeamRawDamage(
+      em.assignments[ti], hooks.allyMult);
+    var result = ctx.battle.applyEmergencyAllyDamage(
+      parts, calc.damage, stats.bodyFloor, targets[ti]);
+    return result.applied;
+  });
+};
+
 /* 貸出超過で空枠化される枠数だけを数える（隊内重複・不正IDの
    空枠化は含めない）。前隊優先・隊内重複 usage 非加算・別隊間は
    貸出上限内許可という既存正規化と同じ走査順で判定する */
@@ -5678,10 +5723,12 @@ ctx.ui.renderEmergencyBanner = function renderEmergencyBanner() {
   if (!on) return;
   var boss = D.EMERGENCY_BOSS;
   var bossElement = em.element || boss.element;
-  /* 本文は「🔥紅蓮の古龍 Lv1」形式。Lv は flex:none の別 span で
-     Lv99 でも切れず、ボス名側だけ ellipsis を許容する */
-  document.getElementById("homeEmergencyName").textContent =
-    ctx.ui.emergencyElementEmoji(bossElement) + boss.name;
+  /* 本文は「🔥紅蓮の古龍 Lv1」形式。🔥とLvは ellipsis 外の
+     flex:none 別 span で、先頭・末尾とも絶対に切れない（-105）。
+     ボス名側だけ ellipsis を許容する */
+  document.getElementById("homeEmergencyIcon").textContent =
+    ctx.ui.emergencyElementEmoji(bossElement);
+  document.getElementById("homeEmergencyName").textContent = boss.name;
   document.getElementById("homeEmergencyLv").textContent = "Lv" + em.lv;
   document.getElementById("homeEmergencySub").textContent =
     "残" + em.relayLeft + "回";
@@ -5805,6 +5852,9 @@ ctx.ui.renderEmergencyScreen = function renderEmergencyScreen() {
       validation.errors.join("／");
     valEl.classList.add("ng");
   }
+  var targets = ctx.ui.emergencyTargets(em);
+  var forecast = ctx.ui.emergencyForecastDamage(em);
+  var targetDefs = [["left", "左腕"], ["right", "右腕"], ["body", "本体"]];
   var teamsEl = document.getElementById("emergencyTeams");
   teamsEl.innerHTML = profiles.map(function (prof, ti) {
     var faceMonId = prof.iconId || prof.leaderId;
@@ -5865,7 +5915,21 @@ ctx.ui.renderEmergencyScreen = function renderEmergencyScreen() {
         ? '<span class="em-team-locked">固定</span>'
         : '<button class="em-team-edit" type="button" data-em-edit="' +
           prof.id + '">名前・アイコン</button>') +
-      '</div><div class="em-assign-slots">' + slots + '</div></section>';
+      '</div>' +
+      '<div class="em-team-controls">' +
+      '<span class="em-target-label">狙い</span>' +
+      targetDefs.map(function (def) {
+        var on = targets[ti] === def[0];
+        return '<button class="em-target-pill' + (on ? ' on' : '') +
+          '" type="button" data-em-target-team="' + ti +
+          '" data-em-target="' + def[0] + '" aria-pressed="' +
+          (on ? 'true' : 'false') + '" aria-label="' +
+          ctx.ui.escapeHtmlText(prof.teamName) + 'の狙い部位を' +
+          def[1] + 'にする">' + def[1] + '</button>';
+      }).join("") +
+      '<span class="em-forecast">予想 約' +
+      ctx.battle.fmtNum(forecast[ti] || 0) + '</span></div>' +
+      '<div class="em-assign-slots">' + slots + '</div></section>';
   }).join("");
   teamsEl.querySelectorAll("[data-em-team]").forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -5873,6 +5937,18 @@ ctx.ui.renderEmergencyScreen = function renderEmergencyScreen() {
       ctx.ui.openEmergencyPicker(
         Number(btn.getAttribute("data-em-team")),
         Number(btn.getAttribute("data-em-assign-slot")));
+    });
+  });
+  teamsEl.querySelectorAll("[data-em-target]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.setEmergencyTarget(
+        Number(btn.getAttribute("data-em-target-team")),
+        btn.getAttribute("data-em-target"));
+      ctx.ui.renderEmergencyScreen(); // 予想を即時再計算
+      if (typeof ctx.audio.skillSound === "function") {
+        ctx.audio.skillSound();
+      }
     });
   });
   teamsEl.querySelectorAll("[data-em-edit]").forEach(function (btn) {
@@ -6338,9 +6414,24 @@ function preloadEmergencyRaidAssets() {
   if (typeof ctx.audio.loadSample === "function") {
     ctx.audio.loadSample("se15");
   }
-  ["assets/ui/boss_warning_gold.webp",
-   "assets/monsters/fx_raid_claw.png",
-   "assets/monsters/fx_raid_bite.png"].forEach(function (src) {
+  var srcs = ["assets/ui/boss_warning_gold.webp",
+    "assets/monsters/fx_raid_claw.png",
+    "assets/monsters/fx_raid_bite.png"];
+  /* 総動員リレー突撃用：配属最大15体の battleSprite＋相棒顔を
+     作戦画面オープン時に事前 decode（5.25・追加画像ゼロ） */
+  var em = ctx.ui.effectiveEmergency();
+  (em.assignments || []).forEach(function (team) {
+    (team || []).forEach(function (id) {
+      var mon = id ? ctx.save.MONSTERS[id] : null;
+      if (mon && mon.battleSprite) srcs.push(mon.battleSprite);
+    });
+  });
+  ctx.ui.effectiveAllyProfiles().forEach(function (prof) {
+    if (prof.faceImage) srcs.push(prof.faceImage);
+  });
+  srcs.filter(function (src, i) {
+    return srcs.indexOf(src) === i;
+  }).forEach(function (src) {
     var img = new Image();
     img.src = src;
     if (img.decode) img.decode().catch(function () {});
@@ -6369,10 +6460,27 @@ ctx.ui.startEmergencySortie = function startEmergencySortie() {
       return team.slice(0, 5);
     }),
     teamNames: profiles.map(function (p) { return p.teamName; }),
+    targets: ctx.ui.emergencyTargets(em),
+    teamProfiles: profiles.map(function (prof) {
+      var faceMonId = prof.iconId || prof.leaderId;
+      var faceMon = faceMonId ? ctx.save.MONSTERS[faceMonId] : null;
+      return {
+        faceImage: prof.faceImage, facePos: prof.facePos,
+        faceScale: prof.faceScale,
+        faceColor: faceMon
+          ? (ctx.save.ELEMENT_INFO[faceMon.element] || {}).color
+          : "#ffca28",
+        speech: prof.id === "colette" ? "行くわよ☆ 全隊、突撃！"
+          : prof.id === "ares" ? "俺たちに任せろ！"
+          : "援護するよ、突っ込めー！"
+      };
+    }),
     hpMult: hooks.hpMult, timeSec: hooks.timeSec,
     skipVanguard: !!hooks.skipVanguard, allyMult: hooks.allyMult,
     dev: dev, phase: "intro", remain: hooks.timeSec,
-    contributions: [0, 0, 0, 0], pendingBreakBonus: [],
+    deferOpening: true, openingDone: false,
+    vanguardApplied: [false, false, false], vanguardResults: [],
+    contributions: [0, 0, 0, 0], pendingGaugeBonus: [],
     resultApplied: false, finished: false, result: null,
     coinsGained: 0, lvBefore: em.lv, lvAfter: em.lv, stats: null
   };
@@ -6431,8 +6539,10 @@ ctx.ui.startEmergencySortie = function startEmergencySortie() {
   if (warn) warn.classList.add("emergency-yellow");
   ctx.battle.showWarningFx();
   ctx.ui.prefetchPartyCutinImages();
+  /* deferOpening（-105）：暗転〜前哨中は空盤面＆投入ロック。
+     開幕コインはFIGHT!!同時 startOpeningSetup で降らせる */
+  ctx.battle.clearEmergencyBoardForDefer();
   ctx.battle.emergencyRaidIntroSequence();
-  ctx.battle.startOpeningSetup();
   ctx.battle.updateHud();
   ctx.battle.syncRaidTimer();
   ctx.battle.syncBattleLoop();
