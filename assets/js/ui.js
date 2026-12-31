@@ -228,7 +228,7 @@ ctx.ui.syncMenuState = function syncMenuState() {
      disabled。古龍の塔チュートリアルはRANK 10（仮RANK 10含む）
      のときだけ有効（startPtmTutorialReplay の条件と一致） */
   var replayBlocked = ctx.ui.devReplayBlocked();
-  ["devReplayPrologueBtn", "devReplayArea4Btn", "devReplayEndingBtn"]
+  ["devReplayPrologueBtn", "devReplayArea4Btn", "devReplayEndingBtn", "devReplayEmergencyIntroBtn"]
     .forEach(function (id) {
       var b = document.getElementById(id);
       if (b) b.disabled = replayBlocked;
@@ -1220,9 +1220,10 @@ ctx.ui.renderPrologue = function renderPrologue() {
   if (!pr || !screen) return;
   screen.hidden = false;
   var depart = pr.step === "depart";
-  /* エリア4初クリア紙芝居（kind=area4Clear）は同じUIで2枚送り。
+  /* エリア4初クリア／第一章ED／緊急ミッション導入紙芝居は同じUIで送り。
      {name} は playerChanName、textContentで安全に表示する */
-  var story = (pr.kind === "area4Clear" || pr.kind === "ch1Ending") && Array.isArray(pr.lines);
+  var story = (pr.kind === "area4Clear" || pr.kind === "ch1Ending" ||
+    pr.kind === "emergencyIntro") && Array.isArray(pr.lines);
   document.getElementById("prologueText").textContent = depart
     ? "よし、" + ctx.ui.playerChanName() + "ね！ それじゃあ行くわよ☆"
     : story ? String(pr.lines[pr.step] || "").split("{name}")
@@ -1265,9 +1266,10 @@ ctx.ui.prologueNext = function prologueNext() {
   var pr = ctx.state.prologue;
   if (!pr) return;
   ctx.audio.ensureAudio(true);
-  if (pr.kind === "area4Clear" || pr.kind === "ch1Ending") {
+  if (pr.kind === "area4Clear" || pr.kind === "ch1Ending" || pr.kind === "emergencyIntro") {
     if (pr.step < pr.lines.length - 1) { pr.step++; ctx.ui.renderPrologue(); }
     else if (pr.kind === "ch1Ending") ctx.ui.finishCh1Ending();
+    else if (pr.kind === "emergencyIntro") ctx.ui.finishEmergencyIntro();
     else ctx.ui.finishArea4Story();
     return;
   }
@@ -1290,6 +1292,7 @@ ctx.ui.prologueSkip = function prologueSkip() {
   ctx.audio.ensureAudio(true);
   if (pr.kind === "area4Clear") { ctx.ui.finishArea4Story(); return; }
   if (pr.kind === "ch1Ending") { ctx.ui.finishCh1Ending(); return; }
+  if (pr.kind === "emergencyIntro") { ctx.ui.finishEmergencyIntro(); return; }
   if (pr.replay) { ctx.ui.showDepartureWait(true); return; }
   ctx.ui.hidePrologue();
   ctx.state.overlayScreenOpen = false;
@@ -1445,11 +1448,72 @@ ctx.ui.finishCh1Ending = function finishCh1Ending() {
   }
 };
 
+/* ===== 緊急ミッション導入紙芝居（Ver.1.2 Phase 2D・案A） =====
+   緊急ミッション初回発生（または既存セーブで発生済み・未視聴）
+   のホーム到達時に、紙芝居（エリア4／第一章ED）や古龍の塔
+   チュートリアルより後順位・発生通知モーダルより前順位で1回だけ
+   自動再生する。完了／スキップで emergencyIntroDone を保存
+   （DEV仮モード中は不保存）。検証タブの replay 経路ではフラグや
+   通知へ一切触れずにホームへ戻る（DEV_RULES 5.30 / 5.32） */
+ctx.ui.EMERGENCY_INTRO_LINES = [
+  "たいへんや{name}！ 古龍の塔の“特別試験”とは別もん……本物の古龍が暴走し始めたんよ！",
+  "ここからは試験やない、本気の実戦やで☆ ウチら先生3隊（コレット隊・アレス隊・ミラ隊）が先陣を切って削るから、最後のトドメは{name}に任せたわよ♪",
+  "控えにおる子や、重複して持ってる子は作戦画面から3隊へ預けて強化できるねん☆ もちろん{name}のパーティが最優先やから安心してな！",
+  "3隊＋{name}の計4回リレーで決着や！ 腕を壊して一気に攻めてな♪ 討伐したら『翠龍貨』や初回『龍玉』がもらえて、専用交換所で強力な仲間と交換できるで☆"
+];
+ctx.ui.maybeStartEmergencyIntro = function maybeStartEmergencyIntro() {
+  if (ctx.state.screen !== "home") return false;
+  if (ctx.ui.emergencyDevActive()) return false;
+  if (typeof ctx.save.devTestActive === "function" &&
+      ctx.save.devTestActive()) return false;
+  if (ctx.state.prologue || ctx.state.tutorial || ctx.state.ptmTutorial ||
+      ctx.state.postGachaGuide || ctx.state.introGachaGuide ||
+      ctx.state.loadingDone || ctx.state.resultSeqActive) return false;
+  if (typeof ctx.ui.isMenuModalOpen === "function" &&
+      ctx.ui.isMenuModalOpen()) return false;
+  if (typeof ctx.ui.postGachaGuidePending === "function" &&
+      ctx.ui.postGachaGuidePending()) return false;
+  if (!ctx.save.saveData || !ctx.save.saveData.tutorialDone) return false;
+  if (ctx.save.saveData.emergencyIntroDone) return false;
+  var em = ctx.save.saveData.emergency;
+  if (!em || (!em.active && !em.firstSpawnDone)) return false;
+  var emScreen = document.getElementById("emergencyScreen");
+  if (emScreen && !emScreen.hidden) return false;
+  ctx.audio.ensureAudio(true);
+  ctx.state.prologue = { kind: "emergencyIntro", step: 0,
+    lines: ctx.ui.EMERGENCY_INTRO_LINES };
+  ctx.ui.setBottomNav(false);
+  ctx.state.overlayScreenOpen = true;
+  ctx.ui.renderPrologue();
+  ctx.battle.syncBattleLoop();
+  return true;
+};
+ctx.ui.finishEmergencyIntro = function finishEmergencyIntro() {
+  var replay = !!(ctx.state.prologue && ctx.state.prologue.replay);
+  ctx.ui.hidePrologue();
+  ctx.state.overlayScreenOpen = false;
+  if (replay) {
+    ctx.ui.showHomeScreen(false, { skipStoryHooks: true });
+    return;
+  }
+  if (!(typeof ctx.save.devTestActive === "function" &&
+        ctx.save.devTestActive()) && !ctx.ui.emergencyDevActive()) {
+    ctx.save.saveData.emergencyIntroDone = true;
+    ctx.save.persistSave();
+  }
+  ctx.ui.setBottomNav(true, ctx.state.screen === "home" ? "home" : "quest");
+  ctx.battle.syncBattleLoop();
+  if (ctx.state.screen === "home" &&
+      typeof ctx.ui.maybeShowEmergencyNotice === "function") {
+    ctx.ui.maybeShowEmergencyNotice();
+  }
+};
+
 /* ===== 検証タブ：チュートリアル／紙芝居確認（Ver.-97） =====
    再生専用（replay）経路。報酬付与（grant系）・自動発火判定
    （maybeStart系）を一切呼ばず、既読フラグ（area4ClearStoryDone／
-   ch1EndingDone等）はメモリ上も書き換えず、名前登録の入力欄も
-   有効化しない。終了後はホームへ戻る（DEV_RULES 5.30）。
+   ch1EndingDone／emergencyIntroDone等）はメモリ上も書き換えず、
+   名前登録の入力欄も有効化しない。終了後はホームへ戻る（DEV_RULES 5.30）。
    プロローグ通しと古龍の塔チュートリアルは既存の再体験経路
    （startPrologue(true)／startPtmTutorialReplay）をそのまま使う */
 ctx.ui.devReplayBlocked = function devReplayBlocked() {
@@ -1466,7 +1530,8 @@ ctx.ui.devReplayBlocked = function devReplayBlocked() {
   return false;
 };
 ctx.ui.startStoryReplay = function startStoryReplay(kind) {
-  if (kind !== "area4Clear" && kind !== "ch1Ending") return;
+  if (kind !== "area4Clear" && kind !== "ch1Ending" &&
+      kind !== "emergencyIntro") return;
   if (ctx.ui.devReplayBlocked()) return;
   if (typeof ctx.ui.cancelPtmTutorial === "function") {
     ctx.ui.cancelPtmTutorial();
@@ -1476,7 +1541,8 @@ ctx.ui.startStoryReplay = function startStoryReplay(kind) {
   ctx.ui.closeMenuModal();
   ctx.state.prologue = { kind: kind, step: 0, replay: true,
     lines: kind === "area4Clear" ? ctx.ui.AREA4_STORY_LINES
-                                 : ctx.ui.CH1_ENDING_LINES };
+         : kind === "ch1Ending"  ? ctx.ui.CH1_ENDING_LINES
+         : ctx.ui.EMERGENCY_INTRO_LINES };
   ctx.ui.setBottomNav(false);
   ctx.state.overlayScreenOpen = true; // 紙芝居中は盤面を止める
   ctx.ui.renderPrologue();
@@ -5699,6 +5765,10 @@ ctx.ui.emergencyHomeCheck = function emergencyHomeCheck() {
   if (!em.firstSpawnDone && ctx.ui.isCastleBeginnerCleared()) {
     ctx.ui.spawnEmergency(); // 既クリア救済（100%）
   }
+  if (typeof ctx.ui.maybeStartEmergencyIntro === "function" &&
+      ctx.ui.maybeStartEmergencyIntro()) {
+    return true;
+  }
   return ctx.ui.maybeShowEmergencyNotice();
 };
 /* 発生通知の表示。pendingNotice は表示時点で消して保存する。
@@ -8474,6 +8544,9 @@ document.getElementById("devRank10Btn").addEventListener("click", function () {
   }],
  ["devReplayPtmBtn", function () {
     ctx.ui.startPtmTutorialReplay();
+  }],
+ ["devReplayEmergencyIntroBtn", function () {
+    ctx.ui.startStoryReplay("emergencyIntro");
   }]].forEach(function (pair) {
   document.getElementById(pair[0]).addEventListener("click", function () {
     if (ctx.ui.devReplayBlocked()) return;
