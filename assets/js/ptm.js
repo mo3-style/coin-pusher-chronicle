@@ -307,6 +307,10 @@ ctx.ptm.ptmGimmickKind = function ptmGimmickKind() {
   return (ctx.state.ptmRun && ctx.state.ptmRun.inBattle) ? ctx.state.ptmRun.gimmick : null;
 };
 
+ctx.ptm.isInBattle = function isInBattle() {
+  return !!(ctx.state.ptmRun && ctx.state.ptmRun.inBattle);
+};
+
 ctx.ptm.ptmRewardMult = function ptmRewardMult() { // 3の倍数フロアは宝箱・撃破コイン報酬1.3倍
   return (ctx.state.ptmRun && ctx.state.ptmRun.gimmick) ? 1.3 : 1;
 };
@@ -1926,7 +1930,9 @@ ctx.ptm.ptmCleanupBattle = function ptmCleanupBattle() {
   if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs(); // ボム・マグマ玉・凍結を残さない
   document.body.classList.remove("ptm-battle", "swell-active", "tremor-warn", "pinch",
     "snow-gimmick", "freeze-active", "fullmoon", "avalanche-warn",
-    "fever", "stop-active");
+    "fever", "stop-active",
+    "gale-active", "gale-dir-left", "gale-dir-right", "sand-quicksand",
+    "magnet-left", "magnet-right", "magnet-guard");
   ctx.phys.state.freezeMuScale = 1; // 凍結摩擦倍率をPTM終了後に残さない（確定物理へ復帰）
   ctx.state.battleOver = false;
   ctx.state.waveTransition = false; ctx.state.isWaveTransitioning = false;

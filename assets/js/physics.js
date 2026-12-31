@@ -75,7 +75,10 @@ var state = {
   leftWallWasActive: false, rightWallWasActive: false,
   shakeUntil: 0, shakeAmp: 0, pusherGlowUntil: 0,
   clearPusherHold: null, // 緊急CLEAR演出だけの最奥固定（通常・塔・PVでは常にnull）
-  upperGuardReleased: false // 上段初期コインの無操作慣性落下ガード解除済みか
+  upperGuardReleased: false, // 上段初期コインの無操作慣性落下ガード解除済みか
+  skyGaleActive: false, skyGaleDir: 1, skyGaleDrift: 0, // エリア7 天空の突風（落下中コインのみ横ドリフト）
+  rootSurgeFx: { active: false, phase: 0, relief: false }, // エリア5 大樹の根の突上げ床FX
+  darkMagnetFx: { active: false, side: -1, blocked: false, phase: 0 } // エリア8 暗黒の引力2列床FX
 };
 
 /* ================= 小さなベクトル/クォータニオン ================= */
@@ -1147,6 +1150,9 @@ function clearPusherSkills() {
   state.endState = null; state.endQueued = 0; state.taipanUntil = -1; state.taipanNextShock = -1;
   state.barrelPushStart = -1;
   state.sweepState = null; // 盤面一掃制御も解除する
+  state.skyGaleActive = false; state.skyGaleDir = 1; state.skyGaleDrift = 0;
+  state.rootSurgeFx.active = false; state.rootSurgeFx.phase = 0; state.rootSurgeFx.relief = false;
+  state.darkMagnetFx.active = false; state.darkMagnetFx.side = -1; state.darkMagnetFx.blocked = false; state.darkMagnetFx.phase = 0;
   platformTopEnv.muScaleZ = 1.90; // 一掃用に弱めた上面摩擦を通常へ戻す
   syncWallVisuals(); // 可動壁・幻影壁メッシュと物理コライダーを即時収納同期
 }
@@ -2283,7 +2289,24 @@ function dropSupport(b) {
   }
   return { y: best, body: bestBody };
 }
-function landDropping(b) {
+function landDropping(b, dt) {
+  // エリア7 天空の突風：投入直後の空中落下中コイン（b.dropping）のみ横方向へ流す（着地済みコインには非干渉）
+  if (state.skyGaleActive && b.kind === "coin" && !b.counted && !b.sideFallen) {
+    var galeTarget = (state.skyGaleDir || 1) * (state.skyGaleDrift || 0);
+    var galePrev = b.galeDrifted || 0;
+    var galeRem = galeTarget - galePrev;
+    if (Math.abs(galeRem) > 0.0005) {
+      var supGale = dropSupport(b), hGale = P.thick / 2;
+      var remH = Math.max(0.01, b.p[1] - hGale - supGale.y);
+      var vyGale = Math.max(1.5, -b.v[1]);
+      var stepDt = dt || (1 / 180);
+      var remT = Math.max(stepDt, remH / vyGale);
+      var stepDx = galeRem * Math.min(1, stepDt / Math.max(0.012, remT));
+      var nextDropX = Math.max(-2.48, Math.min(2.48, b.dropX + stepDx));
+      b.galeDrifted = galePrev + (nextDropX - b.dropX);
+      b.dropX = nextDropX;
+    }
+  }
   // 位置・姿勢を投下時のまま固定し、支えに届いたら平らに着地させる
   b.p[0] = b.dropX; b.p[2] = b.dropZ;
   b.v[0] = 0; b.v[2] = 0; b.w = [0,0,0];
@@ -2331,6 +2354,15 @@ function landDropping(b) {
     // 下のコインもまだ落下中なら、その上に乗ったまま一緒に落ちる
     b.v[1] = Math.min(b.v[1], sup.body.v[1]);
     return;
+  }
+  if (state.skyGaleActive && b.kind === "coin" && !b.counted && !b.sideFallen) {
+    var galeTargetEnd = (state.skyGaleDir || 1) * (state.skyGaleDrift || 0);
+    var galeRemEnd = galeTargetEnd - (b.galeDrifted || 0);
+    if (Math.abs(galeRemEnd) > 0.001) {
+      var finalDropX = Math.max(-2.48, Math.min(2.48, b.dropX + galeRemEnd));
+      b.dropX = finalDropX; b.p[0] = finalDropX;
+      b.galeDrifted = galeTargetEnd;
+    }
   }
   b.dropping = false;
   b.v = [0,0,0];
@@ -2861,7 +2893,7 @@ function stepPhysics(dt) {
     q[0]+=dqx*dt; q[1]+=dqy*dt; q[2]+=dqz*dt; q[3]+=dqw*dt;
     var l = Math.hypot(q[0],q[1],q[2],q[3]) || 1;
     q[0]/=l; q[1]/=l; q[2]/=l; q[3]/=l;
-    if (b.dropping) { landDropping(b); continue; } // 着地までは姿勢・横位置を固定
+    if (b.dropping) { landDropping(b, dt); continue; } // 着地までは姿勢・横位置を固定
     if (b.shelfDrop) { advanceShelfDrop(b, dt); continue; } // 縁から少し傾いて抜け、真下へ落ちて平らに着地する
     // スリープ判定。プッシャーの上（奥の高い場所）では眠らせない：
     // 往復に付いていく必要があり、眠るとその場に固まってしまう。
@@ -3681,7 +3713,7 @@ function rebuildSlabs() {
   if (typeof gapBridgeGroup !== "undefined" && gapBridgeGroup) {
     gapBridgeGroup.position.y = -P.slope;
   }
-  if (typeof pusherTrim !== "undefined" && pusherTrim) pusherTrim.position.y = shelfTop() - 0.02;
+  if (typeof pusherTrim !== "undefined" && pusherTrim) pusherTrim.position.y = shelfTop() - 0.025;
   if (typeof pusherFrontMid !== "undefined" && pusherFrontMid) pusherFrontMid.position.y = shelfTop() * 0.50;
   if (typeof pusherFrameL !== "undefined" && pusherFrameL) {
     pusherFrameL.scale.y = shelfTop();
@@ -3734,33 +3766,36 @@ var stoneTex = canvasTex(512, 256, function (g, w, h) {
 stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping;
 var matStone = new THREE.MeshStandardMaterial({ map:stoneTex, roughness:0.85, metalness:0.05 });
 stoneTex.repeat.set(1.7, 1);
-// 奥壁本体（物理奥壁 backWallEnv は不変）
-addBox(0, 1.6, BACK_WALL_Z-0.30, 9.5, 3.2, 0.6, matStone);
-// 奥壁フルスパンコーニス（全幅9.6で左右途切れを解消）
-addBox(0, 3.26, BACK_WALL_Z-0.28, 9.6, 0.10, 0.76, matBrass);
-addBox(0, 3.17, BACK_WALL_Z-0.26, 9.56, 0.09, 0.68, matWoodDark);
-// 奥壁中段フリース（水平帯＋上下真鍮モール）
-addBox(0, 2.12, BACK_WALL_Z+0.015, 9.5, 0.14, 0.04, matWoodDark);
-addBox(0, 2.20, BACK_WALL_Z+0.025, 9.52, 0.035, 0.05, matBrass);
-addBox(0, 2.04, BACK_WALL_Z+0.025, 9.52, 0.035, 0.05, matBrass);
-// 奥壁左右隅柱（固定バンク外端と奥壁を継ぎ目なく接合・非コライダー）
+// 描画基準の壁退避量（物理コライダー envBoxes / sideWallEnvs / backWallEnv は不変）
+var VIS_WALL_OUT = 0.030;
+// 奥壁本体（物理奥壁 backWallEnv は不変・前面 z=-4.555 <= -4.525）
+addBox(0, 1.6, BACK_WALL_Z-0.355, 9.5, 3.2, 0.60, matStone);
+// 奥壁フルスパンコーニス（前面 z=-4.540 <= -4.525）
+addBox(0, 3.26, BACK_WALL_Z-0.36, 9.6, 0.10, 0.64, matBrass);
+addBox(0, 3.17, BACK_WALL_Z-0.35, 9.56, 0.09, 0.62, matWoodDark);
+// 奥壁中段フリース（前面 z=-4.533 / -4.528 <= -4.525）
+addBox(0, 2.12, BACK_WALL_Z-0.045, 9.5, 0.14, 0.024, matWoodDark);
+addBox(0, 2.20, BACK_WALL_Z-0.040, 9.52, 0.035, 0.024, matBrass);
+addBox(0, 2.04, BACK_WALL_Z-0.040, 9.52, 0.035, 0.024, matBrass);
+// 奥壁左右隅柱（バンク描画退避 +VIS_WALL_OUT に連動・前面 <= -4.525）
 [-1, 1].forEach(function (side) {
-  var cx = side * (SLOPE_TOP_X + 0.14);
-  addBox(cx, 1.60, BACK_WALL_Z-0.08, 0.28, 3.24, 0.26, matWoodDark);
-  addBox(cx, 3.12, BACK_WALL_Z-0.06, 0.34, 0.08, 0.30, matBrass);
-  addBox(cx, 2.12, BACK_WALL_Z-0.05, 0.32, 0.07, 0.28, matBrass);
-  addBox(cx, 0.10, BACK_WALL_Z-0.06, 0.34, 0.12, 0.30, matBrass);
+  var cx = side * (SLOPE_TOP_X + VIS_WALL_OUT + 0.14);
+  addBox(cx, 1.60, BACK_WALL_Z-0.16, 0.28, 3.24, 0.26, matWoodDark);
+  addBox(cx, 3.12, BACK_WALL_Z-0.175, 0.34, 0.08, 0.30, matBrass);
+  addBox(cx, 2.12, BACK_WALL_Z-0.165, 0.32, 0.07, 0.28, matBrass);
+  addBox(cx, 0.10, BACK_WALL_Z-0.175, 0.34, 0.12, 0.30, matBrass);
 });
-/* プッシャーが出入りする開口部と開口ゲート枠（slotJambL/R・slotLintel・非コライダー） */
+/* プッシャーが出入りする開口部と開口ゲート枠（前面 <= BACK_WALL_Z - 0.025・非コライダー） */
 var matSlot = new THREE.MeshStandardMaterial({ color:0x0d1526, roughness:0.9, metalness:0.1 });
-var slotMesh = addBox(0, (shelfTop()+0.02)/2, BACK_WALL_Z+0.02, 5.30, 1, 0.04, matSlot);
+var slotMesh = addBox(0, (shelfTop()+0.02)/2, BACK_WALL_Z-0.048, 5.30, 1, 0.020, matSlot);
 slotMesh.scale.y = shelfTop() + 0.02;
-var slotTrim = addBox(0, shelfTop()+0.045, BACK_WALL_Z+0.045, 5.48, 0.045, 0.09, matBrass);
-var slotJambL = addBox(-2.69, (shelfTop()+0.06)/2, BACK_WALL_Z+0.035, 0.10, 1, 0.09, matWoodDark);
+var slotTrim = addBox(0, shelfTop()+0.045, BACK_WALL_Z-0.038, 5.44, 0.045, 0.024, matBrass);
+var slotJambX = SLOPE_BASE_X + VIS_WALL_OUT + 0.05;
+var slotJambL = addBox(-slotJambX, (shelfTop()+0.06)/2, BACK_WALL_Z-0.040, 0.10, 1, 0.028, matWoodDark);
 slotJambL.scale.y = shelfTop() + 0.06;
-var slotJambR = addBox(2.69, (shelfTop()+0.06)/2, BACK_WALL_Z+0.035, 0.10, 1, 0.09, matWoodDark);
+var slotJambR = addBox(slotJambX, (shelfTop()+0.06)/2, BACK_WALL_Z-0.040, 0.10, 1, 0.028, matWoodDark);
 slotJambR.scale.y = shelfTop() + 0.06;
-var slotLintel = addBox(0, shelfTop()+0.10, BACK_WALL_Z+0.035, 5.58, 0.10, 0.10, matWoodDark);
+var slotLintel = addBox(0, shelfTop()+0.10, BACK_WALL_Z-0.040, 5.58, 0.10, 0.028, matWoodDark);
 
 /* バンク／壁面マテリアル（遅延キャッシュ生成テクスチャ付き・ベタ塗り廃止） */
 var matSlopeWall = new THREE.MeshStandardMaterial({ map:getBankTex("iron"), color:0x324570, roughness:0.44, metalness:0.32 });
@@ -3770,9 +3805,9 @@ var matSlopeInner = new THREE.MeshStandardMaterial({ map:getBankTex("iron"), col
 /* 奥側台形床と固定壁の隙間（z∈[-4.50,-1.60]）を塞ぐギャップブリッジ（非コライダー） */
 var gapBridgeGroup = new THREE.Group(); scene.add(gapBridgeGroup);
 function buildGapBridge(side) {
-  var z0 = BACK_WALL_Z, z1 = SLOPE_Z1;
+  var z0 = BACK_WALL_Z - 0.06, z1 = SLOPE_Z1;
   var xIn0 = side * (halfWAt(z0) - 0.01), xIn1 = side * (halfWAt(z1) - 0.01);
-  var xOut = side * (SLOPE_BASE_X + 0.02);
+  var xOut = side * (SLOPE_BASE_X + 0.05);
   var yTop = -0.008, yBot = -0.46;
   var verts = [], norms = [], uvs = [], idx = [];
   function quad(a, b, c, d, nx, ny, nz) {
@@ -3858,7 +3893,7 @@ addBox(0,-1.40, 3.58, 5.9, 0.05, 0.18, matBrass);                   // その上
 addBox(0,-1.5, 2.7, 5.9, 0.18, 2.4, matPocket);                     // 受け皿の底（暗く沈める）
 [-1, 1].forEach(function (side) {                                    // ポケット両脇の側板（物理ガードと同じ位置）
   addBox(side*2.82, -0.55, 2.55, 0.14, 1.90, 2.10, matPocket);
-  addBox(side*2.82, 0.42, 2.55, 0.18, 0.06, 2.14, matBrass);
+  addBox(side*2.83, 0.42, 2.55, 0.16, 0.06, 2.14, matBrass);
 });
 /* 回収ポケット両脇の外側頬パネル＆斜め落としショルダー（非コライダー・落下口 |x|<=2.75 完全非干渉） */
 function buildPocketCheek(side) {
@@ -3983,13 +4018,13 @@ var platformMesh = new THREE.Mesh(
 platformMesh.position.set(0, shelfTop()/2, PLATFORM_BASE_Z + PLATFORM_TOP_CENTER_OFF);
 platformMesh.castShadow = true; platformMesh.receiveShadow = true;
 pusherGroup.add(platformMesh);
-// 前面金属フレーム（上端発光トリム＋下端リップ＋中段帯＋左右縦枠。横継ぎ目バー＆両縁ライン撤去）
-var pusherTrim = addBox(0, shelfTop()-0.02, PLATFORM_FRONT-0.01, 5.24, 0.055, 0.075, matPusherTrim, pusherGroup);
-var pusherFrontMid = addBox(0, shelfTop()*0.50, PLATFORM_FRONT+0.012, 5.14, 0.032, 0.036, matBrass, pusherGroup);
-addBox(0, 0.028, PLATFORM_FRONT+0.012, 5.24, 0.045, 0.045, matBrass, pusherGroup);
-var pusherFrameL = addBox(-2.59, shelfTop()/2, PLATFORM_FRONT+0.010, 0.065, 1, 0.05, matBrass, pusherGroup);
+// 前面金属フレーム（前面 <= PLATFORM_FRONT+0.004、pusherTrim上面 <= shelfTop()）
+var pusherTrim = addBox(0, shelfTop()-0.025, PLATFORM_FRONT-0.016, 5.24, 0.050, 0.040, matPusherTrim, pusherGroup);
+var pusherFrontMid = addBox(0, shelfTop()*0.50, PLATFORM_FRONT-0.006, 5.14, 0.032, 0.020, matBrass, pusherGroup);
+addBox(0, 0.028, PLATFORM_FRONT-0.008, 5.24, 0.045, 0.024, matBrass, pusherGroup);
+var pusherFrameL = addBox(-2.59, shelfTop()/2, PLATFORM_FRONT-0.008, 0.065, 1, 0.024, matBrass, pusherGroup);
 pusherFrameL.scale.y = shelfTop();
-var pusherFrameR = addBox(2.59, shelfTop()/2, PLATFORM_FRONT+0.010, 0.065, 1, 0.05, matBrass, pusherGroup);
+var pusherFrameR = addBox(2.59, shelfTop()/2, PLATFORM_FRONT-0.008, 0.065, 1, 0.024, matBrass, pusherGroup);
 pusherFrameR.scale.y = shelfTop();
 // 極薄サイドスカート（非コライダー・天板側面と密着）
 var pusherSkirtL = new THREE.Mesh(pusherSkirtGeometry(-1), matWoodDark);
@@ -4149,7 +4184,7 @@ function applyAreaBoardTheme(area) {
 /* 45度傾斜バンク／可動壁の共通造形：非共有頂点6クワッド＋ワールドz基準の連続UV＋
    厳密な外向き法線。Z方向はみ出しゼロ＆二重継ぎ目バー撤廃。斜面リブは薄型インレイモール */
 function bankProfileMesh(side, zA, zB, parent) {
-  var x0 = side * SLOPE_BASE_X, x1 = side * SLOPE_TOP_X;
+  var x0 = side * (SLOPE_BASE_X + VIS_WALL_OUT), x1 = side * (SLOPE_TOP_X + VIS_WALL_OUT);
   var p0 = [x0, -0.28], p1 = [x0, SLOPE_BASE_Y],
       p2 = [x1, SLOPE_TOP_Y], p3 = [x1, -0.28];
   var verts = [], norms = [], uvs = [], idx = [];
@@ -4205,26 +4240,26 @@ function bankProfileMesh(side, zA, zB, parent) {
   m.castShadow = true; m.receiveShadow = true;
   (parent || scene).add(m);
   var zMid = (zA + zB) / 2, zLen = zB - zA;
-  // 上端と斜面下端の真鍮縁取り（Z方向はみ出しゼロ）
-  addBox(side * SLOPE_TOP_X, SLOPE_TOP_Y + 0.015, zMid,
+  // 上端と斜面下端の真鍮縁取り（外寄せで内面突出ゼロ・Z方向はみ出しゼロ）
+  addBox(side * (SLOPE_TOP_X + VIS_WALL_OUT + 0.055), SLOPE_TOP_Y + 0.015, zMid,
     0.11, 0.05, zLen, matBrass, parent);
-  addBox(side * SLOPE_BASE_X, SLOPE_BASE_Y, zMid,
-    0.045, 0.036, zLen, matBrass, parent);
-  // 斜面上端のガードフィン（物理のガードと同位置・Zはみ出しゼロ）
-  addBox(side * (SLOPE_TOP_X + 0.06), SLOPE_TOP_Y + 0.38, zMid,
+  addBox(side * (SLOPE_BASE_X + VIS_WALL_OUT + 0.0225), SLOPE_BASE_Y - 0.010, zMid,
+    0.045, 0.024, zLen, matBrass, parent);
+  // 斜面上端のガードフィン（描画基準 +VIS_WALL_OUT・Zはみ出しゼロ）
+  addBox(side * (SLOPE_TOP_X + VIS_WALL_OUT + 0.06), SLOPE_TOP_Y + 0.38, zMid,
     0.12, 0.84, zLen, matSlopeWall, parent);
-  addBox(side * (SLOPE_TOP_X + 0.06), SLOPE_TOP_Y + 0.82, zMid,
+  addBox(side * (SLOPE_TOP_X + VIS_WALL_OUT + 0.06), SLOPE_TOP_Y + 0.82, zMid,
     0.15, 0.06, zLen, matBrass, parent);
-  // 45度斜面の薄型インレイモールリブ（位相は奥壁基準で連続・二重継ぎ目バー廃止）
-  var ribMidX = side * (SLOPE_BASE_X + SLOPE_TOP_X) / 2 - side * 0.003;
-  var ribMidY = (SLOPE_BASE_Y + SLOPE_TOP_Y) / 2 + 0.004;
+  // 45度斜面の薄型インレイモールリブ（法線突出+0.002以内・sy=0.006で外側へ埋設）
+  var ribMidX = side * ((SLOPE_BASE_X + VIS_WALL_OUT) + (SLOPE_TOP_X + VIS_WALL_OUT)) / 2 + side * 0.001 * SLOPE_SIN;
+  var ribMidY = (SLOPE_BASE_Y + SLOPE_TOP_Y) / 2 - 0.001 * SLOPE_COS;
   for (var rz = SLOPE_Z0 + 0.38; rz < zB - 0.14; rz += 0.76) {
     if (rz < zA + 0.14) continue;
-    var rib = addBox(ribMidX, ribMidY, rz, SLOPE_LEN * 0.94, 0.010, 0.036, matBrass, parent);
+    var rib = addBox(ribMidX, ribMidY, rz, SLOPE_LEN * 0.94, 0.006, 0.036, matBrass, parent);
     rib.rotation.z = side * SLOPE_ANG;
   }
   // フレーム内側のネオンLEDライン（最高点 y<=2.60<=2.65 厳守・Zはみ出しゼロ）
-  addBox(side * (SLOPE_TOP_X + 0.06), SLOPE_TOP_Y + 0.868, zMid,
+  addBox(side * (SLOPE_TOP_X + VIS_WALL_OUT + 0.06), SLOPE_TOP_Y + 0.868, zMid,
     0.045, 0.036, zLen, side < 0 ? matNeon : matNeonPink, parent);
 }
 // 常設バンク（z∈[-4.55,-1.60]）
@@ -4233,11 +4268,11 @@ bankProfileMesh(1, SLOPE_Z0, SLOPE_Z1, scene);
 // 固定壁／可動壁の境界（z=-1.60）固定側ガイドピラー＆収納スリット意匠（非コライダー）
 [-1, 1].forEach(function (side) {
   var pz = SLOPE_Z1 - 0.065;
-  addBox(side * (SLOPE_TOP_X + 0.14), 1.15, pz, 0.14, 2.86, 0.11, matSlopeWall);
-  addBox(side * (SLOPE_TOP_X + 0.14), 2.60, pz, 0.17, 0.05, 0.13, matBrass);
-  addBox(side * (SLOPE_TOP_X + 0.14), SLOPE_TOP_Y + 0.015, pz, 0.16, 0.05, 0.12, matBrass);
-  addBox(side * (SLOPE_TOP_X + 0.06), 1.24, SLOPE_Z1 - 0.006, 0.06, 2.64, 0.012, matSlot);
-  addBox(side * (SLOPE_TOP_X + 0.12), 1.24, SLOPE_Z1 - 0.007, 0.025, 2.68, 0.014, matBrass);
+  addBox(side * (SLOPE_TOP_X + VIS_WALL_OUT + 0.14), 1.15, pz, 0.14, 2.86, 0.11, matSlopeWall);
+  addBox(side * (SLOPE_TOP_X + VIS_WALL_OUT + 0.14), 2.60, pz, 0.17, 0.05, 0.13, matBrass);
+  addBox(side * (SLOPE_TOP_X + VIS_WALL_OUT + 0.14), SLOPE_TOP_Y + 0.015, pz, 0.16, 0.05, 0.12, matBrass);
+  addBox(side * (SLOPE_TOP_X + VIS_WALL_OUT + 0.06), 1.24, SLOPE_Z1 - 0.006, 0.06, 2.64, 0.012, matSlot);
+  addBox(side * (SLOPE_TOP_X + VIS_WALL_OUT + 0.12), 1.24, SLOPE_Z1 - 0.007, 0.025, 2.68, 0.014, matBrass);
 });
 /* スキル「両壁」でせり上がる壁：z∈[-1.597,+1.500]（固定壁 z=-1.60 とのZ干渉を回避）。
    最高点 y<=2.65 厳守（WALL_DOWN_OFF=-2.85 格納で床下完全収納） */
@@ -4285,6 +4320,49 @@ function makePhantomWall(side) {
   return { group: g, mat: mat, matEdge: matEdge };
 }
 var phantomWallL = makePhantomWall(-1), phantomWallR = makePhantomWall(1);
+/* エリア5「大樹の根の突上げ」／エリア8「暗黒の引力」共有フロアFX（非コライダー・castShadow/receiveShadow=false） */
+function makeRootSurgeGroup() {
+  var g = new THREE.Group();
+  var outerMat = new THREE.MeshBasicMaterial({ color: 0x2eff8a, transparent: true,
+    opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+  var innerMat = new THREE.MeshBasicMaterial({ color: 0xa8ffbe, transparent: true,
+    opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+  var outerGeo = new THREE.PlaneGeometry(2.30, 5.60);
+  var innerGeo = new THREE.PlaneGeometry(1.10, 5.40);
+  var outer = new THREE.Mesh(outerGeo, outerMat);
+  outer.rotation.x = -Math.PI / 2;
+  outer.position.set(0, 0.014, -1.55);
+  outer.castShadow = false; outer.receiveShadow = false; outer.renderOrder = 3;
+  var inner = new THREE.Mesh(innerGeo, innerMat);
+  inner.rotation.x = -Math.PI / 2;
+  inner.position.set(0, 0.018, -1.55);
+  inner.castShadow = false; inner.receiveShadow = false; inner.renderOrder = 4;
+  g.add(outer); g.add(inner);
+  g.visible = false;
+  scene.add(g);
+  return { group: g, outer: outer, inner: inner, outerMat: outerMat, innerMat: innerMat };
+}
+function makeDarkMagnetGroup() {
+  var g = new THREE.Group();
+  var stripMat = new THREE.MeshBasicMaterial({ color: 0x6a1fd0, transparent: true,
+    opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+  var edgeMat = new THREE.MeshBasicMaterial({ color: 0xd04dff, transparent: true,
+    opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+  var strip = new THREE.Mesh(new THREE.PlaneGeometry(2.20, 5.60), stripMat);
+  strip.rotation.x = -Math.PI / 2;
+  strip.position.set(-1.65, 0.015, -1.55);
+  strip.castShadow = false; strip.receiveShadow = false; strip.renderOrder = 3;
+  var edge = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 5.60), edgeMat);
+  edge.rotation.x = -Math.PI / 2;
+  edge.position.set(-2.60, 0.019, -1.55);
+  edge.castShadow = false; edge.receiveShadow = false; edge.renderOrder = 4;
+  g.add(strip); g.add(edge);
+  g.visible = false;
+  scene.add(g);
+  return { group: g, strip: strip, edge: edge, stripMat: stripMat, edgeMat: edgeMat };
+}
+var rootSurgeGroup = makeRootSurgeGroup();
+var darkMagnetGroup = makeDarkMagnetGroup();
 
 /* コインの見た目 */
 function coinFaceTex(base, ring, emblem) {
@@ -5388,6 +5466,38 @@ function syncMeshes(nowMs) {
       magnetFx.core.scale.setScalar(1 + Math.sin(state.simTime * 7.0) * 0.10);
     }
   }
+  if (rootSurgeGroup) {
+    var rf = state.rootSurgeFx;
+    rootSurgeGroup.group.visible = !!(rf && rf.active);
+    if (rf && rf.active) {
+      var rPulse = 0.5 + 0.5 * Math.sin(rf.phase * 7.5);
+      var rScale = rf.relief ? 0.35 : 1;
+      rootSurgeGroup.outerMat.opacity = (0.14 + 0.14 * rPulse) * rScale;
+      rootSurgeGroup.innerMat.opacity = (0.18 + 0.18 * (0.5 + 0.5 * Math.sin(rf.phase * 10.0 + 0.8))) * rScale;
+      rootSurgeGroup.inner.scale.x = 0.88 + 0.24 * rPulse;
+    }
+  }
+  if (darkMagnetGroup) {
+    var dm = state.darkMagnetFx;
+    darkMagnetGroup.group.visible = !!(dm && dm.active);
+    if (dm && dm.active) {
+      var mSide = dm.side >= 0 ? 1 : -1;
+      var mPulse = 0.5 + 0.5 * Math.sin(dm.phase * 8.0);
+      darkMagnetGroup.strip.position.x = mSide * 1.65;
+      darkMagnetGroup.edge.position.x = mSide * 2.60;
+      if (dm.blocked) {
+        darkMagnetGroup.stripMat.color.setHex(0x37e6ff);
+        darkMagnetGroup.edgeMat.color.setHex(0xffe082);
+        darkMagnetGroup.stripMat.opacity = 0.08 + 0.06 * mPulse;
+        darkMagnetGroup.edgeMat.opacity = 0.22 + 0.14 * mPulse;
+      } else {
+        darkMagnetGroup.stripMat.color.setHex(0x6a1fd0);
+        darkMagnetGroup.edgeMat.color.setHex(0xd04dff);
+        darkMagnetGroup.stripMat.opacity = 0.20 + 0.14 * mPulse;
+        darkMagnetGroup.edgeMat.opacity = 0.36 + 0.22 * mPulse;
+      }
+    }
+  }
   pusherGroup.position.z = pusherOffset();
   guide.position.z = DROP_Z; // ガイドは一番奥、残った1.2枚分の上面で固定
   guide.position.y = Math.abs(guide.position.x) + COIN_R > SLOPE_BASE_X
@@ -5638,12 +5748,15 @@ return {
     syncThemeNeon: syncThemeNeon,
     applyAreaBoardTheme: applyAreaBoardTheme,
     bankProfileMesh: bankProfileMesh,
+    VIS_WALL_OUT: VIS_WALL_OUT,
     WALL_VISUAL_Z0: WALL_VISUAL_Z0,
     makeSideWall: makeSideWall,
     wallGroupL: wallGroupL,
     wallGroupR: wallGroupR,
     phantomWallL: phantomWallL,
     phantomWallR: phantomWallR,
+    rootSurgeGroup: rootSurgeGroup,
+    darkMagnetGroup: darkMagnetGroup,
     coinFaceTex: coinFaceTex,
     coinSideTex: coinSideTex,
     coinMats: coinMats,
