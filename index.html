@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-119" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-120" />
 </head>
 <body>
 <div id="app">
@@ -973,11 +973,11 @@
     </div>
     <div class="ts-logo-wrap">
       <img draggable="false" class="ts-logo" id="titleLogo"
-        src="assets/title/logo_title.webp?v=2026-12-31-119"
+        src="assets/title/logo_title.webp?v=2026-12-31-120"
         alt="COIN PUSHER CHRONICLE" decoding="async">
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-31-119）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-31-120）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1175,6 +1175,18 @@
           <stop offset=".70" stop-color="#ff6e14"/>
           <stop offset="1" stop-color="#e01d0e"/>
         </linearGradient>
+        <linearGradient id="bbGradEmTop" gradientUnits="userSpaceOnUse" x1="0" y1="30" x2="0" y2="140">
+          <stop offset="0" stop-color="#fffce0"/>
+          <stop offset=".36" stop-color="#ffe942"/>
+          <stop offset=".74" stop-color="#f4b214"/>
+          <stop offset="1" stop-color="#b86e00"/>
+        </linearGradient>
+        <linearGradient id="bbGradEmBot" gradientUnits="userSpaceOnUse" x1="0" y1="150" x2="0" y2="258">
+          <stop offset="0" stop-color="#ff8b78"/>
+          <stop offset=".36" stop-color="#ff2836"/>
+          <stop offset=".74" stop-color="#c20620"/>
+          <stop offset="1" stop-color="#6b0012"/>
+        </linearGradient>
         <linearGradient id="bbGlossTop" gradientUnits="userSpaceOnUse" x1="0" y1="30" x2="0" y2="92">
           <stop offset="0" stop-color="#ffffff" stop-opacity=".9"/>
           <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
@@ -1254,50 +1266,6 @@
     <span class="warn-spark s5"></span><span class="warn-spark s6"></span>
     <span class="warn-spark s7"></span><span class="warn-spark s8"></span>
   </div>
-  <!-- 緊急ミッション警告（Ver.-119）：#warnFx.emergency-yellow 時の
-       MISSION COMPLETE!! 準拠 SVG 3層ロゴ（filter不使用：DEV_RULES 5.17） -->
-  <svg class="warn-em-logo" viewBox="0 0 760 320" role="img" aria-label="EMERGENCY MISSION"
-    font-family="'Arial Black','Arial Rounded MT Bold','Hiragino Maru Gothic ProN','M PLUS Rounded 1c',sans-serif"
-    font-weight="900" text-anchor="middle" stroke-linejoin="round" paint-order="stroke">
-    <defs>
-      <linearGradient id="warnEmTop" gradientUnits="userSpaceOnUse" x1="0" y1="42" x2="0" y2="152">
-        <stop offset="0" stop-color="#fffce0"/>
-        <stop offset=".36" stop-color="#ffe942"/>
-        <stop offset=".74" stop-color="#f4b214"/>
-        <stop offset="1" stop-color="#b86e00"/>
-      </linearGradient>
-      <linearGradient id="warnEmBot" gradientUnits="userSpaceOnUse" x1="0" y1="170" x2="0" y2="280">
-        <stop offset="0" stop-color="#ff8b78"/>
-        <stop offset=".36" stop-color="#ff2836"/>
-        <stop offset=".74" stop-color="#c20620"/>
-        <stop offset="1" stop-color="#6b0012"/>
-      </linearGradient>
-      <linearGradient id="warnEmGlossTop" gradientUnits="userSpaceOnUse" x1="0" y1="42" x2="0" y2="104">
-        <stop offset="0" stop-color="#ffffff" stop-opacity=".9"/>
-        <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-      </linearGradient>
-      <linearGradient id="warnEmGlossBot" gradientUnits="userSpaceOnUse" x1="0" y1="170" x2="0" y2="232">
-        <stop offset="0" stop-color="#ffffff" stop-opacity=".9"/>
-        <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-      </linearGradient>
-    </defs>
-    <g fill="#101528" stroke="#101528" transform="translate(4 5)">
-      <text x="380" y="138" font-size="104" stroke-width="34">EMERGENCY</text>
-      <text x="380" y="266" font-size="122" stroke-width="38">MISSION</text>
-    </g>
-    <g fill="#ffffff" stroke="#ffffff">
-      <text x="380" y="138" font-size="104" stroke-width="22">EMERGENCY</text>
-      <text x="380" y="266" font-size="122" stroke-width="25">MISSION</text>
-    </g>
-    <g>
-      <text x="380" y="138" font-size="104" stroke-width="2" fill="url(#warnEmTop)" stroke="#9e5a00">EMERGENCY</text>
-      <text x="380" y="266" font-size="122" stroke-width="2" fill="url(#warnEmBot)" stroke="#7a0014">MISSION</text>
-    </g>
-    <g stroke="none" opacity=".48">
-      <text x="380" y="138" font-size="104" stroke-width="0" fill="url(#warnEmGlossTop)">EMERGENCY</text>
-      <text x="380" y="266" font-size="122" stroke-width="0" fill="url(#warnEmGlossBot)">MISSION</text>
-    </g>
-  </svg>
   <!-- 緊急ミッション用（Ver.-79・PV先行）：#warnFx に .emergency が
        付いた時だけ赤い EMERGENCY!! をエンブレム前面へ重ねる。
        通常のボスWARNINGでは表示しない -->
@@ -2063,12 +2031,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-31-119" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-31-119" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-31-119" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-31-119" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-31-119" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-31-119" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-31-120" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-31-120" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-31-120" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-31-120" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-31-120" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-31-120" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -4351,7 +4319,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-31-119";
+  var VERSION = "2026-12-31-120";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は

@@ -2687,8 +2687,8 @@ function advanceShelfDrop(b, dt) {
   }
 }
 
-/* エリア8「暗黒の引力」：盤面外（|x|>2.75）かつ実カメラ投影フレーム内際の空間吸着ライン */
-var DARK_MAGNET_CLAMP_X = 3.08;
+/* エリア8「暗黒の引力」：盤面端(2.75)のすぐ外側かつ左右フレーム内際に収まる空間吸着ライン */
+var DARK_MAGNET_CLAMP_X = 2.86;
 function releaseDarkMagnetClamped() {
   for (var i = 0; i < bodies.length; i++) {
     var b = bodies[i];
@@ -2718,7 +2718,7 @@ function updateDarkMagnetCling(dt) {
         var relSide = b.magnetClamped > 0 ? 1 : -1;
         b.magnetClamped = 0;
         b.magnetReleaseDelay = 0;
-        b.v[0] = 0; b.v[1] = -0.3; b.v[2] = 0;
+        b.v[0] = relSide * 0.55; b.v[1] = -0.45; b.v[2] = 0;
         b.w[0] = 0; b.w[1] = 0; b.w[2] = 0;
         b.asleep = false; b.sleepT = 0;
         b.shelfDrop = 0;
@@ -2729,8 +2729,8 @@ function updateDarkMagnetCling(dt) {
       }
     }
     var side = b.magnetClamped > 0 ? 1 : -1;
-    var jigX = Math.sin(state.simTime * 34 + b.id * 1.7) * 0.024;
-    var jigY = Math.cos(state.simTime * 29 + b.id * 2.3) * 0.020;
+    var jigX = Math.sin(state.simTime * 34 + b.id * 1.7) * 0.016;
+    var jigY = Math.cos(state.simTime * 29 + b.id * 2.3) * 0.018;
     b.p[0] = side * (DARK_MAGNET_CLAMP_X + (b.magnetOffX || 0)) + jigX;
     b.p[1] = (b.magnetHoldY || 0.35) + jigY;
     b.p[2] = b.magnetHoldZ;
@@ -2968,7 +2968,7 @@ function stepPhysics(dt) {
       if (dmS * b.p[0] >= DARK_MAGNET_CLAMP_X - 0.06) {
         b.magnetClamped = dmS;
         b.magnetReleaseDelay = 0;
-        b.magnetOffX = ((b.id % 5) - 2) * 0.024;
+        b.magnetOffX = ((b.id % 5) - 2) * 0.017;
         b.magnetHoldY = Math.max(0.24, Math.min(0.95, b.p[1] + ((b.id % 3) * 0.07)));
         b.magnetHoldZ = Math.max(SLOPE_Z1 + 0.05, Math.min(1.15, b.p[2]));
         b.p[0] = dmS * (DARK_MAGNET_CLAMP_X + b.magnetOffX);
@@ -4419,52 +4419,131 @@ function makePhantomWall(side) {
 }
 var phantomWallL = makePhantomWall(-1), phantomWallR = makePhantomWall(1);
 /* エリア5「大樹の根の突上げ」／エリア8「暗黒の引力」共有フロアFX（非コライダー・castShadow/receiveShadow=false） */
+function makeTaperedTubeGeo(curve, tubularSegs, rBase, rTip, radialSegs) {
+  var frames = curve.computeFrenetFrames(tubularSegs, false);
+  var pos = [], idx = [];
+  var p = new THREE.Vector3(), n = new THREE.Vector3(), b = new THREE.Vector3();
+  var i, j, t, rad, ang, cs, sn, rowA, rowB;
+  for (i = 0; i <= tubularSegs; i++) {
+    t = i / tubularSegs;
+    curve.getPointAt(t, p);
+    n.copy(frames.normals[i]);
+    b.copy(frames.binormals[i]);
+    rad = rTip + (rBase - rTip) * Math.pow(1 - t, 0.85);
+    for (j = 0; j < radialSegs; j++) {
+      ang = (j / radialSegs) * Math.PI * 2;
+      cs = Math.cos(ang); sn = Math.sin(ang);
+      pos.push(
+        p.x + rad * (cs * n.x + sn * b.x),
+        p.y + rad * (cs * n.y + sn * b.y),
+        p.z + rad * (cs * n.z + sn * b.z)
+      );
+    }
+  }
+  for (i = 0; i < tubularSegs; i++) {
+    rowA = i * radialSegs;
+    rowB = (i + 1) * radialSegs;
+    for (j = 0; j < radialSegs; j++) {
+      var jNext = (j + 1) % radialSegs;
+      idx.push(rowA + j, rowB + j, rowB + jNext);
+      idx.push(rowA + j, rowB + jNext, rowA + jNext);
+    }
+  }
+  var tipPt = curve.getPointAt(1);
+  var tipIdx = (tubularSegs + 1) * radialSegs;
+  pos.push(tipPt.x, tipPt.y + rTip * 1.4, tipPt.z);
+  rowA = tubularSegs * radialSegs;
+  for (j = 0; j < radialSegs; j++) {
+    idx.push(rowA + j, tipIdx, rowA + ((j + 1) % radialSegs));
+  }
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
 function makeRootSurgeGroup() {
   var g = new THREE.Group();
-  var barkMat = new THREE.MeshLambertMaterial({ color: 0x4c2d17, emissive: 0x162b12 });
-  var tipMat = new THREE.MeshLambertMaterial({ color: 0x613a1d, emissive: 0x1c3d19 });
-  var veinMat = new THREE.MeshBasicMaterial({ color: 0x39ff88, transparent: true,
-    opacity: 0.85, depthWrite: false });
-  var haloMat = new THREE.MeshBasicMaterial({ color: 0xa8ffbe, transparent: true,
-    opacity: 0.72, depthWrite: false });
+  var barkMat = new THREE.MeshLambertMaterial({ color: 0x432714, emissive: 0x10240e });
+  var twigMat = new THREE.MeshLambertMaterial({ color: 0x56341a, emissive: 0x153114 });
+  var vineMat = new THREE.MeshBasicMaterial({ color: 0x34f59a, transparent: true,
+    opacity: 0.88, depthWrite: false });
+  var crackMat = new THREE.MeshBasicMaterial({ color: 0x26e885, transparent: true,
+    opacity: 0.68, depthWrite: false, side: THREE.DoubleSide });
   var specs = [
-    { x:  0.00, z: -1.20, r: 0.24, h: 0.78, rx:  0.06, rz: -0.05 },
-    { x: -0.62, z: -2.35, r: 0.21, h: 0.72, rx: -0.08, rz:  0.14 },
-    { x:  0.64, z: -2.10, r: 0.21, h: 0.74, rx:  0.07, rz: -0.14 },
-    { x: -0.78, z: -0.45, r: 0.20, h: 0.68, rx: -0.06, rz:  0.16 },
-    { x:  0.76, z: -0.35, r: 0.20, h: 0.70, rx:  0.08, rz: -0.15 },
-    { x: -0.34, z:  0.48, r: 0.18, h: 0.62, rx:  0.10, rz:  0.11 },
-    { x:  0.38, z: -3.15, r: 0.19, h: 0.66, rx: -0.10, rz: -0.10 }
+    { x:  0.04, z: -1.35, r: 0.082, h: 1.90, sx:  0.26, sz: -0.14, ry: 0.2 },
+    { x: -0.68, z: -2.45, r: 0.076, h: 1.82, sx: -0.32, sz:  0.16, ry: 1.1 },
+    { x:  0.72, z: -2.15, r: 0.074, h: 1.84, sx:  0.30, sz: -0.18, ry: 2.0 },
+    { x: -0.96, z: -0.55, r: 0.068, h: 1.72, sx: -0.28, sz:  0.14, ry: 2.8 },
+    { x:  0.94, z: -0.40, r: 0.068, h: 1.74, sx:  0.29, sz: -0.12, ry: 3.7 },
+    { x: -0.36, z:  0.52, r: 0.060, h: 1.60, sx: -0.22, sz:  0.15, ry: 4.5 },
+    { x:  0.42, z:  0.42, r: 0.062, h: 1.64, sx:  0.24, sz:  0.12, ry: 5.3 },
+    { x: -0.18, z: -3.18, r: 0.070, h: 1.76, sx: -0.20, sz: -0.16, ry: 0.8 }
   ];
   var roots = [];
   for (var i = 0; i < specs.length; i++) {
     var sp = specs[i];
     var rg = new THREE.Group();
     rg.position.set(sp.x, 0, sp.z);
-    rg.rotation.set(sp.rx, i * 0.9, sp.rz);
-    var trunkH = sp.h * 0.76;
-    var tipH = sp.h * 0.24;
-    var trunk = new THREE.Mesh(new THREE.CylinderGeometry(sp.r * 0.44, sp.r * 1.05, trunkH, 8), barkMat);
-    trunk.position.y = trunkH * 0.5;
-    trunk.castShadow = false; trunk.receiveShadow = false; trunk.renderOrder = 5;
-    var tip = new THREE.Mesh(new THREE.ConeGeometry(sp.r * 0.45, tipH, 8), tipMat);
-    tip.position.y = trunkH + tipH * 0.5;
-    tip.castShadow = false; tip.receiveShadow = false; tip.renderOrder = 5;
-    var ring1 = new THREE.Mesh(new THREE.TorusGeometry(sp.r * 0.86, 0.036, 6, 14), veinMat);
-    ring1.rotation.x = Math.PI / 2;
-    ring1.position.y = sp.h * 0.40;
-    ring1.castShadow = false; ring1.receiveShadow = false; ring1.renderOrder = 6;
-    var ring2 = new THREE.Mesh(new THREE.TorusGeometry(sp.r * 0.56, 0.028, 6, 12), haloMat);
-    ring2.rotation.x = Math.PI / 2;
-    ring2.position.y = sp.h * 0.72;
-    ring2.castShadow = false; ring2.receiveShadow = false; ring2.renderOrder = 6;
-    rg.add(trunk); rg.add(tip); rg.add(ring1); rg.add(ring2);
+    rg.rotation.y = sp.ry;
+    /* S字にうねりしなる細長い主根曲線（脱タケノコ） */
+    var curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(sp.sx * 0.45, sp.h * 0.26, sp.sz * 0.40),
+      new THREE.Vector3(-sp.sx * 0.35, sp.h * 0.56, -sp.sz * 0.35),
+      new THREE.Vector3(sp.sx * 0.72, sp.h * 0.82, sp.sz * 0.55),
+      new THREE.Vector3(sp.sx * 0.95, sp.h, sp.sz * 0.30)
+    ]);
+    var mainGeo = makeTaperedTubeGeo(curve, 14, sp.r, sp.r * 0.14, 7);
+    var mainMesh = new THREE.Mesh(mainGeo, barkMat);
+    mainMesh.castShadow = false; mainMesh.receiveShadow = false; mainMesh.renderOrder = 5;
+    rg.add(mainMesh);
+    /* 分岐する細い小枝（1〜2本） */
+    var bTs = (i % 2 === 0) ? [0.42, 0.70] : [0.54];
+    for (var bi = 0; bi < bTs.length; bi++) {
+      var bt = bTs[bi];
+      var bp0 = curve.getPointAt(bt);
+      var bDir = (bi % 2 === 0 ? 1 : -1) * (sp.sx >= 0 ? 1 : -1);
+      var bCurve = new THREE.CatmullRomCurve3([
+        bp0.clone(),
+        new THREE.Vector3(bp0.x + bDir * 0.16, bp0.y + sp.h * 0.12, bp0.z + (bi ? -0.10 : 0.12)),
+        new THREE.Vector3(bp0.x + bDir * 0.30, bp0.y + sp.h * 0.22, bp0.z + (bi ? -0.16 : 0.18))
+      ]);
+      var twigMesh = new THREE.Mesh(makeTaperedTubeGeo(bCurve, 6, sp.r * 0.42, 0.005, 5), twigMat);
+      twigMesh.castShadow = false; twigMesh.receiveShadow = false; twigMesh.renderOrder = 5;
+      rg.add(twigMesh);
+    }
+    /* 主根に螺旋状に巻き付く細いエメラルド発光ツタ（水平リング廃止） */
+    var vinePts = [];
+    var vFrames = curve.computeFrenetFrames(18, false);
+    for (var vi = 0; vi <= 18; vi++) {
+      var vt = vi / 18;
+      var vp = curve.getPointAt(vt);
+      var vRad = (sp.r * 0.18 + sp.r * 0.92 * Math.pow(1 - vt, 0.85)) + 0.015;
+      var vAng = vt * Math.PI * 5.2 + i * 1.1;
+      var vn = vFrames.normals[vi], vb = vFrames.binormals[vi];
+      vinePts.push(new THREE.Vector3(
+        vp.x + vRad * (Math.cos(vAng) * vn.x + Math.sin(vAng) * vb.x),
+        vp.y + vRad * (Math.cos(vAng) * vn.y + Math.sin(vAng) * vb.y),
+        vp.z + vRad * (Math.cos(vAng) * vn.z + Math.sin(vAng) * vb.z)
+      ));
+    }
+    var vineGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(vinePts), 18, 0.013, 5, false);
+    var vineMesh = new THREE.Mesh(vineGeo, vineMat);
+    vineMesh.castShadow = false; vineMesh.receiveShadow = false; vineMesh.renderOrder = 6;
+    rg.add(vineMesh);
+    /* 根元床面の暗緑〜エメラルド亀裂発光リング */
+    var crackMesh = new THREE.Mesh(new THREE.RingGeometry(sp.r * 0.85, sp.r * 2.5, 14), crackMat);
+    crackMesh.rotation.x = -Math.PI / 2;
+    crackMesh.position.set(sp.x, 0.022, sp.z);
+    crackMesh.castShadow = false; crackMesh.receiveShadow = false; crackMesh.renderOrder = 4;
+    g.add(crackMesh);
     g.add(rg);
-    roots.push({ node: rg, baseH: sp.h, phaseOff: i * 1.1 });
+    roots.push({ node: rg, crack: crackMesh, baseH: sp.h, baseRy: sp.ry, phaseOff: i * 1.05 });
   }
   g.visible = false;
   scene.add(g);
-  return { group: g, roots: roots, veinMat: veinMat, haloMat: haloMat };
+  return { group: g, roots: roots, vineMat: vineMat, crackMat: crackMat };
 }
 function makeQuicksandGroup() {
   var g = new THREE.Group();
@@ -5680,17 +5759,25 @@ function syncMeshes(nowMs) {
     var rfActive = !!(rf && rf.active);
     rootSurgeGroup.group.visible = rfActive;
     if (rfActive) {
-      var rRelief = rf.relief ? 0.52 : 1;
-      var rBeat = Math.max(rf.pulse || 0, 0.30 + 0.30 * Math.sin(rf.phase * 8.4));
-      var rBaseScale = (0.44 + 0.56 * rBeat) * rRelief;
+      var rRelief = rf.relief ? 0.55 : 1;
+      var rBeat = Math.max(rf.pulse || 0, 0.28 + 0.26 * Math.sin(rf.phase * 7.8));
+      var rBaseScale = (0.38 + 0.62 * rBeat) * rRelief;
       for (var ri = 0; ri < rootSurgeGroup.roots.length; ri++) {
         var rt = rootSurgeGroup.roots[ri];
-        var sY = Math.max(0.24, rBaseScale * (0.94 + 0.08 * Math.sin(rf.phase * 9.5 + rt.phaseOff)));
-        rt.node.scale.set(0.92 + 0.14 * rBeat, sY, 0.92 + 0.14 * rBeat);
+        var sway = Math.sin(rf.phase * 9.0 + rt.phaseOff);
+        var sY = Math.max(0.20, rBaseScale * (0.95 + 0.06 * sway));
+        var sXZ = 0.88 + 0.16 * rBeat;
+        rt.node.scale.set(sXZ, sY, sXZ);
+        rt.node.rotation.y = rt.baseRy + sway * 0.14 * rBeat;
+        rt.node.rotation.z = sway * 0.075 * rBeat;
+        if (rt.crack) {
+          var cSc = 0.85 + 0.35 * rBeat;
+          rt.crack.scale.set(cSc, cSc, 1);
+        }
       }
       var rOpScale = rf.relief ? 0.48 : 1;
-      rootSurgeGroup.veinMat.opacity = (0.55 + 0.40 * rBeat) * rOpScale;
-      rootSurgeGroup.haloMat.opacity = (0.42 + 0.38 * rBeat) * rOpScale;
+      rootSurgeGroup.vineMat.opacity = (0.55 + 0.40 * rBeat) * rOpScale;
+      rootSurgeGroup.crackMat.opacity = (0.38 + 0.42 * rBeat) * rOpScale;
     }
   }
   if (quicksandGroup) {
