@@ -6249,7 +6249,8 @@ ctx.battle.showBattleBanner = function showBattleBanner(title, sub, action, vari
   var isRoundSvg = variantList.indexOf("bb-round") >= 0 && !!title && /^[A-Z0-9 !?.-]+$/.test(title);
   var isFinalSvg = title === "FINAL ROUND";
   var isFightSvg = title === "FIGHT!!";
-  var useDynSvg = !isMcSvg && (isRoundSvg || isFinalSvg || isFightSvg);
+  var isEmMissionSvg = title === "EMERGENCY MISSION!!" || title === "EMERGENCY MISSION";
+  var useDynSvg = !isMcSvg && (isRoundSvg || isFinalSvg || isFightSvg || isEmMissionSvg);
 
   if (isMcSvg) {
     titleEl.textContent = title;
@@ -6278,7 +6279,13 @@ ctx.battle.showBattleBanner = function showBattleBanner(title, sub, action, vari
       var y1 = 128, fs1 = 112, sw1 = [34, 22, 2, 0];
       var y2 = 242, fs2 = 96, sw2 = [30, 19, 2, 0];
       var subInLogo = false;
-      if (isFinalSvg) {
+      if (isEmMissionSvg) {
+        l1Text = "EMERGENCY"; l2Text = "MISSION";
+        fill1 = "url(#bbGradEmTop)"; stroke1 = "#9e5a00";
+        fill2 = "url(#bbGradEmBot)"; stroke2 = "#7a0014";
+        y1 = 124; fs1 = 104; sw1 = [34, 22, 2, 0];
+        y2 = 246; fs2 = 118; sw2 = [36, 24, 2, 0];
+      } else if (isFinalSvg) {
         l1Text = "FINAL"; l2Text = "ROUND";
         fill1 = "url(#bbGradFinalTop)"; stroke1 = "#b83a00";
         fill2 = "url(#bbGradFinalBot)"; stroke2 = "#7a0014";
