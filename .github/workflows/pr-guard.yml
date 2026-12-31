@@ -1,0 +1,161 @@
+name: PR Guard
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  pr-guard:
+    name: Free PR Guard Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR branch with base history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 1. Private document leak guard
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHANGED="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          echo "Changed files:"
+          echo "$CHANGED"
+          LEAKS="$(echo "$CHANGED" | grep -E '(^|/)(SPEC_MASTER[^/]*|DEV_RULES\.md|HANDOVER_GUIDE[^/]*|PLAN_[^/]*|audits/)' || true)"
+          if [ -n "$LEAKS" ]; then
+            echo "::error::Private document or audits/ detected in PR diff:"
+            echo "$LEAKS"
+            exit 1
+          fi
+          echo "OK: No private documents detected."
+
+      - name: 2. ENABLE_DEV_TAB must stay false
+        run: |
+          if ! grep -Eq '^[[:space:]]*var[[:space:]]+ENABLE_DEV_TAB[[:space:]]*=[[:space:]]*false[[:space:]]*;' assets/js/data.js; then
+            echo "::error::assets/js/data.js must keep 'var ENABLE_DEV_TAB = false;'"
+            exit 1
+          fi
+          echo "OK: ENABLE_DEV_TAB is false."
+
+      - name: 3. JS syntax check (assets/js/*.js and assets/sw.js)
+        run: |
+          for f in assets/js/*.js assets/sw.js; do
+            echo "Checking $f"
+            node --check "$f"
+          done
+          echo "OK: All JS files passed node --check."
+
+      - name: 4. Body version consistency check (4 places)
+        run: |
+          node -e '
+            const fs = require("fs");
+            const html = fs.readFileSync("index.html", "utf8");
+            const sw = fs.readFileSync("assets/sw.js", "utf8");
+
+            const swMatch = sw.match(/^var\s+VERSION\s*=\s*"([^"]+)"\s*;/m);
+            if (!swMatch) { console.error("::error::assets/sw.js VERSION not found"); process.exit(1); }
+            const swVer = swMatch[1];
+
+            const pwaMatch = html.match(/var\s+VERSION\s*=\s*"([^"]+)"\s*;/);
+            if (!pwaMatch) { console.error("::error::index.html PWA VERSION not found"); process.exit(1); }
+            const pwaVer = pwaMatch[1];
+
+            const creditMatch = html.match(/id="titleVersion">[^<]*?(\d{4}-\d{2}-\d{2}-\d+)[^<]*</);
+            if (!creditMatch) { console.error("::error::index.html TOP credit version not found"); process.exit(1); }
+            const creditVer = creditMatch[1];
+
+            const qMatches = [...html.matchAll(/\?v=(\d{4}-\d{2}-\d{2}-\d+)/g)].map(m => m[1]);
+            if (qMatches.length === 0) { console.error("::error::No ?v= query versions found in index.html"); process.exit(1); }
+
+            const uniqueQ = [...new Set(qMatches)];
+            console.log({ swVer, pwaVer, creditVer, queryCount: qMatches.length, uniqueQ });
+
+            const bad = [];
+            if (pwaVer !== swVer) bad.push(`PWA VERSION (${pwaVer}) !== sw.js (${swVer})`);
+            if (creditVer !== swVer) bad.push(`TOP credit (${creditVer}) !== sw.js (${swVer})`);
+            if (uniqueQ.length !== 1 || uniqueQ[0] !== swVer) bad.push(`?v= queries (${uniqueQ.join(", ")}) !== sw.js (${swVer})`);
+
+            if (bad.length) {
+              console.error("::error::Version mismatch:\n" + bad.join("\n"));
+              process.exit(1);
+            }
+            console.log("OK: All version locations match " + swVer);
+          '
+
+      - name: 5. Version monotonicity check (no duplicate/rollback when app changes)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          APP_CHANGED="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -E '^(index\.html|assets/)' || true)"
+          if [ -z "$APP_CHANGED" ]; then
+            echo "SKIP: No changes under index.html or assets/."
+            exit 0
+          fi
+          BASE_SW="$(git show "$BASE_SHA:assets/sw.js")"
+          BASE_VER="$(echo "$BASE_SW" | sed -n 's/^var VERSION = "\([^"]*\)";/\1/p' | head -1)"
+          HEAD_VER="$(sed -n 's/^var VERSION = "\([^"]*\)";/\1/p' assets/sw.js | head -1)"
+          echo "Base VERSION: $BASE_VER / PR VERSION: $HEAD_VER"
+          node -e '
+            const [baseVer, headVer] = process.argv.slice(1);
+            const parse = (v) => {
+              const m = (v || "").match(/^(\d{4}-\d{2}-\d{2})-(\d+)$/);
+              return m ? { date: m[1], seq: parseInt(m[2], 10) } : null;
+            };
+            const b = parse(baseVer), h = parse(headVer);
+            if (!b || !h) {
+              console.error(`::error::Invalid version format: base="${baseVer}" head="${headVer}"`);
+              process.exit(1);
+            }
+            if (h.seq <= b.seq) {
+              console.error(`::error::PR VERSION (${headVer}) must advance beyond base VERSION (${baseVer}) when index.html or assets/ changed.`);
+              process.exit(1);
+            }
+            console.log(`OK: VERSION advanced ${baseVer} -> ${headVer}`);
+          ' "$BASE_VER" "$HEAD_VER"
+
+      - name: 6. Concurrent open PR check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+        run: |
+          node -e '
+            (async () => {
+              const { GH_TOKEN, REPO, PR_NUM } = process.env;
+              const cur = parseInt(PR_NUM, 10);
+              const res = await fetch(`https://api.github.com/repos/${REPO}/pulls?state=open&per_page=100`, {
+                headers: {
+                  "Authorization": `Bearer ${GH_TOKEN}`,
+                  "Accept": "application/vnd.github+json",
+                  "User-Agent": "pr-guard-workflow"
+                }
+              });
+              if (!res.ok) {
+                console.error(`::error::GitHub API error: HTTP ${res.status}`);
+                process.exit(1);
+              }
+              const prs = await res.json();
+              const others = prs.filter(p => p.number !== cur);
+              console.log(`Total open PRs: ${prs.length} (other than #${cur}: ${others.length})`);
+              if (others.length > 0) {
+                console.error("::error::Concurrent open PR(s) detected. Please merge or close existing PR(s) first:");
+                for (const p of others) {
+                  console.error(`  #${p.number}: ${p.title} (${p.head.ref})`);
+                }
+                process.exit(1);
+              }
+              console.log("OK: No other open PRs.");
+            })().catch(e => { console.error(e); process.exit(1); });
+          '
