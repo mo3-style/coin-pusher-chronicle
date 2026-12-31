@@ -5982,6 +5982,15 @@ ctx.battle.resetBattle = function resetBattle(keepBgm) {
   });
   ctx.state.battleStartAt = performance.now(); ctx.state.clearTimeMs = 0; ctx.state.clearTimeFrozen = false;
   ctx.phys.state.pusherGlowUntil = 0;
+  if (ctx.phys && ctx.phys.laneFlashUntil) {
+    for (var lfi = 0; lfi < ctx.phys.laneFlashUntil.length; lfi++) {
+      ctx.phys.laneFlashUntil[lfi] = 0;
+    }
+  }
+  var shockRingEl = document.getElementById("shockRing");
+  if (shockRingEl) shockRingEl.classList.remove("go");
+  var bombFlashEl = document.getElementById("bombFlash");
+  if (bombFlashEl) bombFlashEl.classList.remove("go");
   ctx.state.maxCombo = 0;
   var fd = document.getElementById("finishDark");
   if (fd) fd.classList.remove("show", "fast", "pv-instant",
@@ -8248,6 +8257,7 @@ ctx.battle.clearBoardSkillTimers = function clearBoardSkillTimers() {
   ctx.phys.state.rightWallOffCur = ctx.phys.WALL_DOWN_OFF;
   ctx.phys.state.leftWallWasActive = false;
   ctx.phys.state.rightWallWasActive = false;
+  if (typeof ctx.phys.syncWallVisuals === "function") ctx.phys.syncWallVisuals();
 };
 
 ctx.battle.updateWalls = function updateWalls(dt, now) {

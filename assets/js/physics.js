@@ -1089,6 +1089,45 @@ function releaseClearPusherHold(immediate) {
 function clearPusherHoldActive() {
   return !!state.clearPusherHold;
 }
+/* 可動壁・幻影壁の3Dメッシュと物理コライダー（sideWallEnvs）を
+   現在状態へ即時同期する（DEV_RULES 5.24：リセット直後・開幕演出中の残留防止） */
+function syncWallVisuals() {
+  var lAnim = state.leftWallAnim || 0;
+  var rAnim = state.rightWallAnim || 0;
+  var lOff = typeof state.leftWallOffCur === "number" ? state.leftWallOffCur : WALL_DOWN_OFF;
+  var rOff = typeof state.rightWallOffCur === "number" ? state.rightWallOffCur : WALL_DOWN_OFF;
+  if (wallGroupL) {
+    wallGroupL.position.y = lOff;
+    wallGroupL.visible = lAnim > 0.01;
+  }
+  if (wallGroupR) {
+    wallGroupR.position.y = rOff;
+    wallGroupR.visible = rAnim > 0.01;
+  }
+  if (sideWallEnvs) {
+    sideWallEnvs.forEach(function (env) {
+      var left = env.side < 0;
+      var off = left ? lOff : rOff;
+      var anim = left ? lAnim : rAnim;
+      env.c[1] = env.baseY + off;
+      if (env.mode === "slope") env.slopeBaseY = SLOPE_BASE_Y + off;
+      env.disabled = anim <= 0.01;
+    });
+  }
+  var pa = state.phantomAnim || 0;
+  [phantomWallL, phantomWallR].forEach(function (pw, i) {
+    if (!pw) return;
+    pw.group.visible = pa > 0.01;
+    if (pa <= 0.01) {
+      pw.mat.opacity = 0;
+      pw.matEdge.opacity = 0;
+    } else {
+      var pulse = 0.5 + 0.5 * Math.sin(state.simTime * 6 + i * 2.1);
+      pw.mat.opacity = pa * (0.20 + 0.13 * pulse);
+      pw.matEdge.opacity = pa * (0.45 + 0.35 * pulse);
+    }
+  });
+}
 function clearPusherSkills() {
   clearMagnetCore(); // 盤面再構築では塊も必ず解除する
   state.clearPusherHold = null; // CLEAR演出固定を次盤面へ持ち越さない
@@ -1109,6 +1148,7 @@ function clearPusherSkills() {
   state.barrelPushStart = -1;
   state.sweepState = null; // 盤面一掃制御も解除する
   platformTopEnv.muScaleZ = 1.90; // 一掃用に弱めた上面摩擦を通常へ戻す
+  syncWallVisuals(); // 可動壁・幻影壁メッシュと物理コライダーを即時収納同期
 }
 function updatePusher(dt) {
   /* 緊急CLEAR演出固定：開始位置・速度を引き継ぐエルミート補間で
@@ -5447,6 +5487,7 @@ return {
     END_FRONT_Z: END_FRONT_Z,
     startEndPusher: startEndPusher,
     startFinishSweep: startFinishSweep,
+    syncWallVisuals: syncWallVisuals,
     clearPusherSkills: clearPusherSkills,
     clearPusherRearOffset: clearPusherRearOffset,
     startClearPusherHold: startClearPusherHold,
