@@ -5834,7 +5834,7 @@ ctx.battle.finishRaid = function finishRaid(mode, result) {
         ctx.audio.waveClearSound(true);
       }
       ctx.audio.scheduleBgm("clear", 500); // bgm_05
-      ctx.battle.showBattleBanner("EMERGENCY CLEAR!",
+      ctx.battle.showBattleBanner("MISSION COMPLETE!!",
         "紅蓮の古龍を討伐した！", false,
         "bb-emergency-clear bb-docked bb-emergency-clear-top");
       ctx.battle.startClearSparkles();
@@ -6243,9 +6243,15 @@ ctx.battle.resetBattle = function resetBattle(keepBgm) {
 ctx.battle.showBattleBanner = function showBattleBanner(title, sub, action, variant) {
   var banner = document.getElementById("battleBanner");
   var titleEl = document.getElementById("bbTitle");
-  if (variant === "bb-mission") {
-    // クリアロゴは静的配置のカラフルSVG（.mc-logo）をCSSで出す。
-    // テキストタイトルは隠し、読み上げ用ラベルだけ残す
+  var variantList = variant ? variant.split(" ").filter(Boolean) : [];
+  var isMcSvg = variantList.indexOf("bb-mission") >= 0 ||
+    variantList.indexOf("bb-emergency-clear") >= 0;
+  var isRoundSvg = variantList.indexOf("bb-round") >= 0 && !!title && /^[A-Z0-9 !?.-]+$/.test(title);
+  var isFinalSvg = title === "FINAL ROUND";
+  var isFightSvg = title === "FIGHT!!";
+  var useDynSvg = !isMcSvg && (isRoundSvg || isFinalSvg || isFightSvg);
+
+  if (isMcSvg) {
     titleEl.textContent = title;
     titleEl.setAttribute("aria-label", "MISSION COMPLETE!!");
   } else {
@@ -6256,18 +6262,67 @@ ctx.battle.showBattleBanner = function showBattleBanner(title, sub, action, vari
   banner.classList.remove("show", "action", "bb-round", "bb-final",
     "bb-mission", "bb-clear", "bb-floor", "bb-center-hold",
     "bb-emergency", "bb-emergency-clear", "bb-docked",
-    "bb-emergency-clear-top", "bb-fading");
+    "bb-emergency-clear-top", "bb-fading",
+    "bb-svg-active", "bb-svg-sub-in-logo");
   void banner.offsetWidth;
   banner.classList.add("show");
   if (action) banner.classList.add("action");
-  if (variant) variant.split(" ").forEach(function (v) {
-    if (v) banner.classList.add(v);
-  });
+  variantList.forEach(function (v) { banner.classList.add(v); });
+
+  if (useDynSvg) {
+    var svg = document.getElementById("bbSvgLogo");
+    if (svg) {
+      var l1Text = title, l2Text = "";
+      var fill1 = "url(#bbGradRoundTop)", stroke1 = "#0d5ca8";
+      var fill2 = "url(#bbGradRoundBot)", stroke2 = "#c85c00";
+      var y1 = 128, fs1 = 112, sw1 = [34, 22, 2, 0];
+      var y2 = 242, fs2 = 96, sw2 = [30, 19, 2, 0];
+      var subInLogo = false;
+      if (isFinalSvg) {
+        l1Text = "FINAL"; l2Text = "ROUND";
+        fill1 = "url(#bbGradFinalTop)"; stroke1 = "#b83a00";
+        fill2 = "url(#bbGradFinalBot)"; stroke2 = "#7a0014";
+        fs1 = 118; fs2 = 116; sw1 = [36, 23, 2, 0]; sw2 = [36, 23, 2, 0];
+      } else if (isFightSvg) {
+        l1Text = "FIGHT!!"; l2Text = "";
+        fill1 = "url(#bbGradFight)"; stroke1 = "#a81408";
+        y1 = 186; fs1 = 148; sw1 = [44, 28, 2, 0];
+      } else if (isRoundSvg) {
+        if (sub && /^[A-Z0-9 !?.-]+$/.test(sub) && sub.length <= 12) {
+          l2Text = sub; subInLogo = true;
+        } else {
+          y1 = 178; fs1 = 122; sw1 = [36, 24, 2, 0];
+        }
+        if (l1Text.length > 9) { fs1 = Math.max(84, Math.floor(112 * 9 / l1Text.length)); }
+      }
+      var l1Nodes = svg.querySelectorAll(".bb-l1");
+      var l2Nodes = svg.querySelectorAll(".bb-l2");
+      for (var li = 0; li < l1Nodes.length; li++) {
+        l1Nodes[li].textContent = l1Text;
+        l1Nodes[li].setAttribute("y", String(y1));
+        l1Nodes[li].setAttribute("font-size", String(fs1));
+        l1Nodes[li].setAttribute("stroke-width", String(sw1[li] || 0));
+      }
+      for (var lj = 0; lj < l2Nodes.length; lj++) {
+        l2Nodes[lj].textContent = l2Text;
+        l2Nodes[lj].setAttribute("y", String(y2));
+        l2Nodes[lj].setAttribute("font-size", String(fs2));
+        l2Nodes[lj].setAttribute("stroke-width", String(sw2[lj] || 0));
+      }
+      var f1 = svg.querySelector(".bb-fill-1");
+      var f2 = svg.querySelector(".bb-fill-2");
+      if (f1) { f1.setAttribute("fill", fill1); f1.setAttribute("stroke", stroke1); }
+      if (f2) { f2.setAttribute("fill", fill2); f2.setAttribute("stroke", stroke2); }
+      svg.setAttribute("aria-label", l2Text ? (l1Text + " " + l2Text) : l1Text);
+      banner.classList.add("bb-svg-active");
+      if (subInLogo) banner.classList.add("bb-svg-sub-in-logo");
+    }
+  }
   /* 大文字バナーの実測フィット：端末フォントの字幅差で右端が
      見切れないよう、表示直後に実測して必要なら字サイズを縮める
-     （FLOOR CLEAR!! 等。SVGロゴのbb-missionは対象外） */
+     （FLOOR CLEAR!! 等。SVGロゴ表示時は対象外） */
   titleEl.style.fontSize = "";
-  if (variant !== "bb-mission" && title) {
+  if (!isMcSvg && !useDynSvg && title) {
     var avail = Math.min(window.innerWidth || 375,
       banner.clientWidth || 375) - 36;
     var tw = titleEl.scrollWidth;
@@ -6294,7 +6349,8 @@ ctx.battle.hideBattleBanner = function hideBattleBanner() {
   banner.classList.remove("show", "action", "bb-round", "bb-final",
     "bb-mission", "bb-clear", "bb-floor", "bb-center-hold",
     "bb-emergency", "bb-emergency-clear", "bb-docked",
-    "bb-emergency-clear-top", "bb-fading");
+    "bb-emergency-clear-top", "bb-fading",
+    "bb-svg-active", "bb-svg-sub-in-logo");
   /* バナー終了後にチュートリアルの吹き出し／ミニガイドを戻す */
   if (ctx.state.tutorial && typeof ctx.ui.syncTutorialBanner === "function") {
     ctx.ui.syncTutorialBanner();
@@ -7017,7 +7073,7 @@ ctx.battle.beginWaveClear = function beginWaveClear(lastIdx) {
       if (raidGen !== ctx.state.battleGeneration || ctx.state.battleOver) return;
       if (!ctx.audio.playSample("se10", 1.0)) ctx.audio.waveClearSound(true);
       ctx.audio.scheduleBgm("clear", 500);
-      ctx.battle.showBattleBanner("EMERGENCY CLEAR!",
+      ctx.battle.showBattleBanner("MISSION COMPLETE!!",
         "紅蓮の古龍を討伐した！", false, "bb-emergency-clear");
       ctx.battle.startClearSparkles();
     }, 450, true);

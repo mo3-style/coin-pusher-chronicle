@@ -19,7 +19,7 @@
    SWが効かない環境でも、ページ側のオンデマンド取得
    （メニューBGM1曲のみ等）で軽くなる作りにしてある。
    更新時は VERSION を上げる（index.html 側の VERSION と揃えること）。 */
-var VERSION = "2026-12-31-118";
+var VERSION = "2026-12-31-119";
 var APP_CACHE = "koin-pwa-" + VERSION;
 /* メディア追加・差替時のみ上げる。-89では大ボス着弾エフェクト
    透過PNG2枚を透過保持版（640×640 RGBA・四隅alpha=0）へ

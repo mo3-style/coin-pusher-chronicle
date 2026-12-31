@@ -1749,9 +1749,18 @@
   /* ロゴ本体はSVG（#mcLogo）。bb-mission の時だけ出し、通常の
      テキストタイトルは隠す。幅は台の横幅（min(100vw,560px,56.25dvh)）
      の約90%で、viewBox により中央表示でも上部縮小でも崩れない */
-  #battleBanner .mc-logo { display:none; }
-  #battleBanner.bb-mission .bb-title { display:none; }
-  #battleBanner.bb-mission .mc-logo {
+  #battleBanner .mc-logo, #battleBanner .bb-svg-logo { display:none; }
+  #battleBanner.bb-mission .bb-title,
+  #battleBanner.bb-emergency-clear .bb-title,
+  #battleBanner.bb-svg-active .bb-title { display:none; }
+  #battleBanner.bb-svg-active.bb-svg-sub-in-logo .bb-sub { display:none; }
+  #battleBanner.bb-svg-active .bb-svg-logo {
+    display:block; position:relative; z-index:2;
+    width:min(82vw, 456px, 45dvh); height:auto; margin:0 auto;
+    overflow:visible;
+  }
+  #battleBanner.bb-mission .mc-logo,
+  #battleBanner.bb-emergency-clear .mc-logo {
     display:block; position:relative; z-index:2;
     width:min(79vw, 452px, 44dvh); height:auto; margin:0 auto;
     overflow:visible;
@@ -1763,6 +1772,17 @@
     filter:drop-shadow(0 0 16px rgba(255,190,50,.45))
       drop-shadow(0 10px 18px rgba(0,0,0,.55));
   }
+  #battleBanner.bb-emergency-clear .mc-logo .mc-fill-top {
+    fill:url(#mcGradTopGold); stroke:#9e5a00; }
+  #battleBanner.bb-emergency-clear .mc-logo .mc-fill-bot {
+    fill:url(#mcGradBottomCrimson); stroke:#7a0014; }
+  #battleBanner.bb-emergency-clear .mc-rays {
+    background:repeating-conic-gradient(from 0deg,
+      rgba(255,212,78,.38) 0deg 5deg, rgba(220,30,55,.22) 5deg 10deg, rgba(255,212,78,0) 10deg 16deg); }
+  #battleBanner.bb-emergency-clear .mc-ring {
+    border-color:rgba(255,222,108,.96);
+    box-shadow:0 0 34px rgba(255,180,40,.9), 0 0 54px rgba(215,24,48,.52),
+      inset 0 0 28px rgba(255,205,70,.65); }
   /* クリアロゴ下の添え文字はロゴが上部へ移ってから、その下に添える。
      ロゴと一緒に縮小されるため字サイズは大きめに取ってある */
   #battleBanner.bb-mission .bb-sub {
@@ -2060,13 +2080,27 @@
      既存 filter はこのクラス時のみ none へ上書きし、発光は
      box-shadow／金ストローク複製で表現する。通常ボス・赤
      .emergency ではリングは完全非表示で一切影響しない */
-  #warnFx .warn-emergency-ring { display:none; }
+  #warnFx .warn-emergency-ring, #warnFx .warn-em-logo { display:none; }
   #warnFx.emergency-yellow { z-index:39; }
   #warnFx.emergency-yellow .warn-dim,
   #warnFx.emergency-yellow .warn-flash,
   #warnFx.emergency-yellow .warn-text,
   #warnFx.emergency-yellow .warn-back { display:none; }
   #warnFx.emergency-yellow .warn-emblem { filter:none; }
+  #warnFx.emergency-yellow .warn-em-logo {
+    display:block; position:absolute; left:50%; top:50%; z-index:6;
+    width:min(84vw, 470px, 46dvh); height:auto; overflow:visible;
+    pointer-events:none; transform:translate(-50%,-50%) rotate(-2deg);
+    will-change:transform,opacity; }
+  #warnFx.show.emergency-yellow .warn-em-logo {
+    animation:warnEmLogoIn 2.1s cubic-bezier(.18,1.35,.32,1) both; }
+  @keyframes warnEmLogoIn {
+    0% { opacity:0; transform:translate(-50%,-50%) rotate(-4deg) scale(.35); }
+    14% { opacity:1; transform:translate(-50%,-50%) rotate(1deg) scale(1.06); }
+    24% { transform:translate(-50%,-50%) rotate(-2.5deg) scale(.97); }
+    34% { transform:translate(-50%,-50%) rotate(-1.5deg) scale(1.02); }
+    46%, 86% { opacity:1; transform:translate(-50%,-50%) rotate(-2deg) scale(1); }
+    100% { opacity:0; transform:translate(-50%,-50%) rotate(-2deg) scale(1.12); } }
   #warnFx.emergency-yellow .warn-rays {
     background:repeating-conic-gradient(from 0deg,
       rgba(255,214,64,.26) 0deg 6deg, rgba(255,214,64,0) 6deg 18deg); }
