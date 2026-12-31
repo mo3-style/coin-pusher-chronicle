@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-115" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-116" />
 </head>
 <body>
 <div id="app">
@@ -973,11 +973,11 @@
     </div>
     <div class="ts-logo-wrap">
       <img draggable="false" class="ts-logo" id="titleLogo"
-        src="assets/title/logo_title.webp?v=2026-12-31-115"
+        src="assets/title/logo_title.webp?v=2026-12-31-116"
         alt="COIN PUSHER CHRONICLE" decoding="async">
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-31-115）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-31-116）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1411,6 +1411,7 @@
         </div>
         <button id="menuTutorialReplayBtn" class="menu-wide-btn" type="button">チュートリアルをもう一度遊ぶ</button>
         <button id="menuPtmTutorialReplayBtn" class="menu-wide-btn" type="button">古龍の塔の遊び方（チュートリアル）を見る</button>
+        <button id="menuEmergencyTutorialReplayBtn" class="menu-wide-btn" type="button">緊急ミッションの遊び方（導入＆作戦ガイド）を見る</button>
         <p class="menu-note">再体験はセーブデータ・手持ち・進行に影響しません（バトル中は表示されません）</p>
       </div>
       <div class="menu-btns menu-update-row">
@@ -1558,7 +1559,8 @@
         <button id="devReplayArea4Btn" class="menu-wide-btn" type="button" disabled>エリア4上級クリア紙芝居（2枚）再生</button>
         <button id="devReplayEndingBtn" class="menu-wide-btn" type="button" disabled>第一章エンディング紙芝居（3枚）再生</button>
         <button id="devReplayPtmBtn" class="menu-wide-btn" type="button" disabled>古龍の塔チュートリアル再体験（RANK 10／仮RANK 10時のみ）</button>
-        <button id="devReplayEmergencyIntroBtn" class="menu-wide-btn" type="button" disabled>緊急ミッション導入紙芝居（4枚）再生</button>
+        <button id="devReplayEmergencyFullBtn" class="menu-wide-btn" type="button" disabled>緊急ミッション初回フル通し確認（暗転警告→紙芝居4枚→スポットライト5手・非破壊）</button>
+        <button id="devReplayEmergencyRepeatBtn" class="menu-wide-btn" type="button" disabled>緊急ミッション2回目以降発生演出確認（暗転警告→通知モーダル＆バナー・非破壊）</button>
         <p id="devReplayStatus" class="menu-note" aria-live="polite">再生専用です。既読フラグ・報酬・セーブは一切書き換えず、終了後はホームへ戻ります（バトル／古龍の塔ラン／他ガイド中は無効）</p>
       </div>
       <div class="opt-section" aria-label="Ver.1.2 Phase 1 基盤確認">
@@ -1944,12 +1946,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-31-116" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-31-116" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-31-116" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-31-116" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-31-116" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-31-116" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -4232,7 +4234,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-31-115";
+  var VERSION = "2026-12-31-116";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は

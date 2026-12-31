@@ -127,10 +127,20 @@ ctx.ui.syncMenuState = function syncMenuState() {
     var ptmReplayOk = ctx.save.profile && ctx.save.profile.rank >= 10 &&
       !(ctx.state.ptmRun && !ctx.state.ptmRun.finished) &&
       !ctx.state.tutorial && !ctx.state.prologue &&
-      !ctx.state.postGachaGuide;
+      !ctx.state.postGachaGuide && !ctx.state.emTutorial &&
+      !ctx.state.emergencySpawnFxActive;
     ptmReplayBtn.disabled = !ptmReplayOk;
     ptmReplayBtn.title = (ctx.save.profile && ctx.save.profile.rank >= 10)
       ? "" : "RANK 10で解放";
+  }
+  var emReplayBtn = document.getElementById("menuEmergencyTutorialReplayBtn");
+  if (emReplayBtn) {
+    var emReplayOk = !inBattle &&
+      !(ctx.state.ptmRun && !ctx.state.ptmRun.finished) &&
+      !ctx.state.tutorial && !ctx.state.prologue &&
+      !ctx.state.postGachaGuide && !ctx.state.ptmTutorial &&
+      !ctx.state.emTutorial && !ctx.state.emergencySpawnFxActive;
+    emReplayBtn.disabled = !emReplayOk;
   }
   ["resetBtn", "menuRetreatBtn"].forEach(function (id) {
     var b = document.getElementById(id);
@@ -228,7 +238,8 @@ ctx.ui.syncMenuState = function syncMenuState() {
      disabled。古龍の塔チュートリアルはRANK 10（仮RANK 10含む）
      のときだけ有効（startPtmTutorialReplay の条件と一致） */
   var replayBlocked = ctx.ui.devReplayBlocked();
-  ["devReplayPrologueBtn", "devReplayArea4Btn", "devReplayEndingBtn", "devReplayEmergencyIntroBtn"]
+  ["devReplayPrologueBtn", "devReplayArea4Btn", "devReplayEndingBtn",
+   "devReplayEmergencyFullBtn", "devReplayEmergencyRepeatBtn"]
     .forEach(function (id) {
       var b = document.getElementById(id);
       if (b) b.disabled = replayBlocked;
@@ -1467,6 +1478,7 @@ ctx.ui.maybeStartEmergencyIntro = function maybeStartEmergencyIntro() {
   if (typeof ctx.save.devTestActive === "function" &&
       ctx.save.devTestActive()) return false;
   if (ctx.state.prologue || ctx.state.tutorial || ctx.state.ptmTutorial ||
+      ctx.state.emTutorial || ctx.state.emergencySpawnFxActive ||
       ctx.state.postGachaGuide || ctx.state.introGachaGuide ||
       ctx.state.loadingDone || ctx.state.resultSeqActive) return false;
   if (typeof ctx.ui.isMenuModalOpen === "function" &&
@@ -1480,7 +1492,7 @@ ctx.ui.maybeStartEmergencyIntro = function maybeStartEmergencyIntro() {
   var emScreen = document.getElementById("emergencyScreen");
   if (emScreen && !emScreen.hidden) return false;
   ctx.audio.ensureAudio(true);
-  ctx.state.prologue = { kind: "emergencyIntro", step: 0,
+  ctx.state.prologue = { kind: "emergencyIntro", step: 0, chainSpotlight: true,
     lines: ctx.ui.EMERGENCY_INTRO_LINES };
   ctx.ui.setBottomNav(false);
   ctx.state.overlayScreenOpen = true;
@@ -1489,23 +1501,36 @@ ctx.ui.maybeStartEmergencyIntro = function maybeStartEmergencyIntro() {
   return true;
 };
 ctx.ui.finishEmergencyIntro = function finishEmergencyIntro() {
-  var replay = !!(ctx.state.prologue && ctx.state.prologue.replay);
+  var pr = ctx.state.prologue;
+  var replay = !!(pr && pr.replay);
+  var chainSpotlight = !(pr && pr.chainSpotlight === false);
   ctx.ui.hidePrologue();
   ctx.state.overlayScreenOpen = false;
+  var em = typeof ctx.ui.effectiveEmergency === "function"
+    ? ctx.ui.effectiveEmergency() : null;
   if (replay) {
     ctx.ui.showHomeScreen(false, { skipStoryHooks: true });
+    if (chainSpotlight && em && em.active &&
+        typeof ctx.ui.startEmTutorial === "function") {
+      ctx.ui.startEmTutorial(true, 1);
+    }
+    return;
+  }
+  ctx.ui.setBottomNav(true, ctx.state.screen === "home" ? "home" : "quest");
+  ctx.battle.syncBattleLoop();
+  if (ctx.state.screen === "home") ctx.ui.renderHome();
+  /* 案1（Ver.-116）：紙芝居完了／スキップ後は重複するテキスト通知
+     モーダルを挟まず、そのまま塔式スポットライト5ステップへ直結する。
+     emergencyIntroDone はスポットライト完了／スキップ時に保存 */
+  if (chainSpotlight && em && em.active && ctx.state.screen === "home" &&
+      typeof ctx.ui.startEmTutorial === "function") {
+    ctx.ui.startEmTutorial(false, 1);
     return;
   }
   if (!(typeof ctx.save.devTestActive === "function" &&
         ctx.save.devTestActive()) && !ctx.ui.emergencyDevActive()) {
     ctx.save.saveData.emergencyIntroDone = true;
     ctx.save.persistSave();
-  }
-  ctx.ui.setBottomNav(true, ctx.state.screen === "home" ? "home" : "quest");
-  ctx.battle.syncBattleLoop();
-  if (ctx.state.screen === "home" &&
-      typeof ctx.ui.maybeShowEmergencyNotice === "function") {
-    ctx.ui.maybeShowEmergencyNotice();
   }
 };
 
@@ -1524,9 +1549,11 @@ ctx.ui.devReplayBlocked = function devReplayBlocked() {
       ctx.state.finishPhase > 0) return true;
   if (ctx.state.ptmRun && !ctx.state.ptmRun.finished) return true;
   if (ctx.state.tutorial || ctx.state.prologue ||
-      ctx.state.ptmTutorial || ctx.state.postGachaGuide ||
+      ctx.state.ptmTutorial || ctx.state.emTutorial ||
+      ctx.state.emergencySpawnFxActive ||
+      ctx.state.postGachaGuide ||
       ctx.state.introGachaGuide || ctx.state.loadingDone ||
-      ctx.state.resultSeqActive) return true; // 他ガイド／紙芝居再生中
+      ctx.state.resultSeqActive) return true; // 他ガイド／紙芝居／警告再生中
   return false;
 };
 ctx.ui.startStoryReplay = function startStoryReplay(kind) {
@@ -1881,6 +1908,7 @@ ctx.ui.tutorialOnClear = function tutorialOnClear() {
 
 ctx.ui.tutorialNext = function tutorialNext() {
   if (ctx.state.ptmTutorial) { ctx.ui.ptmTutorialNext(); return; }
+  if (ctx.state.emTutorial) { ctx.ui.emTutorialNext(); return; }
   ctx.audio.ensureAudio(true);
   if (ctx.state.postGachaGuide) {
     var pg = ctx.state.postGachaGuide;
@@ -1914,8 +1942,9 @@ ctx.ui.tutorialNext = function tutorialNext() {
 };
 
 ctx.ui.askTutorialSkip = function askTutorialSkip() {
-  /* PTM案内は確認なしで即スキップ（全フェーズ共通・Ver.-54） */
+  /* PTM案内・緊急スポットライト案内は確認なしで即スキップ */
   if (ctx.state.ptmTutorial) { ctx.ui.skipPtmTutorial(); return; }
+  if (ctx.state.emTutorial) { ctx.ui.skipEmTutorial(); return; }
   var t = ctx.state.tutorial;
   if (!t || t.step === "clear") return;
   ctx.audio.ensureAudio(true);
@@ -5749,39 +5778,242 @@ ctx.ui.isCastleBeginnerCleared = function isCastleBeginnerCleared() {
     ctx.save.saveData.missionRecords.castle_beginner;
   return !!(rec && rec.cleared);
 };
-/* ホーム到達時の安全チェック：既クリア救済の初回発生と、
-   保留中の発生通知。紙芝居・ガイド・メニュー中は後へ回す
-   （エリア4紙芝居・第一章エンディングより後順位） */
-ctx.ui.emergencyHomeCheck = function emergencyHomeCheck() {
-  if (ctx.state.screen !== "home") return false;
-  if (ctx.ui.emergencyDevActive()) return false;
-  if (ctx.state.prologue || ctx.state.tutorial || ctx.state.ptmTutorial ||
-      ctx.state.postGachaGuide || ctx.state.introGachaGuide ||
-      ctx.state.loadingDone || ctx.state.resultSeqActive) return false;
-  if (typeof ctx.ui.isMenuModalOpen === "function" &&
-      ctx.ui.isMenuModalOpen()) return false;
-  var em = ctx.save.saveData.emergency;
-  if (!em) return false;
-  if (!em.firstSpawnDone && ctx.ui.isCastleBeginnerCleared()) {
-    ctx.ui.spawnEmergency(); // 既クリア救済（100%）
+/* ===== 緊急ミッション発生警告演出（Ver.1.2.1 / -116） =====
+   通常クエストクリア後のホーム遷移時（紙芝居・古龍の塔より後順位：5.32）
+   に、#finishDark.pv-instant.show（z38・0ms同期暗転：5.22）＋
+   #warnFx.emergency-yellow（z39：5.20）＋warHornSound（5.21）を
+   約1.7秒再生し、終了時はクラスと操作ブロックを必ず完全除去する。
+   出撃時の突入演出・PVスタジオ演出とはトークン分離で競合させない */
+ctx.state.emergencySpawnFxActive = false;
+ctx.state.emergencySpawnFxTimer = null;
+ctx.state.emergencySpawnFxToken = 0;
+
+ctx.ui.cancelEmergencySpawnWarningFx = function cancelEmergencySpawnWarningFx() {
+  ctx.state.emergencySpawnFxToken = (ctx.state.emergencySpawnFxToken || 0) + 1;
+  if (ctx.state.emergencySpawnFxTimer) {
+    clearTimeout(ctx.state.emergencySpawnFxTimer);
+    ctx.state.emergencySpawnFxTimer = null;
   }
-  if (typeof ctx.ui.maybeStartEmergencyIntro === "function" &&
-      ctx.ui.maybeStartEmergencyIntro()) {
-    return true;
+  if (!ctx.state.emergencySpawnFxActive) return;
+  ctx.state.emergencySpawnFxActive = false;
+  var keepRaidFx = !!(ctx.state.emergencyRaidPending ||
+    (ctx.state.screen === "battle" && typeof ctx.battle.raidActive === "function" &&
+      ctx.battle.raidActive()));
+  if (!keepRaidFx) {
+    var fd = document.getElementById("finishDark");
+    if (fd) fd.classList.remove("pv-instant", "show");
+    if (typeof ctx.battle.hideWarningFx === "function") {
+      ctx.battle.hideWarningFx();
+    } else {
+      var warn = document.getElementById("warnFx");
+      if (warn) warn.classList.remove("show", "emergency-yellow");
+    }
   }
-  return ctx.ui.maybeShowEmergencyNotice();
 };
-/* 発生通知の表示。pendingNotice は表示時点で消して保存する。
-   競合する画面では表示せず保留のまま次回へ回す */
-ctx.ui.maybeShowEmergencyNotice = function maybeShowEmergencyNotice() {
-  if (ctx.ui.emergencyDevActive()) return false;
-  var em = ctx.save.saveData.emergency;
-  if (!em || !em.active || !em.pendingNotice) return false;
-  if (ctx.state.prologue || ctx.state.tutorial || ctx.state.ptmTutorial ||
-      ctx.state.postGachaGuide || ctx.state.introGachaGuide ||
-      ctx.state.loadingDone || ctx.state.resultSeqActive) return false;
-  if (typeof ctx.ui.isMenuModalOpen === "function" &&
-      ctx.ui.isMenuModalOpen()) return false;
+
+ctx.ui.playEmergencySpawnWarningFx = function playEmergencySpawnWarningFx(onDone) {
+  ctx.ui.cancelEmergencySpawnWarningFx();
+  ctx.state.emergencySpawnFxActive = true;
+  var token = ++ctx.state.emergencySpawnFxToken;
+  var fd = document.getElementById("finishDark");
+  if (fd) fd.classList.add("pv-instant", "show");
+  ctx.audio.ensureAudio(true);
+  if (typeof ctx.audio.warHornSound === "function") ctx.audio.warHornSound();
+  var warn = document.getElementById("warnFx");
+  if (warn) warn.classList.add("emergency-yellow");
+  if (typeof ctx.battle.showWarningFx === "function") {
+    ctx.battle.showWarningFx();
+  }
+  ctx.state.emergencySpawnFxTimer = setTimeout(function () {
+    if (token !== ctx.state.emergencySpawnFxToken) return;
+    ctx.state.emergencySpawnFxTimer = null;
+    ctx.state.emergencySpawnFxActive = false;
+    var fdEnd = document.getElementById("finishDark");
+    if (fdEnd) fdEnd.classList.remove("pv-instant", "show");
+    if (typeof ctx.battle.hideWarningFx === "function") {
+      ctx.battle.hideWarningFx();
+    } else {
+      var wEnd = document.getElementById("warnFx");
+      if (wEnd) wEnd.classList.remove("show", "emergency-yellow");
+    }
+    if (typeof onDone === "function") onDone();
+  }, 1700);
+};
+
+/* ===== 緊急ミッション 塔式スポットライト5ステップ誘導（Ver.1.2.1 / -116） =====
+   ストーリー紙芝居4ページ（EMERGENCY_INTRO_LINES）の完了／スキップ後に
+   シームレス接続する実画面スポットライト＋コレット先生吹き出し誘導。
+   既読フラグは既存 saveData.emergencyIntroDone を流用（新規セーブキーゼロ）。
+   replay=true または DEV仮モード中は saveData へ1バイトも書かない */
+ctx.state.emTutorial = null; // { step, replay, layoutToken }
+ctx.ui.EM_TUTORIAL_STEPS = {
+  1: { targets: ["#homeEmergencyBanner"], nextLabel: "作戦画面へ ›",
+       text: "緊急ミッション発生中やで☆ この光る**緊急バナー**をタップして作戦画面へ入ろう♪" },
+  2: { targets: ["#emergencyTeams"], nextLabel: "つぎへ ›",
+       text: "ここが**仲間3隊（最大15枠）**の編成エリアやねん☆ 控えや重複して持ってる子を預けて強化できるよ！ **{name}のメインパーティの1体目は自動で守られる**から安心してな♪" },
+  3: { targets: [".em-team-controls", ".em-target-note"], nextLabel: "つぎへ ›",
+       text: "各隊ごとに**狙い部位（左腕・右腕・本体）**と予想ダメージを確認できるわよ☆ まずは**腕を先に壊す**と敵の攻撃を封じて、本体へのダメージも一気に上がるねん♪" },
+  4: { targets: ["#emergencyShopOpenBtn"], nextLabel: "つぎへ ›",
+       text: "討伐報酬の**『翠龍貨』**は、この**翠龍貨交換所**で強力な限定仲間や引換券と交換できるんよ☆" },
+  5: { targets: ["#emergencySortieBtn"], nextLabel: "準備OK！ ›",
+       text: "準備ができたらここから**出撃**やで☆ 仲間3隊が先陣を切って削ったあと、最後のトドメは{name}にお任せやで♪" }
+};
+ctx.ui.cancelEmTutorial = function cancelEmTutorial() {
+  if (!ctx.state.emTutorial) return;
+  ctx.state.emTutorial = null;
+  var guide = document.getElementById("tutorialGuide");
+  if (guide) guide.classList.remove("em-guide", "em-ops-guide", "em-guide-top");
+  ctx.ui.hideTutorialGuide();
+};
+ctx.ui.completeEmTutorial = function completeEmTutorial() {
+  var g = ctx.state.emTutorial;
+  var replay = !!(g && g.replay);
+  ctx.ui.cancelEmTutorial();
+  if (!replay &&
+      !(typeof ctx.save.devTestActive === "function" &&
+        ctx.save.devTestActive()) &&
+      !ctx.ui.emergencyDevActive() &&
+      ctx.save.saveData && !ctx.save.saveData.emergencyIntroDone) {
+    ctx.save.saveData.emergencyIntroDone = true;
+    ctx.save.persistSave();
+  }
+};
+ctx.ui.skipEmTutorial = function skipEmTutorial() {
+  if (!ctx.state.emTutorial) return;
+  ctx.audio.ensureAudio(true);
+  ctx.ui.completeEmTutorial();
+};
+ctx.ui.showEmTutorialStep = function showEmTutorialStep(step) {
+  var g = ctx.state.emTutorial;
+  var def = ctx.ui.EM_TUTORIAL_STEPS[step];
+  if (!g || !def) return;
+  g.step = step;
+  ctx.ui.setTutorialGuide("", {
+    next: true, nextLabel: def.nextLabel, hideSkip: false });
+  document.getElementById("tutorialText").innerHTML =
+    ctx.ui.ptmTutorialTextHtml(def.text);
+  var guide = document.getElementById("tutorialGuide");
+  if (guide) {
+    guide.classList.remove("post-guide", "ptm-guide", "ptm-map-guide",
+      "ptm-guide-center", "ptm-guide-top");
+    guide.classList.add("em-guide");
+    guide.classList.toggle("em-ops-guide", step >= 2);
+    guide.classList.toggle("em-guide-top", step === 5);
+  }
+  ["postGuideCloseBtn", "postGuideQuestBtn"].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.hidden = true;
+  });
+  ctx.ui.layoutEmTutorial(true);
+};
+ctx.ui.layoutEmTutorial = function layoutEmTutorial(allowScroll) {
+  var g = ctx.state.emTutorial;
+  var guide = document.getElementById("tutorialGuide");
+  if (!g || !guide || guide.hidden) return;
+  var def = ctx.ui.EM_TUTORIAL_STEPS[g.step];
+  if (!def) return;
+  var vh = window.innerHeight || 0;
+  var firstRect = null;
+  def.targets.forEach(function (selector, i) {
+    var hl = document.getElementById(
+      i === 0 ? "tutorialHighlight" : "tutorialHighlight2");
+    if (!hl) return;
+    var el = document.querySelector(selector);
+    if (!el) { hl.hidden = true; return; }
+    var r = el.getBoundingClientRect();
+    if (i === 0) firstRect = r;
+    if (r.width < 4 || r.height < 4) { hl.hidden = true; return; }
+    hl.hidden = false;
+    hl.classList.add("gold");
+    var pad = 2;
+    hl.style.left = (r.left - pad) + "px";
+    hl.style.top = (r.top - pad) + "px";
+    hl.style.width = (r.width + pad * 2) + "px";
+    hl.style.height = (r.height + pad * 2) + "px";
+  });
+  if (def.targets.length < 2) {
+    var hl2 = document.getElementById("tutorialHighlight2");
+    if (hl2) hl2.hidden = true;
+  }
+  if (allowScroll && g.step >= 2 && g.step <= 4 && def.targets.length && firstRect) {
+    var el0 = document.querySelector(def.targets[0]);
+    var outOfSafe = firstRect.top < 72 || firstRect.bottom > vh - 190;
+    if (el0 && outOfSafe && el0.scrollIntoView) {
+      el0.scrollIntoView({ behavior: "smooth", block: "center" });
+      var token = (g.layoutToken = (g.layoutToken || 0) + 1);
+      [140, 340].forEach(function (ms) {
+        setTimeout(function () {
+          if (ctx.state.emTutorial === g && g.layoutToken === token) {
+            ctx.ui.layoutEmTutorial(false);
+          }
+        }, ms);
+      });
+    }
+  }
+  /* 吹き出し上下自動配置：Step 5（#emergencySortieBtn）は常に上部固定。
+     他ステップも対象と重なれば自動で上部へ逃がす */
+  if (g.step === 5) {
+    guide.classList.add("em-guide-top");
+  } else if (firstRect && firstRect.height < vh * 0.6) {
+    var row = guide.querySelector(".tut-bubble-row");
+    if (row) {
+      var br = row.getBoundingClientRect();
+      var overlap = br.top < firstRect.bottom && br.bottom > firstRect.top;
+      if (overlap) {
+        guide.classList.toggle("em-guide-top",
+          firstRect.top + firstRect.height / 2 > vh / 2);
+      } else {
+        guide.classList.remove("em-guide-top");
+      }
+    }
+  }
+};
+ctx.ui.startEmTutorial = function startEmTutorial(replay, step) {
+  ctx.state.emTutorial = {
+    step: step || 1,
+    replay: !!replay,
+    layoutToken: 0
+  };
+  ctx.ui.showEmTutorialStep(step || 1);
+};
+ctx.ui.emTutorialNext = function emTutorialNext() {
+  var g = ctx.state.emTutorial;
+  if (!g) return;
+  ctx.audio.ensureAudio(true);
+  if (g.step === 1) {
+    if (!ctx.ui.openEmergencyScreen()) {
+      ctx.ui.completeEmTutorial();
+    }
+    return;
+  }
+  if (g.step >= 2 && g.step <= 4) {
+    ctx.ui.showEmTutorialStep(g.step + 1);
+    return;
+  }
+  ctx.ui.completeEmTutorial();
+};
+/* 設定メニューからの非破壊リプレイ（紙芝居4枚→発生中ならスポットライト5手） */
+ctx.ui.startEmergencyTutorialReplay = function startEmergencyTutorialReplay() {
+  if (ctx.state.screen === "battle" || ctx.state.battleOver ||
+      ctx.state.finishPhase > 0) return;
+  if (ctx.state.ptmRun && !ctx.state.ptmRun.finished) return;
+  if (ctx.state.tutorial || ctx.state.prologue ||
+      ctx.state.ptmTutorial || ctx.state.emTutorial ||
+      ctx.state.emergencySpawnFxActive || ctx.state.postGachaGuide) return;
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closeMenuModal();
+  ctx.ui.showHomeScreen(false, { skipStoryHooks: true });
+  ctx.state.prologue = { kind: "emergencyIntro", step: 0, replay: true,
+    chainSpotlight: true, lines: ctx.ui.EMERGENCY_INTRO_LINES };
+  ctx.ui.setBottomNav(false);
+  ctx.state.overlayScreenOpen = true;
+  ctx.ui.renderPrologue();
+  ctx.battle.syncBattleLoop();
+};
+
+/* 通知モーダル本体表示（preview=true の検証時は saveData へ一切書かない） */
+ctx.ui.showEmergencyNoticeModal = function showEmergencyNoticeModal(em, preview) {
+  if (!em || !em.active) return false;
   var modal = document.getElementById("emergencyNoticeModal");
   var screen = document.getElementById("emergencyScreen");
   if (!modal || !modal.hidden) return false;
@@ -5792,11 +6024,72 @@ ctx.ui.maybeShowEmergencyNotice = function maybeShowEmergencyNotice() {
     boss.name + "（" + elemLabel + "属性）Lv" + em.lv +
     "が現れた！ 仲間3隊＋あなたの計4回リレーで挑む緊急ミッションです。" +
     "ホームのバナーから作戦画面を開いて、仲間3隊15枠を編成しましょう。";
-  em.pendingNotice = false;
-  ctx.save.persistSave();
+  if (preview) {
+    em.pendingNotice = false; // メモリ上オーバーライドのみ消費（persistSave 禁止）
+  } else if (em.pendingNotice) {
+    em.pendingNotice = false;
+    ctx.save.persistSave();
+  }
   modal.hidden = false;
   if (typeof ctx.audio.skillSound === "function") ctx.audio.skillSound();
   return true;
+};
+
+/* ホーム到達時の安全チェック：既クリア救済の初回発生と、
+   発生演出（暗転＋黄色EMERGENCY＋角笛）→初回導入／2回目以降通知。
+   紙芝居・古龍の塔チュートリアルより後順位（DEV_RULES 5.32） */
+ctx.ui.emergencyHomeCheck = function emergencyHomeCheck() {
+  if (ctx.state.screen !== "home") return false;
+  if (ctx.ui.emergencyDevActive()) return false;
+  if (ctx.state.prologue || ctx.state.tutorial || ctx.state.ptmTutorial ||
+      ctx.state.emTutorial || ctx.state.emergencySpawnFxActive ||
+      ctx.state.postGachaGuide || ctx.state.introGachaGuide ||
+      ctx.state.loadingDone || ctx.state.resultSeqActive) return false;
+  if (typeof ctx.ui.isMenuModalOpen === "function" &&
+      ctx.ui.isMenuModalOpen()) return false;
+  var em = ctx.save.saveData.emergency;
+  if (!em) return false;
+  if (!em.firstSpawnDone && ctx.ui.isCastleBeginnerCleared()) {
+    ctx.ui.spawnEmergency(); // 既クリア救済（100%）
+  }
+  if (em.active && em.pendingNotice) {
+    /* 同一発生の二重再生防止：演出開始前に pendingNotice を消費して保存 */
+    em.pendingNotice = false;
+    ctx.save.persistSave();
+    ctx.ui.renderHome(); // ホーム常駐バナー反映
+    var isFirst = !ctx.save.saveData.emergencyIntroDone;
+    ctx.ui.playEmergencySpawnWarningFx(function () {
+      if (ctx.state.screen !== "home") return;
+      if (isFirst) {
+        if (typeof ctx.ui.maybeStartEmergencyIntro === "function") {
+          ctx.ui.maybeStartEmergencyIntro();
+        }
+      } else {
+        ctx.ui.showEmergencyNoticeModal(em, false);
+      }
+    });
+    return true;
+  }
+  if (typeof ctx.ui.maybeStartEmergencyIntro === "function" &&
+      ctx.ui.maybeStartEmergencyIntro()) {
+    return true;
+  }
+  return ctx.ui.maybeShowEmergencyNotice();
+};
+/* 発生通知の表示（ホーム限定：リザルト側で pendingNotice を先食いしない）。
+   競合する画面では表示せず保留のまま次回ホーム到達時へ回す */
+ctx.ui.maybeShowEmergencyNotice = function maybeShowEmergencyNotice() {
+  if (ctx.state.screen !== "home") return false;
+  if (ctx.ui.emergencyDevActive()) return false;
+  var em = ctx.save.saveData.emergency;
+  if (!em || !em.active || !em.pendingNotice) return false;
+  if (ctx.state.prologue || ctx.state.tutorial || ctx.state.ptmTutorial ||
+      ctx.state.emTutorial || ctx.state.emergencySpawnFxActive ||
+      ctx.state.postGachaGuide || ctx.state.introGachaGuide ||
+      ctx.state.loadingDone || ctx.state.resultSeqActive) return false;
+  if (typeof ctx.ui.isMenuModalOpen === "function" &&
+      ctx.ui.isMenuModalOpen()) return false;
+  return ctx.ui.showEmergencyNoticeModal(em, false);
 };
 ctx.ui.closeEmergencyNotice = function closeEmergencyNotice() {
   var modal = document.getElementById("emergencyNoticeModal");
@@ -6083,9 +6376,15 @@ ctx.ui.openEmergencyScreen = function openEmergencyScreen() {
   var screen = document.getElementById("emergencyScreen");
   screen.hidden = false;
   document.getElementById("emergencyScroll").scrollTop = 0;
+  if (ctx.state.emTutorial && ctx.state.emTutorial.step === 1) {
+    ctx.ui.showEmTutorialStep(2);
+  }
   return true;
 };
 ctx.ui.closeEmergencyScreen = function closeEmergencyScreen() {
+  if (ctx.state.emTutorial && ctx.state.emTutorial.step >= 2) {
+    ctx.ui.cancelEmTutorial();
+  }
   ctx.state.emergencyReconcileNotice = 0; // 通知は1回表示で終了
   document.getElementById("emergencyScreen").hidden = true;
   document.getElementById("emergencyPicker").hidden = true;
@@ -6414,6 +6713,57 @@ ctx.ui.devEmergencyCycleLv = function devEmergencyCycleLv() {
   over.pendingNotice = false;
   ctx.ui.renderHome();
   ctx.ui.syncMenuState();
+};
+/* 検証タブ 非破壊通し確認①（Ver.-116）：本番 saveData／emergencyIntroDone／
+   localStorage へ1バイトも書かず、メモリ上オーバーライドのみで
+   「暗転＋黄色EMERGENCY＋角笛 → 紙芝居4枚 → スポットライト5手」を通し再生 */
+ctx.ui.devReplayEmergencyFullFlow = function devReplayEmergencyFullFlow() {
+  if (ctx.ui.devReplayBlocked()) return;
+  if (typeof ctx.ui.cancelPtmTutorial === "function") ctx.ui.cancelPtmTutorial();
+  ctx.ui.cancelEmTutorial();
+  ctx.ui.suspendPostGachaGuide();
+  var over = ctx.ui.ensureEmergencyDevOverride();
+  over.active = true;
+  over.bossId = D.EMERGENCY_BOSS.id;
+  over.element = D.EMERGENCY_BOSS.element;
+  over.lv = 1;
+  over.relayLeft = D.EMERGENCY_BOSS.relayTotal;
+  over.pendingNotice = true;
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closeMenuModal();
+  ctx.ui.showHomeScreen(false, { skipStoryHooks: true });
+  ctx.ui.renderHome();
+  ctx.ui.playEmergencySpawnWarningFx(function () {
+    over.pendingNotice = false;
+    ctx.state.prologue = { kind: "emergencyIntro", step: 0, replay: true,
+      chainSpotlight: true, lines: ctx.ui.EMERGENCY_INTRO_LINES };
+    ctx.ui.setBottomNav(false);
+    ctx.state.overlayScreenOpen = true;
+    ctx.ui.renderPrologue();
+    ctx.battle.syncBattleLoop();
+  });
+};
+/* 検証タブ 非破壊通し確認②（Ver.-116）：本番セーブ非破壊のまま、
+   「暗転＋黄色EMERGENCY＋角笛 → 2回目以降通知モーダル＆ホームバナー」を確認 */
+ctx.ui.devReplayEmergencyRepeatFlow = function devReplayEmergencyRepeatFlow() {
+  if (ctx.ui.devReplayBlocked()) return;
+  if (typeof ctx.ui.cancelPtmTutorial === "function") ctx.ui.cancelPtmTutorial();
+  ctx.ui.cancelEmTutorial();
+  ctx.ui.suspendPostGachaGuide();
+  var over = ctx.ui.ensureEmergencyDevOverride();
+  over.active = true;
+  over.bossId = D.EMERGENCY_BOSS.id;
+  over.element = D.EMERGENCY_BOSS.element;
+  over.lv = over.lv || 1;
+  over.relayLeft = D.EMERGENCY_BOSS.relayTotal;
+  over.pendingNotice = true;
+  ctx.audio.ensureAudio(true);
+  ctx.ui.closeMenuModal();
+  ctx.ui.showHomeScreen(false, { skipStoryHooks: true });
+  ctx.ui.renderHome();
+  ctx.ui.playEmergencySpawnWarningFx(function () {
+    ctx.ui.showEmergencyNoticeModal(over, true);
+  });
 };
 /* 検証配属を実効貸出数（ボーナス込み）で空枠化する。隊内重複は
    usage 非加算、前隊優先で後ろの隊から空枠化する（メモリのみ） */
@@ -7441,6 +7791,18 @@ document.getElementById("menuNameChangeBtn").addEventListener("click", function 
 document.getElementById("menuPtmTutorialReplayBtn").addEventListener("click", function () {
   ctx.ui.startPtmTutorialReplay(); // PTM遊び方再体験（セーブ非破壊・Ver.-54）
 });
+var menuEmTutBtn = document.getElementById("menuEmergencyTutorialReplayBtn");
+if (menuEmTutBtn) {
+  menuEmTutBtn.addEventListener("click", function () {
+    ctx.ui.startEmergencyTutorialReplay();
+  });
+}
+var emScrollEl = document.getElementById("emergencyScroll");
+if (emScrollEl) {
+  emScrollEl.addEventListener("scroll", function () {
+    if (ctx.state.emTutorial) ctx.ui.layoutEmTutorial(false);
+  }, { passive: true });
+}
 document.getElementById("menuTutorialReplayBtn").addEventListener("click", function () {
   ctx.audio.ensureAudio(true);
   /* 再体験もプロローグ紙芝居→出発前タップ待ち→バトル（名前登録は
@@ -8545,10 +8907,15 @@ document.getElementById("devRank10Btn").addEventListener("click", function () {
  ["devReplayPtmBtn", function () {
     ctx.ui.startPtmTutorialReplay();
   }],
- ["devReplayEmergencyIntroBtn", function () {
-    ctx.ui.startStoryReplay("emergencyIntro");
+ ["devReplayEmergencyFullBtn", function () {
+    ctx.ui.devReplayEmergencyFullFlow();
+  }],
+ ["devReplayEmergencyRepeatBtn", function () {
+    ctx.ui.devReplayEmergencyRepeatFlow();
   }]].forEach(function (pair) {
-  document.getElementById(pair[0]).addEventListener("click", function () {
+  var el = document.getElementById(pair[0]);
+  if (!el) return;
+  el.addEventListener("click", function () {
     if (ctx.ui.devReplayBlocked()) return;
     pair[1]();
   });
