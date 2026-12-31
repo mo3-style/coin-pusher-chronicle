@@ -2171,9 +2171,9 @@ ctx.ui.RECOMMEND_GIMMICK = {
   3: ["magnet", "magmaCool", "miniShake", "sumiHide"],
   4: ["phantomWall", "frostBreak", "moonVeil", "slip", "snowRoll"],
   5: ["leafHeal", "rootWall", "podPeck", "worldTree", "sporeGuard"],
-  6: ["goldenRoll", "thornGuard", "sandDig", "kingSandstorm", "wall"],
+  6: ["goldenRoll", "chaosShower", "thornGuard", "sandDig", "kingSandstorm", "wall"],
   7: ["tailwind", "spark", "thunderHeart", "heavenThunder", "wall"],
-  8: ["wall", "phantomWall", "leftWall", "rightWall", "stoneGuard", "shadowStitch"]
+  8: ["miniEclipse", "chaosShower", "wall", "phantomWall", "leftWall", "rightWall", "stoneGuard", "shadowStitch"]
 };
 ctx.ui.recommendScore = function recommendScore(mon, mode, area, selected) {
   var hp = ctx.save.effHp(mon), atk = ctx.save.effAtk(mon);

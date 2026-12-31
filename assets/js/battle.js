@@ -9487,9 +9487,10 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
   var sHeal = ctx.save.effHealRate(mon);
   var sDur = (awk && mon.awakenDuration) ? mon.awakenDuration
     : (mon.duration || 0);
-  if (fx === "wall") {            // 両壁：左右両方の期限を更新（10秒、覚醒11.5秒）
-    ctx.battle.extendBoardTimer("leftWallUntil", 10 + durB);
-    ctx.battle.extendBoardTimer("rightWallUntil", 10 + durB);
+  if (fx === "wall") {            // 両壁：左右両方の期限を更新（10.5秒、覚醒12秒）
+    var wallDur = sDur || (10.5 + durB);
+    ctx.battle.extendBoardTimer("leftWallUntil", wallDur);
+    ctx.battle.extendBoardTimer("rightWallUntil", wallDur);
     ctx.battle.wakeEdgeBodies(0);
   } else if (fx === "endPusher") { // 終焉衝：一番奥まで引き込んでから一気に貫く×2往復（Ver.-76）
     // プッシャー先端の黄金発光は、引き込みから2往復目の押し出し終わりまで続ける
@@ -9498,12 +9499,13 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
     else ctx.phys.state.pusherGlowUntil = performance.now() + ctx.phys.startEndPusher(awk ? 1.2 : 1);
     ctx.phys.state.shakeAmp = 0.05; ctx.phys.state.shakeUntil = performance.now() + 320;
     ctx.battle.floatOverCard(lane, "終焉衝！", "#b388ff");
-  } else if (fx === "godPusher") { // 神威衝：10秒、速さ2倍＋手前へ大きく出る
-    ctx.phys.state.godUntil = ctx.phys.state.simTime + 10 + durB;
+  } else if (fx === "godPusher") { // 神威衝：6.5秒（覚醒8秒）、速さ2倍＋手前へ大きく出る
+    var gpDur = sDur || (6.5 + durB);
+    ctx.phys.state.godUntil = ctx.phys.state.simTime + gpDur;
     /* Ver.-76：神威衝由来の期限を分離管理（天雷降臨は godUntil
        のみ更新）。終焉衝の同時発動高速化はこの期限で判定する */
-    ctx.phys.state.godPusherUntil = ctx.phys.state.simTime + 10 + durB;
-    ctx.phys.state.pusherGlowUntil = performance.now() + (10 + durB) * 1000;
+    ctx.phys.state.godPusherUntil = ctx.phys.state.simTime + gpDur;
+    ctx.phys.state.pusherGlowUntil = performance.now() + gpDur * 1000;
     ctx.phys.state.shakeAmp = 0.04; ctx.phys.state.shakeUntil = performance.now() + 320;
     ctx.battle.floatOverCard(lane, "神威衝！", "#ffe082");
   } else if (fx === "taipan") {    // 台パン：1回きりの一撃衝撃（持続なし）
@@ -9558,11 +9560,11 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
     ctx.battle.treasurePon(awk);
     ctx.battle.floatOverCard(lane, "お宝ポン！", "#7df9ff");
     ctx.battle.rainSkillCoins(lane, sCoins);
-  } else if (fx === "leftWall") { // 左壁：12秒（覚醒14秒）＋コイン3枚（覚醒5枚）
+  } else if (fx === "leftWall") { // 左壁：9秒（覚醒10.5秒・コインなし）
     ctx.battle.extendBoardTimer("leftWallUntil", awk ? mon.awakenDuration : mon.duration);
     ctx.battle.wakeEdgeBodies(-1);
     ctx.battle.floatOverCard(lane, "左壁！", "#69f0ae");
-    ctx.battle.rainSkillCoins(lane, sCoins);
+    if (sCoins > 0) ctx.battle.rainSkillCoins(lane, sCoins);
   } else if (fx === "magnet") { // 獄炎引力：マグマ一掃→炎コアへ集めて一体塊で押し出す（1個3枚、覚醒は範囲・上限拡大＋5枚）
     ctx.battle.magnetPull(awk, lane);
     ctx.battle.floatOverCard(lane, "獄炎引力！", "#ff8a65");
@@ -9692,11 +9694,16 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
     ctx.battle.extendBoardTimer("allLaneUntil", sDur);
     ctx.battle.floatOverCard(lane, "世界樹の恵み！", "#a5d6a7");
     ctx.battle.rainSkillCoins(lane, sCoins);
-  } else if (fx === "goldenRoll") { // スカラベウス：スカラベ解除＋お宝寄せ
-    ctx.battle.convertGimmickKind(lane, "scarab",
-      awk ? mon.awakenConvertCoins : mon.convertCoins);
+  } else if (fx === "goldenRoll") { // スカラベウス：流砂の渦即解除＋お宝寄せ（黄金の宝玉含む・非消去）＋コイン2枚（覚醒4枚）
+    if (ctx.state.area56State && ctx.state.area56State.quicksandRemain > 0) {
+      ctx.state.area56State.quicksandRemain = 0;
+      document.body.classList.remove("sand-active", "sand-quicksand");
+      ctx.battle.hideGimmickSign();
+      ctx.battle.area56Toast("🏜 流砂の渦を解除！", "sand", 1800);
+    }
     ctx.battle.treasurePon(awk);
     ctx.battle.floatOverCard(lane, "黄金転がし！", "#ffe082");
+    if (sCoins > 0) ctx.battle.rainSkillCoins(lane, sCoins);
   } else if (fx === "hourglassCurse") { // アヌビオン：カウント+3＋被ダメ1.3倍
     ctx.battle.delayAllEnemies(3 + delayB);
     ctx.state.takenDebuffRemain = sDur;
@@ -9762,24 +9769,33 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
     ctx.state.takenDebuffMult = 1.5;
     ctx.battle.floatOverCard(lane, "ダークオーダー！", "#ce93d8");
     ctx.battle.rainSkillCoins(lane, sCoins);
-  } else if (fx === "chaosShower") { // カオスウィッチ：オーブ・スカラベ解除＋コイン
-    ctx.battle.convertGimmickKind(lane, "orbScarab",
-      awk ? mon.awakenConvertCoins : mon.convertCoins);
+  } else if (fx === "chaosShower") { // カオスウィッチ：暗黒の引力／流砂の渦を即解除（isTreasureOrb非干渉）＋コイン7枚（覚醒9枚）
+    if (ctx.state.area78State && ctx.state.area78State.magnetRemain > 0) {
+      ctx.state.area78State.magnetRemain = 0;
+      ctx.state.area78State.magnetBlocked = false;
+      ctx.battle.syncGravityFx();
+      if (ctx.phys.darkMagnetGroup) ctx.phys.darkMagnetGroup.visible = false;
+      ctx.battle.hideGimmickSign();
+      ctx.battle.area78Toast("🌌 暗黒の引力を解除！", "gravity", 1800);
+    }
+    if (ctx.state.area56State && ctx.state.area56State.quicksandRemain > 0) {
+      ctx.state.area56State.quicksandRemain = 0;
+      document.body.classList.remove("sand-active", "sand-quicksand");
+      ctx.battle.hideGimmickSign();
+      ctx.battle.area56Toast("🏜 流砂の渦を解除！", "sand", 1800);
+    }
     ctx.battle.floatOverCard(lane, "カオスシャワー！", "#ff8a80");
     ctx.battle.rainSkillCoins(lane, sCoins);
-  } else if (fx === "miniEclipse") { // エクリプティ：オーブ解除＋浄化ダメージ＋大波動＋コイン
-    var orbN = ctx.battle.convertGimmickKind(lane, "orbScarab",
-      awk ? mon.awakenConvertCoins : mon.convertCoins);
-    if (orbN > 0) { // 解除した分だけ敵全体へ浄化ダメージ（固定値）
-      var purifyDmg = (awk ? 900 : 650) * orbN;
-      for (var pdi = 0; pdi < 3; pdi++) {
-        if (ctx.state.enemies[pdi] && ctx.state.enemies[pdi].alive) {
-          ctx.battle.hitEnemy(pdi, lane, purifyDmg, {});
-        }
-      }
-      ctx.battle.floatOverCard(lane, "浄化" + purifyDmg + "ダメージ", "#d8b4ff");
+  } else if (fx === "miniEclipse") { // エクリプティ：暗黒の引力即解除（isTreasureOrb非干渉）＋中波動＋コイン4枚（覚醒6枚）
+    if (ctx.state.area78State && ctx.state.area78State.magnetRemain > 0) {
+      ctx.state.area78State.magnetRemain = 0;
+      ctx.state.area78State.magnetBlocked = false;
+      ctx.battle.syncGravityFx();
+      if (ctx.phys.darkMagnetGroup) ctx.phys.darkMagnetGroup.visible = false;
+      ctx.battle.hideGimmickSign();
+      ctx.battle.area78Toast("🌌 暗黒の引力を解除！", "gravity", 1800);
     }
-    ctx.battle.anchorWave(awk ? 1.45 : 1.15);
+    ctx.battle.anchorWave(awk ? 1.05 : 0.85);
     ctx.battle.floatOverCard(lane, "ミニ・エクリプス！", "#b388ff");
     ctx.battle.rainSkillCoins(lane, sCoins);
   } else if (fx === "eclipseEnd") { // エクリプスドラグ：大押し出し＋カウント+3＋2倍
