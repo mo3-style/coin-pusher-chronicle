@@ -1155,6 +1155,7 @@ function clearPusherSkills() {
   state.rootSurgeFx.active = false; state.rootSurgeFx.phase = 0; state.rootSurgeFx.pulse = 0; state.rootSurgeFx.relief = false;
   state.quicksandFx.active = false; state.quicksandFx.phase = 0; state.quicksandFx.pulse = 0;
   state.darkMagnetFx.active = false; state.darkMagnetFx.side = -1; state.darkMagnetFx.blocked = false; state.darkMagnetFx.phase = 0;
+  clearDarkMagnetClamped();
   platformTopEnv.muScaleZ = 1.90; // 一掃用に弱めた上面摩擦を通常へ戻す
   syncWallVisuals(); // 可動壁・幻影壁メッシュと物理コライダーを即時収納同期
 }
@@ -1476,6 +1477,19 @@ function contactMu(a, b, env, ny, tx, ty, tz) {
   var fz = (env && env.pusherTop) ? seaScale
     : Math.max(0.20, state.freezeMuScale * slipScale * seaScale *
         (state.vineMuScale || 1));
+  /* エリア8「暗黒の引力」発動中（物理壁非ブロック時）の対象2列盤面コインのみ
+     一時摩擦0（確定物理値 P.friction = 1.10 は完全不変・プッシャー上面は除外） */
+  if (!(env && env.pusherTop) && state.darkMagnetFx && state.darkMagnetFx.active &&
+      !state.darkMagnetFx.blocked) {
+    var dmSide = state.darkMagnetFx.side >= 0 ? 1 : -1;
+    var aInMag = a && a.kind === "coin" && !a.counted && !a.sideFallen &&
+      !a.dropping && !a.shelfDrop &&
+      (dmSide < 0 ? a.p[0] <= -0.55 : a.p[0] >= 0.55);
+    var bInMag = b && b.kind === "coin" && !b.counted && !b.sideFallen &&
+      !b.dropping && !b.shelfDrop &&
+      (dmSide < 0 ? b.p[0] <= -0.55 : b.p[0] >= 0.55);
+    if (aInMag || bInMag) return 0;
+  }
   /* スキルBOX単体の低摩擦化：コイン・床との摩擦を大幅に下げ、
      押し出し圧でズルズル前へ滑るようにする（防波堤化の解消。
      銀コイン同士・ボム等の摩擦は従来通り） */
@@ -1839,7 +1853,7 @@ function generateContacts() {
   for (i = 0; i < bodies.length; i++) {
     a = bodies[i];
     if (a.counted) continue; // Ver.-95：ゴーストは台・受け皿とも接触しない
-    if (a.dropping || a.shelfDrop || (a.magnetMember || a.ponHop)) continue; // 落下中・磁力吸着中は接触を作らない
+    if (a.dropping || a.shelfDrop || (a.magnetMember || a.ponHop) || a.magnetClamped) continue; // 落下中・磁力吸着中・暗黒引力へばりつき中は接触を作らない
     if (a.asleep) {
       if (a.sideFallen) continue; // 横落ちして着地したコインは回収までそのまま
       // プッシャーの動きで起こすのは、プッシャーの上に乗っているものと、
@@ -1994,7 +2008,8 @@ function processPair(i, j) {
   var a = bodies[i], b = bodies[j];
   if (a.counted || b.counted) return; // Ver.-95：ゴーストは押し合いも支えもしない
   if (a.dropping || b.dropping || a.shelfDrop || b.shelfDrop ||
-      (a.magnetMember || a.ponHop) || (b.magnetMember || b.ponHop)) return; // 落下中・磁力吸着中は押し合いもしない
+      (a.magnetMember || a.ponHop) || (b.magnetMember || b.ponHop) ||
+      a.magnetClamped || b.magnetClamped) return; // 落下中・磁力吸着中・暗黒引力へばりつき中は押し合いもしない
   var ddx=a.p[0]-b.p[0], ddy=a.p[1]-b.p[1], ddz=a.p[2]-b.p[2];
   var dist2 = ddx*ddx+ddy*ddy+ddz*ddz;
   var rr = a.boundR + b.boundR;
@@ -2551,9 +2566,14 @@ function sideObstructed(b, sgn) {
   return false;
 }
 function updateSideDropTriggers() {
+  var dm = state.darkMagnetFx;
+  var dmActive = !!(dm && dm.active && !dm.blocked);
+  var dmSide = dmActive ? (dm.side >= 0 ? 1 : -1) : 0;
   for (var i = 0; i < bodies.length; i++) {
     var b = bodies[i];
-    if (b.kind !== "coin" || b.dropping || b.shelfDrop || b.asleep || b.counted || (b.magnetMember || b.ponHop)) continue;
+    if (b.kind !== "coin" || b.dropping || b.shelfDrop || b.asleep || b.counted || (b.magnetMember || b.ponHop) || b.magnetClamped) continue;
+    if (dmActive && (dmSide < 0 ? b.p[0] <= -0.55 : b.p[0] >= 0.55) &&
+        b.p[2] > SLOPE_Z1 && b.p[2] <= 1.15) continue; // 暗黒の引力吸引中は吸着ラインまでそのまま飛ばす
     if (state.simTime < b.taipanFlyUntil) continue; // 放物線の途中では横落ち扱いにしない
     if (Math.abs(coinAxisY(b)) <= 0.82) continue; // 平らに乗っていたコインだけ
     if (b.p[2] < SLOPE_Z1 + 0.03 || b.p[2] > FLOOR_FRONT - 0.05) continue; // 45度バンクより手前の下の台の横だけ（奥・両脇はバンクが塞ぐ）
@@ -2667,6 +2687,59 @@ function advanceShelfDrop(b, dt) {
   }
 }
 
+/* エリア8「暗黒の引力」：盤面外（|x|>2.75）かつ実カメラ投影フレーム内際の空間吸着ライン */
+var DARK_MAGNET_CLAMP_X = 3.08;
+function releaseDarkMagnetClamped() {
+  for (var i = 0; i < bodies.length; i++) {
+    var b = bodies[i];
+    if (b.magnetClamped && !(b.magnetReleaseDelay > 0)) {
+      b.magnetReleaseDelay = 0.001 + Math.random() * 0.349;
+    }
+  }
+}
+function clearDarkMagnetClamped() {
+  for (var i = 0; i < bodies.length; i++) {
+    var b = bodies[i];
+    if (b.magnetClamped || b.magnetReleaseDelay > 0) {
+      b.magnetClamped = 0;
+      b.magnetReleaseDelay = 0;
+      b.asleep = false;
+      b.sleepT = 0;
+    }
+  }
+}
+function updateDarkMagnetCling(dt) {
+  for (var i = 0; i < bodies.length; i++) {
+    var b = bodies[i];
+    if (!b.magnetClamped) continue;
+    if (b.magnetReleaseDelay > 0) {
+      b.magnetReleaseDelay -= dt;
+      if (b.magnetReleaseDelay <= 0) {
+        var relSide = b.magnetClamped > 0 ? 1 : -1;
+        b.magnetClamped = 0;
+        b.magnetReleaseDelay = 0;
+        b.v[0] = 0; b.v[1] = -0.3; b.v[2] = 0;
+        b.w[0] = 0; b.w[1] = 0; b.w[2] = 0;
+        b.asleep = false; b.sleepT = 0;
+        b.shelfDrop = 0;
+        b.sideFallen = true;
+        b.dropKind = relSide > 0 ? "sideR" : "sideL";
+        b.removeAt = performance.now() + 900;
+        continue;
+      }
+    }
+    var side = b.magnetClamped > 0 ? 1 : -1;
+    var jigX = Math.sin(state.simTime * 34 + b.id * 1.7) * 0.024;
+    var jigY = Math.cos(state.simTime * 29 + b.id * 2.3) * 0.020;
+    b.p[0] = side * (DARK_MAGNET_CLAMP_X + (b.magnetOffX || 0)) + jigX;
+    b.p[1] = (b.magnetHoldY || 0.35) + jigY;
+    b.p[2] = b.magnetHoldZ;
+    b.v[0] = 0; b.v[1] = 0; b.v[2] = 0;
+    b.w[0] = 0; b.w[1] = 0; b.w[2] = 0;
+    approachQuat(b, qFromAxisAngle(0, 0, 1, side * 1.18), dt, 18);
+  }
+}
+
 function stepPhysics(dt) {
   state.simTime += dt;
   simStep++;
@@ -2674,6 +2747,7 @@ function stepPhysics(dt) {
   updatePusher(dt);
   updateMagnetCore(dt); // 磁力コアの吸着・一体プッシュ・解除（simTime基準）
   updatePonHops(); // お宝ポン！跳躍（simTime基準）
+  updateDarkMagnetCling(dt); // エリア8 暗黒の引力：空間へばりつき保持＆ランダム遅延落下
   if (hooks.battleInserted) releaseUpperGuard(); // 1枚目の投入で通常物理へ
   pinInitialUpper(); // 無操作中は上段初期コインをプッシャーと一体往復させる
   updateShelfDropTriggers();
@@ -2690,7 +2764,7 @@ function stepPhysics(dt) {
     b = bodies[i];
     b.pv[0]=0; b.pv[1]=0; b.pv[2]=0; b.pw[0]=0; b.pw[1]=0; b.pw[2]=0;
     if (b.counted) continue; // Ver.-95：ゴーストは重力・慣性も受けず物理位置を凍結（見た目落下はsyncMeshes）
-    if ((b.magnetMember || b.ponHop)) continue; // 磁力吸着中は個別物理を止め、コアに相対固定
+    if ((b.magnetMember || b.ponHop) || b.magnetClamped) continue; // 磁力吸着・暗黒引力へばりつき中は個別物理を止める
     if (b.initialUpper && upperGuardActive()) { updateInvIWorld(b); continue; } // ガード中は重力・慣性を効かせない
     // 盤面一掃の押し出し中は眠った残存物も起こして加速補正を効かせる
     if (b.asleep && state.sweepState && state.sweepState.phase === "thrust" &&
@@ -2765,7 +2839,7 @@ function stepPhysics(dt) {
     b = bodies[i];
     if (b.counted) continue; // Ver.-95：ゴーストは位置・姿勢・スリープ判定とも凍結
     if (b.initialUpper && upperGuardActive()) continue; // 位置はプッシャーと一体（pinInitialUpper）
-    if ((b.magnetMember || b.ponHop)) continue; // 位置は磁力コアと一体（pinMagnetMembers）
+    if ((b.magnetMember || b.ponHop) || b.magnetClamped) continue; // 位置は磁力コアまたは暗黒引力吸着ラインに固定
     if (b.asleep) continue;
     /* Ver.-53 ボールの横暴走抑制：支えられている間だけ、横速度へ
        専用減衰（1.55/秒）＋穏やかな上限1.10を掛ける。横傾斜や斜め
@@ -2884,6 +2958,28 @@ function stepPhysics(dt) {
     b.p[0] += (b.v[0]+b.pv[0])*dt;
     b.p[1] += (b.v[1]+b.pv[1])*dt;
     b.p[2] += (b.v[2]+b.pv[2])*dt;
+    /* エリア8「暗黒の引力」フェーズ1→2：吸着ライン到達で空間へばりつき保持へ移行 */
+    var dmFx = state.darkMagnetFx;
+    if (dmFx && dmFx.active && !dmFx.blocked &&
+        b.kind === "coin" && !b.counted && !b.sideFallen &&
+        !b.dropping && !b.shelfDrop && !b.magnetClamped &&
+        b.p[2] > SLOPE_Z1 && b.p[2] <= 1.15) {
+      var dmS = dmFx.side >= 0 ? 1 : -1;
+      if (dmS * b.p[0] >= DARK_MAGNET_CLAMP_X - 0.06) {
+        b.magnetClamped = dmS;
+        b.magnetReleaseDelay = 0;
+        b.magnetOffX = ((b.id % 5) - 2) * 0.024;
+        b.magnetHoldY = Math.max(0.24, Math.min(0.95, b.p[1] + ((b.id % 3) * 0.07)));
+        b.magnetHoldZ = Math.max(SLOPE_Z1 + 0.05, Math.min(1.15, b.p[2]));
+        b.p[0] = dmS * (DARK_MAGNET_CLAMP_X + b.magnetOffX);
+        b.p[1] = b.magnetHoldY;
+        b.p[2] = b.magnetHoldZ;
+        b.v[0] = 0; b.v[1] = 0; b.v[2] = 0;
+        b.w[0] = 0; b.w[1] = 0; b.w[2] = 0;
+        b.asleep = false; b.sleepT = 0;
+        continue;
+      }
+    }
     // クォータニオン積分（回転も疑似角速度込み）
     var wx=b.w[0], wy=b.w[1], wz=b.w[2];
     var tx=wx+b.pw[0], ty=wy+b.pw[1], tz=wz+b.pw[2];
@@ -5922,6 +6018,10 @@ return {
     quicksandGroup: quicksandGroup,
     skyGaleGroup: skyGaleGroup,
     darkMagnetGroup: darkMagnetGroup,
+    DARK_MAGNET_CLAMP_X: DARK_MAGNET_CLAMP_X,
+    releaseDarkMagnetClamped: releaseDarkMagnetClamped,
+    clearDarkMagnetClamped: clearDarkMagnetClamped,
+    contactMu: contactMu,
     coinFaceTex: coinFaceTex,
     coinSideTex: coinSideTex,
     coinMats: coinMats,
