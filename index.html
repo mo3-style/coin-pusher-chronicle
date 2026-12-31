@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-114" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-115" />
 </head>
 <body>
 <div id="app">
@@ -973,11 +973,11 @@
     </div>
     <div class="ts-logo-wrap">
       <img draggable="false" class="ts-logo" id="titleLogo"
-        src="assets/title/logo_title.webp?v=2026-12-31-114"
+        src="assets/title/logo_title.webp?v=2026-12-31-115"
         alt="COIN PUSHER CHRONICLE" decoding="async">
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-31-114）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-31-115）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1491,7 +1491,15 @@
         </div>
       </details>
       <details class="help-cat">
-        <summary>6. スリープ途中保存と復帰</summary>
+        <summary>6. 緊急ミッション＆翠龍貨交換所</summary>
+        <div class="help-body">
+          <p><b>緊急ミッション</b>は<b>エリア8初級をクリア</b>すると初回確定で発生し、以降は通常クエストクリア時に確率（天井あり）で発生する本物の古龍との大ボス戦です（同時発生は1体まで）。発生中はホームの専用バナーから<b>作戦画面</b>を開けます。</p>
+          <p>バトルは<b>先生3隊（コレット隊・アレス隊・ミラ隊）＋あなた</b>の<b>計4回リレー</b>で進行します。作戦画面では、控えや重複所持のモンスターを3隊（各5枠・最大15枠）へ預けて戦力を強化できます。あなたのメインパーティ用の1体目は自動で保護され、各隊の狙い部位（左腕・右腕・本体）も指定できます。</p>
+          <p>古龍は<b>左腕・右腕・本体</b>の部位を持ち、腕を破壊すると有利に攻められます。討伐すると討伐報酬の<b>翠龍貨</b>（部位破壊ボーナスあり）と、各Lv初回討伐限定の<b>龍玉</b>を獲得できます。集めた翠龍貨は作戦画面の<b>翠龍貨交換所</b>で強力な仲間や引換券と交換できます。</p>
+        </div>
+      </details>
+      <details class="help-cat">
+        <summary>7. スリープ途中保存と復帰</summary>
         <div class="help-body">
           <p>通常クエストのバトル中に画面を消したりアプリを切り替えると、その時点の状態（盤面・敵・HP・スキルストック・保持中の珠など）が<b>自動で保存</b>されます。戻ってきた時に出る「つづきから再開」で<b>再開する</b>を押すまで、敵もタイマーも一切進みません。「最初から」「破棄して戻る」も選べます。</p>
           <p>クリア・ゲームオーバー・ミッション選択へ戻る・メニューから「中断して戻る」を選ぶと途中保存は消去され、古い続きは出ません。</p>
@@ -1550,6 +1558,7 @@
         <button id="devReplayArea4Btn" class="menu-wide-btn" type="button" disabled>エリア4上級クリア紙芝居（2枚）再生</button>
         <button id="devReplayEndingBtn" class="menu-wide-btn" type="button" disabled>第一章エンディング紙芝居（3枚）再生</button>
         <button id="devReplayPtmBtn" class="menu-wide-btn" type="button" disabled>古龍の塔チュートリアル再体験（RANK 10／仮RANK 10時のみ）</button>
+        <button id="devReplayEmergencyIntroBtn" class="menu-wide-btn" type="button" disabled>緊急ミッション導入紙芝居（4枚）再生</button>
         <p id="devReplayStatus" class="menu-note" aria-live="polite">再生専用です。既読フラグ・報酬・セーブは一切書き換えず、終了後はホームへ戻ります（バトル／古龍の塔ラン／他ガイド中は無効）</p>
       </div>
       <div class="opt-section" aria-label="Ver.1.2 Phase 1 基盤確認">
@@ -1935,12 +1944,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-31-114" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-31-114" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-31-114" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-31-114" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-31-114" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-31-114" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-31-115" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -2732,6 +2741,10 @@ ctx.save.initialSaveData = function initialSaveData() {
               既存セーブ未定義時もfalseで、castle_upperクリア済みなら
               ホーム／クエスト復帰時に1回だけ自動再生する */
            ch1EndingDone: false,
+           /* 緊急ミッション導入紙芝居（Ver.1.2 Phase 2D）：未視聴false。
+              既存セーブ未定義時もfalseで、緊急発生済みならホーム到達時に
+              1回だけ自動再生する（紙芝居・PTMより後順位） */
+           emergencyIntroDone: false,
            awakeningCrystals: 0, ptmSubParties: null,
            /* 共通相棒プロフィール（Ver.1.2 Phase 1）：空文字＝
               デフォルト使用。colette は locked で常時空固定 */
@@ -2894,6 +2907,7 @@ ctx.save.sanitizeSaveData = function sanitizeSaveData(raw) {
   data.area4ClearStoryDone = raw.area4ClearStoryDone === true;
   data.area4RainbowGiftClaimed = raw.area4RainbowGiftClaimed === true;
   data.ch1EndingDone = raw.ch1EndingDone === true;
+  data.emergencyIntroDone = raw.emergencyIntroDone === true;
   data.awakeningCrystals = Math.max(0,
     Math.floor(raw.awakeningCrystals) || 0, data.awakeningMaterials);
   data.awakeningMaterials = data.awakeningCrystals;
@@ -4218,7 +4232,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-31-114";
+  var VERSION = "2026-12-31-115";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は

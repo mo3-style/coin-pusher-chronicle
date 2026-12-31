@@ -913,7 +913,6 @@ function clearBgmDiag(msg) {
     " target=" + currentBgmId;
   clearBgmDiagLog.push(line);
   if (clearBgmDiagLog.length > 20) clearBgmDiagLog.shift();
-  try { console.log(line); } catch (e) {}
 }
 function unlockClearBgm() {
   var name = BGM_ASSET.clear;

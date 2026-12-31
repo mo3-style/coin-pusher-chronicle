@@ -1847,10 +1847,12 @@ ctx.battle.chargeTimeActive = function chargeTimeActive() {
 ctx.battle.syncLightningFx = function syncLightningFx() {
   var st = ctx.state.area78State;
   var active = !!(ctx.battle.normalArea58Number() === 7 && st && st.galeRemain > 0);
+  var attackLocked = typeof ctx.battle.enemyAttackLockActive === "function" &&
+    ctx.battle.enemyAttackLockActive();
   var dir = st && st.galeDir < 0 ? -1 : 1;
-  ctx.phys.state.skyGaleActive = active;
+  ctx.phys.state.skyGaleActive = active && !attackLocked;
   ctx.phys.state.skyGaleDir = dir;
-  ctx.phys.state.skyGaleDrift = active ? (st.galeDrift || 0.92) : 0;
+  ctx.phys.state.skyGaleDrift = (active && !attackLocked) ? (st.galeDrift || 0.92) : 0;
   document.body.classList.toggle("gale-active", active);
   document.body.classList.toggle("gale-dir-right", active && dir > 0);
   document.body.classList.toggle("gale-dir-left", active && dir < 0);
@@ -1957,9 +1959,30 @@ ctx.battle.updateGravityGimmick = function updateGravityGimmick(gdt, attackLocke
   }
 };
 
-/* 敵カウント0スキルカットイン終了時の新ギミック起動ディスパッチャ */
+/* 敵カウント0スキルカットイン後の予約ギミックを、全敵攻撃完了＆ロック解除時に1回だけ起動する（案A） */
+ctx.battle.flushPendingArea58Gimmick = function flushPendingArea58Gimmick() {
+  var pg = ctx.state.pendingArea58Gimmick;
+  if (!pg) return false;
+  if (typeof ctx.battle.enemyAttackLockActive === "function" &&
+      ctx.battle.enemyAttackLockActive()) return false;
+  ctx.state.pendingArea58Gimmick = null;
+  if (pg.gen !== ctx.state.battleGeneration || pg.wave !== ctx.state.wave) return false;
+  if (ctx.state.battleOver || ctx.state.finishPhase > 0 || ctx.state.waveTransition ||
+      ctx.state.screen !== "battle") return false;
+  if (ctx.ptm && typeof ctx.ptm.isInBattle === "function" && ctx.ptm.isInBattle()) return false;
+  if (typeof ctx.battle.raidActive === "function" && ctx.battle.raidActive()) return false;
+  if (ctx.battle.normalArea58Number() !== pg.area) return false;
+  var leader = ctx.state.enemies[pg.leaderIdx];
+  if (!leader || !leader.alive || !leader.isWaveLeader) return false;
+  return ctx.battle.triggerArea58Gimmick(pg.area, pg.leaderIdx);
+};
+
+/* 敵カウント0スキル新ギミック起動ディスパッチャ */
 ctx.battle.triggerArea58Gimmick = function triggerArea58Gimmick(area, leaderIdx) {
   if (ctx.battle.normalArea58Number() !== area) return false;
+  if (typeof ctx.state.enemyAtkClock === "number") {
+    ctx.state.gimmickLastClock = ctx.state.enemyAtkClock;
+  }
   var leader = ctx.state.enemies[leaderIdx];
   var p = ctx.battle.area58Params(area, leader);
   if (area === 5) {
@@ -3499,6 +3522,7 @@ ctx.battle.resetBattleSystems = function resetBattleSystems() {
   ctx.state.atkBuffRemain = 0; ctx.state.takenDebuffRemain = 0; ctx.state.barrierActive = false; ctx.state.guardRemain = 0;
   ctx.state.atkBuffMult = 1.3; ctx.state.takenDebuffMult = 1.5; ctx.state.guardRate = 0.65;
   ctx.state.moonVeilRemain = 0;
+  ctx.state.pendingArea58Gimmick = null;
   ctx.state.laneAtkCount = [0,0,0,0,0];
   ctx.battle.hideHitCombo();
   if (ctx.state.comboBarFillEl) ctx.state.comboBarFillEl.style.width = "0%";
@@ -4053,6 +4077,7 @@ ctx.battle.clearAllBattleTimersForExit = function clearAllBattleTimersForExit() 
   ctx.battle.clearTreasurePop();
   ctx.battle.cancelCutin();
   if (typeof ctx.battle.cancelEnemyCutin === "function") ctx.battle.cancelEnemyCutin();
+  ctx.state.pendingArea58Gimmick = null;
   ctx.battle.cancelCoinRain();
   clearTimeout(ctx.state.comboResetTimer);
   clearTimeout(ctx.state.comboTimer);
@@ -6068,6 +6093,7 @@ window.addEventListener("resize", function () {
 ctx.battle.resetBattle = function resetBattle(keepBgm) {
   ctx.battle.endRound(); // 新バトルは開幕配置完了まで計上しない（未消化攻撃も破棄）
   if (typeof ctx.battle.cancelEnemyCutin === "function") ctx.battle.cancelEnemyCutin();
+  ctx.state.pendingArea58Gimmick = null;
   ctx.battle.clearTreasurePop(); // お宝発見ポップを残さない
   ctx.state.battleGeneration++;
   ctx.battle.cancelAllEnemyAttacks(); // 攻撃モーション・飛翔弾・残像を即破棄（投入ロックも解除）
@@ -6811,6 +6837,9 @@ ctx.battle.killEnemy = function killEnemy(idx) {
       typeof ctx.battle.cancelEnemyCutin === "function") {
     ctx.battle.cancelEnemyCutin(); // 同フレーム撃破時は勝利優先で敵カットイン・ギミック・攻撃を即破棄
   }
+  if (ctx.state.pendingArea58Gimmick && ctx.state.pendingArea58Gimmick.leaderIdx === idx) {
+    ctx.state.pendingArea58Gimmick = null; // 攻撃中のリーダー撃破時は予約ギミックも即破棄
+  }
   /* 着弾前に倒し切ったら進行中の攻撃モーション・飛翔弾・着弾予定を
      即座にキャンセルし、ダメージを受けずに済む（爽快感の核） */
   ctx.battle.cancelEnemyAttack(idx);
@@ -6885,6 +6914,7 @@ ctx.battle.killEnemy = function killEnemy(idx) {
 ctx.battle.beginWaveClear = function beginWaveClear(lastIdx) {
   if (ctx.state.waveTransition || ctx.state.finishPhase > 0 || ctx.state.battleOver) return;
   if (typeof ctx.battle.cancelEnemyCutin === "function") ctx.battle.cancelEnemyCutin();
+  ctx.state.pendingArea58Gimmick = null;
   /* Ver.-85／-86大ボス戦1ラウンド完結（pvRaidActive限定）：
      通常敵の次WAVE（ROUND 2）や同WAVE通常構成へは再開させず、
      EMERGENCY CLEAR!!＋長尺ファンファーレの余韻の後、大ボス
@@ -7919,6 +7949,9 @@ ctx.battle.finishEnemyAttack = function finishEnemyAttack(idx) {
   ctx.battle.updateEnemyUi(idx);
   if (ctx.battle.raidActive()) ctx.battle.pvSyncRaidHud();
   ctx.battle.syncAttackLockUI();
+  if (typeof ctx.battle.flushPendingArea58Gimmick === "function") {
+    ctx.battle.flushPendingArea58Gimmick();
+  }
 };
 
 ctx.battle.cancelEnemyAttack = function cancelEnemyAttack(idx) {
@@ -7931,6 +7964,9 @@ ctx.battle.cancelEnemyAttack = function cancelEnemyAttack(idx) {
   ctx.battle.updateEnemyUi(idx);
   if (ctx.battle.raidActive()) ctx.battle.pvSyncRaidHud();
   ctx.battle.syncAttackLockUI(); // 撃破キャンセル等で全攻撃が消えたら即ロック解除
+  if (typeof ctx.battle.flushPendingArea58Gimmick === "function") {
+    ctx.battle.flushPendingArea58Gimmick();
+  }
 };
 
 ctx.battle.cancelAllEnemyAttacks = function cancelAllEnemyAttacks() {
@@ -8916,6 +8952,7 @@ ctx.battle.cancelEnemyCutin = function cancelEnemyCutin() {
   ctx.state.enemyCutinAnims = [];
   ctx.state.enemyCutinActive = false;
   ctx.state.enemyCutinPending = null;
+  ctx.state.pendingArea58Gimmick = null;
   ctx.state.enemyCutinComboRemain = 0;
   ctx.state.menuEnemyCutinRemain = null;
   ctx.state.sleepEnemyCutinRemain = 0;
@@ -9063,11 +9100,25 @@ ctx.battle.endEnemyCutin = function endEnemyCutin(token) {
       ctx.state.screen !== "battle" || ctx.battle.normalArea58Number() !== pending.area) return;
   var leader = ctx.state.enemies[pending.leaderIdx];
   if (!leader || !leader.alive || !leader.isWaveLeader) return; // 同フレーム撃破時は勝利優先で破棄
-  ctx.battle.triggerArea58Gimmick(pending.area, pending.leaderIdx);
+  /* 案A（Ver.-115）：敵攻撃完了＆ロック解除後に満額スタートするため予約のみ行う */
+  ctx.state.pendingArea58Gimmick = {
+    area: pending.area,
+    leaderIdx: pending.leaderIdx,
+    leaderId: pending.leaderId || leader.id || null,
+    gen: ctx.state.battleGeneration,
+    wave: ctx.state.wave
+  };
+  var startedAny = false;
   pending.attackers.forEach(function (idx, n) {
     var ae = ctx.state.enemies[idx];
-    if (ae && ae.alive && !ae.isAttacking) ctx.battle.startEnemyAttack(idx, n);
+    if (ae && ae.alive && !ae.isAttacking) {
+      ctx.battle.startEnemyAttack(idx, n);
+      startedAny = true;
+    }
   });
+  if (!startedAny && typeof ctx.battle.flushPendingArea58Gimmick === "function") {
+    ctx.battle.flushPendingArea58Gimmick();
+  }
 };
 
 ctx.battle.triggerEnemyTurnZero = function triggerEnemyTurnZero(attackers) {
@@ -10288,6 +10339,11 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
       leaderId: ctx.state.enemyCutinPending.leaderId || null,
       attackers: (ctx.state.enemyCutinPending.attackers || []).slice()
     } : null,
+    pendingArea58Gimmick: ctx.state.pendingArea58Gimmick ? {
+      area: ctx.state.pendingArea58Gimmick.area,
+      leaderIdx: ctx.state.pendingArea58Gimmick.leaderIdx,
+      leaderId: ctx.state.pendingArea58Gimmick.leaderId || null
+    } : null,
     vineReliefRemain: ctx.phys.state.vineReliefUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.vineReliefUntil - ctx.phys.state.simTime) : -1,
     tailwindRemain: ctx.phys.state.tailwindUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.tailwindUntil - ctx.phys.state.simTime) : -1,
     tailwindPower: ctx.battle.sleepRound(ctx.state.tailwindPower || 0.55),
@@ -11162,7 +11218,8 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
     ctx.audio.skillSe(snap.cutinLane);
     ctx.battle.applySkillEffect(snap.cutinLane);
   }
-  /* 敵カウント0カットイン中のスリープ復元は演出をスキップして即ギミック＋攻撃遷移（安全正規化） */
+  /* 敵カウント0カットイン中／攻撃中予約のスリープ復元（Ver.-115 案A＋旧-114互換） */
+  ctx.state.pendingArea58Gimmick = null;
   if (!snap.pendingNextWave && snap.enemyCutinPending &&
       typeof snap.enemyCutinPending === "object" &&
       ctx.battle.normalArea58Number() === snap.enemyCutinPending.area) {
@@ -11170,11 +11227,42 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
     var eldr = ctx.state.enemies[ep.leaderIdx];
     if (eldr && eldr.alive && eldr.isWaveLeader &&
         !ctx.state.battleOver && ctx.state.finishPhase === 0 && !ctx.state.waveTransition) {
-      ctx.battle.triggerArea58Gimmick(ep.area, ep.leaderIdx);
+      ctx.state.pendingArea58Gimmick = {
+        area: ep.area,
+        leaderIdx: ep.leaderIdx,
+        leaderId: ep.leaderId || eldr.id || null,
+        gen: ctx.state.battleGeneration,
+        wave: ctx.state.wave
+      };
+      var restoredAnyAtk = false;
       (Array.isArray(ep.attackers) ? ep.attackers : []).forEach(function (idx, n) {
         var ae = ctx.state.enemies[idx];
-        if (ae && ae.alive && !ae.isAttacking) ctx.battle.startEnemyAttack(idx, n);
+        if (ae && ae.alive && !ae.isAttacking) {
+          ctx.battle.startEnemyAttack(idx, n);
+          restoredAnyAtk = true;
+        }
       });
+      if (!restoredAnyAtk && typeof ctx.battle.flushPendingArea58Gimmick === "function") {
+        ctx.battle.flushPendingArea58Gimmick();
+      }
+    }
+  } else if (!snap.pendingNextWave && snap.pendingArea58Gimmick &&
+      typeof snap.pendingArea58Gimmick === "object" &&
+      ctx.battle.normalArea58Number() === snap.pendingArea58Gimmick.area) {
+    var spg = snap.pendingArea58Gimmick;
+    var sldr = ctx.state.enemies[spg.leaderIdx];
+    if (sldr && sldr.alive && sldr.isWaveLeader &&
+        !ctx.state.battleOver && ctx.state.finishPhase === 0 && !ctx.state.waveTransition) {
+      ctx.state.pendingArea58Gimmick = {
+        area: spg.area,
+        leaderIdx: spg.leaderIdx,
+        leaderId: spg.leaderId || sldr.id || null,
+        gen: ctx.state.battleGeneration,
+        wave: ctx.state.wave
+      };
+      if (typeof ctx.battle.flushPendingArea58Gimmick === "function") {
+        ctx.battle.flushPendingArea58Gimmick();
+      }
     }
   }
   if (snap.pendingNextWave || snap.wasTransition) {
@@ -11496,6 +11584,7 @@ ctx.state.enemyCutinTimer = null;
 ctx.state.enemyCutinAnims = [];
 ctx.state.enemyCutinComboRemain = 0;
 ctx.state.enemyCutinPending = null;
+ctx.state.pendingArea58Gimmick = null;
 ctx.state.menuEnemyCutinRemain = null;
 ctx.state.sleepEnemyCutinRemain = 0;
 
