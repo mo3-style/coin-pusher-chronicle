@@ -107,7 +107,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-112" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-113" />
 </head>
 <body>
 <div id="app">
@@ -205,6 +205,7 @@
     <div id="sandFx" aria-hidden="true"></div>
     <div id="lightningFx" aria-hidden="true"><i class="lt-marker m0"></i><i class="lt-marker m1"></i><i class="lt-bolt b0"></i><i class="lt-bolt b1"></i></div>
     <div id="chargeFx" aria-hidden="true"></div>
+    <div id="galeFx" aria-hidden="true"></div>
     <div id="gravityFx" aria-hidden="true"></div>
     <div id="combo" aria-hidden="true"><div class="burst"></div><div class="combo-txt"><span id="comboNum">2</span> <span class="word">COMBO!</span> <span class="combo-pct" id="comboPct" style="display:none"></span></div><div class="combo-bar"><i id="comboBarFill"></i></div></div>
     <div id="holdMeter"><span id="holdLabel" class="outline"></span><div class="track"><div id="holdBar"></div></div></div>
@@ -711,10 +712,10 @@
           <button type="button" data-recommend-area="2"><b>エリア2｜蒼海の海賊船</b><small>ボム・波対策</small></button>
           <button type="button" data-recommend-area="3"><b>エリア3｜灼熱の溶岩神殿</b><small>マグマ・噴火対策</small></button>
           <button type="button" data-recommend-area="4"><b>エリア4｜月夜の雪原</b><small>凍結・雪崩対策</small></button>
-          <button type="button" data-recommend-area="5"><b>エリア5｜翠緑の古代樹海</b><small>ツタ・胞子対策</small></button>
-          <button type="button" data-recommend-area="6"><b>エリア6｜黄金の砂漠神殿</b><small>砂嵐・スカラベ対策</small></button>
-          <button type="button" data-recommend-area="7"><b>エリア7｜雷鳴の天空城</b><small>落雷・帯電対策</small></button>
-          <button type="button" data-recommend-area="8"><b>エリア8｜終焉の暗黒城</b><small>重力・暗黒オーブ対策</small></button>
+          <button type="button" data-recommend-area="5"><b>エリア5｜翠緑の古代樹海</b><small>根の突上げ対策</small></button>
+          <button type="button" data-recommend-area="6"><b>エリア6｜黄金の砂漠神殿</b><small>流砂・宝玉対策</small></button>
+          <button type="button" data-recommend-area="7"><b>エリア7｜雷鳴の天空城</b><small>突風・帯電対策</small></button>
+          <button type="button" data-recommend-area="8"><b>エリア8｜終焉の暗黒城</b><small>引力・壁対策</small></button>
         </div>
         <button type="button" data-recommend="firepower"><b>⚔️ 火力・古龍の塔速攻</b><small>押し出し・干渉・バフ／デバフ×実効ATK重視</small></button>
       </div>
@@ -972,11 +973,11 @@
     </div>
     <div class="ts-logo-wrap">
       <img draggable="false" class="ts-logo" id="titleLogo"
-        src="assets/title/logo_title.webp?v=2026-12-31-112"
+        src="assets/title/logo_title.webp?v=2026-12-31-113"
         alt="COIN PUSHER CHRONICLE" decoding="async">
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-31-112）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.2（2026-12-31-113）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1475,10 +1476,10 @@
           <p><b>エリア2「蒼海の海賊船」</b>：<b>時限ボム</b>は数秒で爆発してコインが左右へ吹き飛びます。手前へ落とせば解除できてスキルストック＋コイン5枚がもらえます。敵はHP半分でコインの半分、倒すと残りを落とします。<b>波のうねり</b>で周期的にコインが左右へ流れ、上級ボスはHP半分以下で<b>ENRAGED!!</b>（攻撃力とペース上昇）になります。</p>
           <p><b>エリア3「灼熱の溶岩神殿」</b>（推奨：水・光）：<b>マグマ玉</b>は熱いうちに手前へ落とすとMAGMA BURST!!で敵全体ダメージ＋ストック増。時間切れで黒曜石化すると盤面を塞ぎます。<b>噴火揺れ</b>は30秒サイクルで小刻み→大揺れ。上級ボスはHP半分以下で<b>OVERHEAT!!</b>になります。</p>
           <p><b>エリア4「月夜の雪原」</b>（推奨：火・光）：<b>凍結</b>中はコインがツルツル滑り、コイン6枚投入か台パン系スキルで<b>氷結クラッシュ</b>（敵全体固定ダメージ＋前方衝撃）。<b>満月</b>中は敵攻撃力1.5倍ですが撃破コイン1.3倍。中級・上級の<b>雪崩</b>は予兆のあと雪の波がコインとBOXを手前へ押し出します（両壁と合わせると大量回収）。上級ボスはHP半分以下で永続満月になります。</p>
-          <p><b>エリア5「翠緑の古代樹海」</b>（推奨：火・光）：<b>ツタの絡みつき</b>中は摩擦が上がって盤面が重く押しにくくなります（モスリンのリーフヒールで通常の滑りに戻ります）。<b>胞子ポッド</b>は手前へ落とすと弾けて敵全体ダメージ＋スキルストック+1、時間切れで破裂すると生存敵の攻撃カウントが2減ります。上級ボスはHP半分以下で<b>OVERGROWTH!!</b>（攻撃力アップ＆ツタ加速＆胞子ポッド追加）になります。</p>
-          <p><b>エリア6「黄金の砂漠神殿」</b>（推奨：水・闇）：<b>砂嵐</b>の横風でコインが左右どちらかへ流れます（壁・幻影壁が有効）。<b>呪いのスカラベ玉</b>は手前へ落とすと敵全体ダメージ＋ボーナス銀コイン3〜5枚、時間切れでは砂の渦で周囲のコインが吹き飛びます。上級ボスはHP半分以下で<b>SANDSTORM!!</b>（攻撃力アップ＆砂嵐の頻度アップ＆攻撃カウント上限14）になります。</p>
-          <p><b>エリア7「雷鳴の天空城」</b>（推奨：闇・水）：<b>落雷</b>は予告マーカーのレーンに落ちてコインを跳ね飛ばします。落雷直後の<b>帯電タイム</b>（約5秒）はスキルゲージが2倍溜まります。上級ボスはHP半分以下で<b>OVERDRIVE!!</b>（攻撃力アップ＆2箇所同時落雷）になります。</p>
-          <p><b>エリア8「終焉の暗黒城」</b>（推奨：光）：<b>重力異変</b>中は押し出しが鈍りますが、解除の反動で盤面全体が手前へ跳ねます。<b>暗黒オーブ</b>は手前へ落とすと浄化されて敵全体に大ダメージ＋スキルストック+1、時間切れで爆発すると周囲のコインが吹き飛びます。ラスボスはHP半分以下で<b>ECLIPSE!!</b>（攻撃力アップ＆暗黒オーブ2個同時＆重力異変が加速）になります。</p>
+          <p><b>エリア5「翠緑の古代樹海」</b>（推奨：火・光）：WAVEの<b>敵リーダー</b>がカウント0になるとカットイン演出のあと<b>大樹の根の突上げ</b>を発動し、中央付近のコインが左右外向きへ押し出されます（リーダーを先に倒すと発動しません）。モスリンのリーフヒールで押し出し力を大幅軽減でき、トレントロードなら即解除できます。</p>
+          <p><b>エリア6「黄金の砂漠神殿」</b>（推奨：水・闇）：WAVEの<b>敵リーダー</b>がカウント0で<b>流砂の渦</b>を発動し、中央帯のコインを奥へ引き戻しつつ爆発しない当たり玉<b>黄金の宝玉</b>を1個出現させます。黄金の宝玉を手前へ落とすと<b>敵全体固定ダメージ＋銀コイン4枚＋全味方ゲージ+1</b>を獲得できます（時間切れは安全消滅）。</p>
+          <p><b>エリア7「雷鳴の天空城」</b>（推奨：闇・水）：WAVEの<b>敵リーダー</b>がカウント0で左右交互に<b>天空の突風</b>を発動し、<b>投入直後の落下中コインだけ</b>を横方向へ流します。突風終了直後は5秒間の<b>帯電タイム</b>となり、スキルゲージが2倍溜まります。</p>
+          <p><b>エリア8「終焉の暗黒城」</b>（推奨：光）：WAVEの<b>敵リーダー</b>がカウント0で左2列・右2列を交互に横端へ引く<b>暗黒の引力</b>を発動します。吸引側の<b>物理壁</b>が有効な間は引力を完全ブロック（GUARD!）し、<b>幻影壁</b>なら横落ちしたコインを中央付近へワープ還元します。</p>
         </div>
       </details>
       <details class="help-cat">
@@ -1934,12 +1935,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-31-112" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-31-112" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-31-112" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-31-112" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-31-112" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-31-112" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-31-113" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-31-113" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-31-113" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-31-113" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-31-113" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-31-113" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -3396,7 +3397,7 @@ ctx.save.skillDescEff = function skillDescEff(mon, awakened) {
   if (mon.effect === "stoneGuard") desc = desc.replace("30%軽減", "40%軽減");
   if (mon.effect === "taipan") desc = desc.replace("一撃衝撃で", "一撃衝撃（衝撃+25%）で");
   if (mon.effect === "endPusher") desc += "（押し出し強化）";
-  if (mon.effect === "podPeck") desc = desc.replace("＋4秒延長", "＋6秒延長");
+  if (mon.effect === "podPeck") desc = desc.replace("カウント＋2延長", "カウント＋3延長");
   if (mon.effect === "thornGuard") desc = desc.replace("45%軽減", "60%軽減");
   if (mon.effect === "spark" || mon.effect === "lightningCheer") {
     desc = desc.replace("＋20%", "＋25%");
@@ -4214,7 +4215,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-31-112";
+  var VERSION = "2026-12-31-113";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は

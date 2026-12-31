@@ -366,10 +366,6 @@ ctx.ui.closeMenuModal = function closeMenuModal(skipResume) {
       ctx.state.waveTransitionSince += dur;
     }
     if (typeof ctx.state.allDownSince === "number" && ctx.state.allDownSince) ctx.state.allDownSince += dur;
-    if (typeof ctx.state.cutinStartedAt === "number" && ctx.state.cutinStartedAt &&
-        typeof ctx.state.cutinActive !== "undefined" && ctx.state.cutinActive) {
-      ctx.state.cutinStartedAt += dur;
-    }
   }
   /* WAVE遷移・カットイン・開幕演出を残り時間から再開する */
   if (typeof ctx.battle.resumeFromMenu === "function") {
@@ -648,16 +644,16 @@ ctx.ui.renderMission = function renderMission(resetScroll) {
       html += '<div class="quest-area-tip">💡 左壁（エリア1初級コンプ報酬のリーフホーン）や対策編成を揃えて挑もう！時限ボムは手前に落として解除！</div>';
     }
     if (ctx.state.selectedArea === 5) {
-      html += '<div class="quest-area-tip">💡 ツタ中はコインが重くなる！胞子ポッドは手前に落としてスキルストックGET、モスリンのリーフヒールでツタを軽減しよう！</div>';
+      html += '<div class="quest-area-tip">💡 敵リーダーがカウント0で「大樹の根の突上げ」を発動！モスリンで大幅軽減・トレントロードで即解除・リーダー先手撃破で封じよう！</div>';
     }
     if (ctx.state.selectedArea === 6) {
-      html += '<div class="quest-area-tip">💡 砂嵐の横風に注意！壁スキルでコインを守り、スカラベ玉は手前に落としてボーナス銀コインをGETしよう！</div>';
+      html += '<div class="quest-area-tip">💡 敵リーダーが「流砂の渦」＋「黄金の宝玉」を発動！黄金の宝玉を手前に落として全体ダメージ＆銀4枚＆全ゲージ+1！</div>';
     }
     if (ctx.state.selectedArea === 7) {
-      html += '<div class="quest-area-tip">💡 落雷の予告マーカーに注意！落雷直後の帯電タイムはスキルゲージが2倍溜まるよ！</div>';
+      html += '<div class="quest-area-tip">💡 「天空の突風」中は落ちているコインが左右へ流されるよ！突風終了後の帯電タイムはスキルゲージ2倍！</div>';
     }
     if (ctx.state.selectedArea === 8) {
-      html += '<div class="quest-area-tip">💡 重力異変中は押し出しが鈍るけど解除の反動がチャンス！暗黒オーブは手前に落として浄化しよう！上級コンプはW報酬だよ！</div>';
+      html += '<div class="quest-area-tip">💡 左右交互の「暗黒の引力」は物理壁で完全ブロック、幻影壁で中央へワープ還元！上級コンプはW報酬だよ！</div>';
     }
     ctx.save.MISSIONS.forEach(function (m, idx) {
       if (m.area !== ctx.state.selectedArea) return;
@@ -2177,7 +2173,7 @@ ctx.ui.RECOMMEND_GIMMICK = {
   5: ["leafHeal", "rootWall", "podPeck", "worldTree", "sporeGuard"],
   6: ["goldenRoll", "thornGuard", "sandDig", "kingSandstorm", "wall"],
   7: ["tailwind", "spark", "thunderHeart", "heavenThunder", "wall"],
-  8: ["miniEclipse", "chaosShower", "stoneGuard", "shadowStitch", "phantomWall"]
+  8: ["wall", "phantomWall", "leftWall", "rightWall", "stoneGuard", "shadowStitch"]
 };
 ctx.ui.recommendScore = function recommendScore(mon, mode, area, selected) {
   var hp = ctx.save.effHp(mon), atk = ctx.save.effAtk(mon);
@@ -2333,9 +2329,9 @@ ctx.ui.openRecommendModal = function openRecommendModal() {
   if (ctx.ui.partyPresetLocked()) return;
   ctx.ui.hidePartyToast(); // モーダル見出しへ案内を被らせない（Ver.-58）
   var labels = { 2: "ボム・波対策", 3: "マグマ・噴火対策",
-    4: "凍結・雪崩対策", 5: "ツタ・胞子対策",
-    6: "砂嵐・スカラベ対策", 7: "落雷・帯電対策",
-    8: "重力・暗黒オーブ対策" };
+    4: "凍結・雪崩対策", 5: "根の突上げ対策",
+    6: "流砂・宝玉対策", 7: "突風・帯電対策",
+    8: "引力・壁対策" };
   document.querySelectorAll("[data-recommend-area]").forEach(function (btn) {
     var area = parseInt(btn.getAttribute("data-recommend-area"), 10);
     var unlocked = ctx.ui.areaUnlocked(area);
