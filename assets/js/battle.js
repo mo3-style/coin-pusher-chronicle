@@ -1871,6 +1871,7 @@ ctx.battle.endArea78Fx = function endArea78Fx() {
   ctx.phys.state.skyGaleActive = false;
   ctx.phys.state.skyGaleDrift = 0;
   ctx.phys.state.darkMagnetFx = { active: false, side: -1, blocked: false, phase: 0 };
+  if (typeof ctx.phys.clearDarkMagnetClamped === "function") ctx.phys.clearDarkMagnetClamped();
   document.body.classList.remove("lightning-warn", "charge-active", "gravity-active",
     "gale-active", "gale-dir-left", "gale-dir-right",
     "magnet-left", "magnet-right", "magnet-guard");
@@ -1964,27 +1965,31 @@ ctx.battle.updateGravityGimmick = function updateGravityGimmick(gdt, attackLocke
   }
   var fx = ctx.battle.syncGravityFx();
   if (fx.active && fx.blocked && !wasBlocked) {
+    if (typeof ctx.phys.releaseDarkMagnetClamped === "function") ctx.phys.releaseDarkMagnetClamped();
     ctx.battle.area78Toast("🛡 GUARD! 暗黒の引力をブロック！", "gravity guard", 1600);
   } else if (fx.active && !fx.blocked && wasBlocked && st.toastCls === "gravity guard") {
     st.toastUntil = 0;
   }
   if (fx.active && !fx.blocked && !attackLocked && gdt > 0) {
     var mPow = Math.min(1.30, st.magnetPower || 1);
-    var pullCap = 2.7 * mPow;
-    var dv = 4.6 * mPow * gdt;
+    var pullCap = 9.2;
+    var dv = 44.0 * mPow * gdt;
     ctx.phys.bodies.forEach(function (b) {
-      if (b.kind !== "coin" || b.counted || b.sideFallen || b.dropping || b.shelfDrop) return;
+      if (b.kind !== "coin" || b.counted || b.sideFallen || b.dropping || b.shelfDrop || b.magnetClamped) return;
       if (b.p[1] < -0.1 || b.p[2] > 1.15 || b.p[2] <= ctx.phys.SLOPE_Z1) return;
-      if (b.asleep && b.p[1] < 0.08) return; // 最下層保護（Ver.-116緩和）
-      if (fx.side < 0 ? (b.p[0] > -0.55) : (b.p[0] < 0.55)) return; // 対象側2列のみ
+      if (fx.side < 0 ? (b.p[0] > -0.55) : (b.p[0] < 0.55)) return; // 対象側2列のみ（最下層保護撤廃・全段対象）
       b.asleep = false; b.sleepT = 0;
       var nextVx = b.v[0] + fx.side * dv;
       b.v[0] = fx.side < 0 ? Math.max(-pullCap, nextVx) : Math.min(pullCap, nextVx);
+      if (b.p[1] < 0.36 && b.v[1] < 0.45) {
+        b.v[1] = Math.min(0.45, b.v[1] + 5.5 * gdt); // 段差引っかかり防止の微小浮上補助
+      }
     });
   }
   if (wasActive && st.magnetRemain <= 0) {
     st.magnetRemain = 0;
     ctx.battle.syncGravityFx();
+    if (typeof ctx.phys.releaseDarkMagnetClamped === "function") ctx.phys.releaseDarkMagnetClamped();
     ctx.battle.area78Toast("🌌暗黒の引力が収まった", "gravity", 1500);
     return;
   }
@@ -3192,6 +3197,7 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
       ctx.phys.state.rootSurgeFx = { active: false, phase: 0, pulse: 0, relief: false };
       ctx.phys.state.quicksandFx = { active: false, phase: 0, pulse: 0 };
       ctx.phys.state.darkMagnetFx = { active: false, side: -1, blocked: false, phase: 0 };
+      if (typeof ctx.phys.clearDarkMagnetClamped === "function") ctx.phys.clearDarkMagnetClamped();
     }
     ctx.state.swellCamX *= 0.9;
     ctx.battle.setSwellRot(0); // 背景の傾きを水平へ戻す
@@ -9879,6 +9885,7 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
       ctx.state.area78State.magnetRemain = 0;
       ctx.state.area78State.magnetBlocked = false;
       ctx.battle.syncGravityFx();
+      if (typeof ctx.phys.releaseDarkMagnetClamped === "function") ctx.phys.releaseDarkMagnetClamped();
       if (ctx.phys.darkMagnetGroup) ctx.phys.darkMagnetGroup.visible = false;
       ctx.battle.hideGimmickSign();
       ctx.battle.area78Toast("🌌 暗黒の引力を解除！", "gravity", 1800);
@@ -9897,6 +9904,7 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
       ctx.state.area78State.magnetRemain = 0;
       ctx.state.area78State.magnetBlocked = false;
       ctx.battle.syncGravityFx();
+      if (typeof ctx.phys.releaseDarkMagnetClamped === "function") ctx.phys.releaseDarkMagnetClamped();
       if (ctx.phys.darkMagnetGroup) ctx.phys.darkMagnetGroup.visible = false;
       ctx.battle.hideGimmickSign();
       ctx.battle.area78Toast("🌌 暗黒の引力を解除！", "gravity", 1800);
@@ -10044,6 +10052,7 @@ ctx.battle.phantomWarp = function phantomWarp(b) {
   b.dropping = true; b.dropX = x; b.dropZ = ctx.phys.DROP_Z;
   b.dropQ = b.q.slice();
   b.galeDrifted = 0;
+  b.magnetClamped = 0; b.magnetReleaseDelay = 0;
   b.shelfDrop = 0; b.dropKind = null;
   b.sideFallen = false; b.counted = false;
   b.countedAt = 0; b.removeAt = 0;
@@ -10073,7 +10082,7 @@ ctx.battle.collectFallen = function collectFallen() {
       ctx.phys.bodies.splice(i, 1);
       continue;
     }
-    if (b.magnetMember || b.ponHop) continue; // 磁力吸着・お宝ポン跳躍中は回収・横落ち判定をしない
+    if (b.magnetMember || b.ponHop || b.magnetClamped) continue; // 磁力吸着・お宝ポン・暗黒引力へばりつき中は回収・横落ち判定をしない
     /* 幻影壁発動中：横落ちした銀コイン・珠・BOX・結晶は消去せず
        既存オブジェクトのまま上段へワープ還元する。ボム・マグマは
        対象外で下の通常横落ち消去へ進む。クールダウン中は還元しない */
