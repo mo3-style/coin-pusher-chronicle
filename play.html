@@ -53,6 +53,44 @@
   .copy-btn:active { transform: translateY(1px); }
   .copy-note { margin: 10px 0 0; font-size: 13px; color: #ffe9b0; min-height: 1.5em; }
   [hidden] { display: none !important; }
+  .sns-panel .sns-step {
+    margin: 0 0 12px; padding: 10px 12px; font-size: 15px; font-weight: 800;
+    color: #fff3cf; background: rgba(20,13,6,.55);
+    border: 1.5px dashed rgba(255,215,106,.85); border-radius: 12px;
+  }
+  /* SNSアプリ内ブラウザ（iPhone）：右下のSafariボタンへの誘導 */
+  .safari-guide {
+    position: fixed; z-index: 42; text-align: right; pointer-events: none;
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    bottom: calc(6px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+  }
+  .safari-guide .sg-bubble {
+    position: relative; display: inline-block; max-width: min(78vw, 320px);
+    padding: 11px 34px 11px 14px; text-align: left;
+    font-size: 15.5px; font-weight: 800; line-height: 1.5; color: #2a1a04;
+    background: linear-gradient(180deg, #ffe082, #e8a93c);
+    border: 2px solid #fff3cf; border-radius: 16px;
+    box-shadow: 0 10px 26px rgba(0,0,0,.65);
+  }
+  .safari-guide .sg-close {
+    position: absolute; top: 2px; right: 2px; width: 28px; height: 28px;
+    padding: 0; border: none; border-radius: 50%; cursor: pointer;
+    font-family: inherit; font-size: 15px; font-weight: 800; line-height: 28px;
+    color: #6b4a12; background: rgba(255,255,255,.45); pointer-events: auto;
+  }
+  .safari-guide .sg-arrow {
+    display: block; margin: 2px 16px 0 auto; width: fit-content;
+    font-size: 40px; line-height: 1; color: #ffd76a;
+    text-shadow: 0 3px 10px rgba(0,0,0,.9), 0 0 14px rgba(232,169,60,.9);
+    animation: safariGuideArrow 1.1s ease-in-out infinite;
+  }
+  @keyframes safariGuideArrow {
+    0%, 100% { transform: translate(0, 0); }
+    50% { transform: translate(7px, 7px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .safari-guide .sg-arrow { animation: none; }
+  }
 
   /* ヒーロー */
   .hero { position: relative; margin: 18px -18px 0; overflow: hidden; }
@@ -176,15 +214,18 @@
     font-size: 11.5px; font-weight: 800; color: #ffe9b0;
     background: rgba(20,13,6,.72); border: 1px solid rgba(217,168,60,.8);
   }
-  /* 緊急ミッション：紅蓮の古龍（透過PNG）を暗紅の背景に据える */
+  /* 緊急ミッション：大ボスは顔ドアップで迫力だけ見せ、
+     全身・両腕と正体は伏せる（ネタバレ配慮） */
   .mode-visual.raid {
+    height: 200px;
     background:
       radial-gradient(90% 130% at 50% 115%, rgba(255,92,28,.5) 0%, rgba(255,92,28,0) 60%),
       linear-gradient(180deg, #2b0605 0%, #180302 100%);
   }
   .mode-visual.raid img.boss {
-    position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
-    width: min(96%, 500px); height: auto;
+    position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -41%);
+    width: 255%; max-width: none; height: auto;
     filter: drop-shadow(0 10px 22px rgba(0,0,0,.75));
   }
   .mode-body { padding: 13px 16px 15px; font-size: 14.5px; }
@@ -272,6 +313,7 @@
   <section class="sns-panel" id="snsPanel" hidden aria-live="polite">
     <p class="sns-title">⚠ アプリ内ブラウザで開いています</p>
     <p id="snsMsg">このままでは全画面アプリ版を追加できません。URLをコピーしてSafariで開き直してください。</p>
+    <p class="sns-step" id="snsStep" hidden></p>
     <button class="copy-btn" id="copyBtn" type="button">URLをコピー</button>
     <p class="copy-note" id="copyNote"></p>
   </section>
@@ -393,14 +435,14 @@
 
   <section class="mode-card">
     <div class="mode-visual raid">
-      <img class="boss" src="assets/monsters/boss_raid_01_body.png" alt="大ボス「紅蓮の古龍」" loading="lazy" decoding="async" />
+      <img class="boss" src="assets/monsters/boss_raid_01_body.png" alt="炎をまとう大ボスの顔" loading="lazy" decoding="async" />
       <div class="mode-title">
         <h3>緊急ミッション</h3>
-        <span class="tag">大ボス「紅蓮の古龍」</span>
+        <span class="tag">正体不明の大ボス</span>
       </div>
     </div>
     <div class="mode-body">
-      <p>エリア8初級をクリアすると、戦角笛の音とともに大ボス<b>「紅蓮の古龍」</b>が出現。総力戦のレイドバトルです。</p>
+      <p>エリア8初級をクリアすると、戦角笛の音とともに<b>炎をまとう大ボス</b>が出現。その正体は、ぜひ自分の目で確かめてください。総力戦のレイドバトルです。</p>
       <ul class="mode-points">
         <li>まず<b>仲間3隊（15体）がリレー突撃</b>する前哨戦で、両腕を狙って削ります</li>
         <li>続く<b>決戦120秒</b>はあなたの番。部位を破壊すると敵の攻撃を封じ、本体へのダメージもアップ</li>
@@ -414,6 +456,13 @@
   <p class="env">iPhone 17 Pro（Safari・ホーム画面アプリ版）を基準に実機調整しています（iPhone／Android どちらのホーム画面追加にも対応・完全無料／登録不要／課金なし）</p>
 
   <footer>COIN PUSHER CHRONICLE 公式プレイ案内</footer>
+</div>
+
+<div class="safari-guide" id="safariGuide" hidden>
+  <span class="sg-bubble">右下の🧭ボタンを押して<br />Safariで開いてね☆
+    <button class="sg-close" id="safariGuideClose" type="button" aria-label="案内を閉じる">×</button>
+  </span>
+  <span class="sg-arrow" aria-hidden="true">↘</span>
 </div>
 
 <div class="scroll-fade" id="scrollFade" aria-hidden="true"></div>
@@ -470,13 +519,37 @@
   });
   selectDevice(device);
 
-  /* SNSアプリ内ブラウザ：最上部に案内パネル＋URLコピー */
+  /* SNSアプリ内ブラウザ：最上部に案内パネル＋URLコピー。
+     iPhone（X等）は画面右下の🧭ボタン、Androidは右上メニューから
+     実ブラウザで開く手順を案内する（通常のSafari／Chromeでは出さない） */
   if (inAppBrowser) {
     var openIn = isAndroid ? "Chrome" : "Safari";
     document.getElementById("snsPanel").hidden = false;
-    document.getElementById("snsMsg").textContent =
-      "このままでは全画面アプリ版を追加できません。URLをコピーして"
-      + openIn + "で開き直してください。";
+    var snsStep = document.getElementById("snsStep");
+    if (isIOS) {
+      document.getElementById("snsMsg").textContent =
+        "このままでは全画面アプリ版を追加できません。"
+        + "画面右下の🧭ボタンからSafariで開き直してね☆";
+      snsStep.textContent = "① 画面右下の🧭（コンパス）ボタンを押す → ② Safariで開く";
+      snsStep.hidden = false;
+      var safariGuide = document.getElementById("safariGuide");
+      safariGuide.hidden = false;
+      document.getElementById("safariGuideClose").addEventListener("click", function () {
+        safariGuide.hidden = true;
+      });
+    } else if (isAndroid) {
+      document.getElementById("snsMsg").textContent =
+        "このままでは全画面アプリ版を追加できません。"
+        + "右上のメニューからChromeで開き直してください。";
+      snsStep.textContent =
+        "① 右上の「︙」メニューを押す → ②「Chromeで開く／ブラウザで開く」を選ぶ"
+        + "（機種・バージョンで表示が異なる場合があります）";
+      snsStep.hidden = false;
+    } else {
+      document.getElementById("snsMsg").textContent =
+        "このままでは全画面アプリ版を追加できません。URLをコピーして"
+        + openIn + "で開き直してください。";
+    }
     var copyNote = document.getElementById("copyNote");
     document.getElementById("copyBtn").addEventListener("click", function () {
       var url = location.href.split("#")[0];
