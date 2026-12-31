@@ -473,7 +473,7 @@ function seaQuakeActive() {
   return !!state.seaQuake && state.simTime < state.seaQuake.until;
 }
 function startSeaQuake(awk) {
-  var waveDur = 0.5, ebbDur = awk ? 1.15 : 1.0;
+  var waveDur = 0.5, ebbDur = awk ? 0.95 : 0.85;
   state.seaQuake = {
     startAt: state.simTime, waveDur: waveDur,
     waveUntil: state.simTime + waveDur,
@@ -538,8 +538,8 @@ function updateSeaQuake(dt) {
   var ebbDur = sq.until - sq.waveUntil;
   var eu = Math.min(1, (t - sq.waveDur) / ebbDur);
   var eenv = Math.min(1, eu / 0.14) * (1 - 0.30 * eu);
-  var pull = (sq.awk ? 35 : 29) * eenv;
-  var vzCap = sq.awk ? 5.0 : 4.4;
+  var pull = (sq.awk ? 27 : 22) * eenv;
+  var vzCap = sq.awk ? 4.2 : 3.6;
   bodies.forEach(function (b) {
     if (!isSeaQuakeTarget(b)) return;
     b.asleep = false; b.sleepT = 0;
@@ -699,7 +699,7 @@ function pinMagnetMembers(core, attractT) {
 }
 function startMagnetCore(awk, bornCoins) {
   if (state.magnetCore) releaseMagnetCore(false); // 再発動は旧コアを安全解除
-  var cap = awk ? 30 : 20; /* Ver.-88：覚醒上限26→30（半径0.95・通常20不変） */
+  var cap = awk ? 20 : 14; /* Ver.-114：コンプ報酬適正化（通常14・覚醒20） */
   var range = awk ? 2.65 : 2.15;
   var core = {
     x: 0, y: shelfTop(), z: -0.90, vz: 0, roll: 0,
