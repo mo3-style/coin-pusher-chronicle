@@ -408,7 +408,283 @@ ctx.ui.syncEcoTestUI = function syncEcoTestUI() {
   }
   var sel = document.getElementById("ptmForceGimmickSel");
   if (sel) sel.value = ctx.state.ptmForceGimmick;
+  if (typeof ctx.ui.syncRankingOptInUI === "function") ctx.ui.syncRankingOptInUI();
   ctx.save.updateEcoTestBadge();
+};
+
+ctx.ui.syncRankingOptInUI = function syncRankingOptInUI() {
+  var btn = document.getElementById("rankingOptInBtn");
+  if (!btn) return;
+  var on = !(ctx.save && ctx.save.saveData && ctx.save.saveData.rankingOptIn === false);
+  btn.textContent = on ? "ON" : "OFF";
+  btn.classList.toggle("on", on);
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+};
+
+/* ===== 共通API通信ラッパー（Ver.1.3）：AbortController 7000ms＋
+   try/catch＋.catch(() => null) で #err 誤発火・unhandledrejection を
+   絶対に発生させない ===== */
+ctx.ui.apiFetch = function apiFetch(path, opts) {
+  try {
+    if (typeof fetch !== "function") return Promise.resolve(null);
+    var base = (D && D.CPC_API_BASE) ? D.CPC_API_BASE : "https://cpc-api.mo3-style-com.workers.dev";
+    var url = base + path;
+    var o = opts || {};
+    var fetchOpts = { method: o.method || "GET", mode: "cors", credentials: "omit" };
+    if (o.body !== undefined) {
+      fetchOpts.headers = { "Content-Type": "application/json" };
+      fetchOpts.body = typeof o.body === "string" ? o.body : JSON.stringify(o.body);
+    }
+    var ac = (typeof AbortController === "function") ? new AbortController() : null;
+    var timer = null;
+    if (ac) {
+      fetchOpts.signal = ac.signal;
+      timer = setTimeout(function () {
+        try { ac.abort(); } catch (e) {}
+      }, o.timeoutMs || 7000);
+    }
+    return Promise.resolve().then(function () {
+      return fetch(url, fetchOpts);
+    }).then(function (res) {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (!res || !res.ok) return null;
+      return res.json().catch(function () { return null; });
+    }, function () {
+      if (timer) { clearTimeout(timer); timer = null; }
+      return null;
+    }).catch(function () {
+      if (timer) { clearTimeout(timer); timer = null; }
+      return null;
+    });
+  } catch (e) {
+    return Promise.resolve(null);
+  }
+};
+
+ctx.ui.detectTelemetryDevice = function detectTelemetryDevice() {
+  try {
+    var ua = (navigator && navigator.userAgent) ? navigator.userAgent : "";
+    if (/iPad|iPhone|iPod/i.test(ua) ||
+        (navigator && navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
+      return "ios";
+    }
+    if (/Android/i.test(ua)) return "android";
+    if (/Windows|Macintosh|Linux|CrOS/i.test(ua)) return "pc";
+  } catch (e) {}
+  return "other";
+};
+
+ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
+  try {
+    if (ctx.save.devTestActive()) return Promise.resolve(null);
+    var sd = ctx.save.saveData;
+    if (!sd || !sd.playerId) return Promise.resolve(null);
+    var isPwa = false;
+    try {
+      isPwa = Boolean(
+        (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+        window.navigator.standalone === true
+      );
+    } catch (e) {}
+    var rank = Math.max(1, Math.floor(Number(ctx.save.profile && ctx.save.profile.rank) || 1));
+    var maxArea = 0;
+    if (Array.isArray(ctx.save.MISSIONS)) {
+      ctx.save.MISSIONS.forEach(function (m) {
+        if (m && m.cleared === true) {
+          var a = Math.floor(Number(m.area) || 0);
+          if (a > maxArea) maxArea = a;
+        }
+      });
+    }
+    if (maxArea > 8) maxArea = 8;
+    var tutorialDone = Boolean(sd.tutorialDone);
+    var freeGachaDone = Boolean(sd.hasClaimedFreeTenPull);
+    var towerBestFloor = Math.max(0, Math.floor(Number(
+      ctx.ptm && typeof ctx.ptm.ptmBestFloor === "function" ? ctx.ptm.ptmBestFloor() : 0
+    ) || 0));
+    var emergencyReached = Boolean(sd.emergency && (sd.emergency.firstSpawnDone || sd.emergency.active));
+    var snap = [
+      rank, maxArea, tutorialDone ? 1 : 0, freeGachaDone ? 1 : 0,
+      towerBestFloor, emergencyReached ? 1 : 0
+    ].join("|");
+    var now = Date.now();
+    if (ctx.state.lastPingSnap === snap && (now - (ctx.state.lastPingAt || 0)) < 300000) {
+      return Promise.resolve(null);
+    }
+    ctx.state.lastPingSnap = snap;
+    ctx.state.lastPingAt = now;
+    return ctx.ui.apiFetch("/api/ping", {
+      method: "POST",
+      body: {
+        player_id: sd.playerId,
+        is_pwa: isPwa,
+        device: ctx.ui.detectTelemetryDevice(),
+        rank: rank,
+        max_area: maxArea,
+        tutorial_done: tutorialDone,
+        free_gacha_done: freeGachaDone,
+        tower_best_floor: towerBestFloor,
+        emergency_reached: emergencyReached,
+        app_version: "2026-12-31-122"
+      }
+    }).catch(function () { return null; });
+  } catch (e) {
+    return Promise.resolve(null);
+  }
+};
+
+/* ===== 古龍の塔 ソロランキングモーダル（Ver.1.3） ===== */
+ctx.ui.hasOtherOverlayOpen = function hasOtherOverlayOpen() {
+  var showIds = [
+    "partyScreen", "gachaScreen", "dexScreen", "awakenScreen",
+    "emergencyScreen", "storyScreen", "prologueScreen"
+  ];
+  for (var i = 0; i < showIds.length; i++) {
+    var el = document.getElementById(showIds[i]);
+    if (el && el.classList.contains("show")) return true;
+  }
+  var openIds = ["menuModal", "monDetailModal"];
+  for (var j = 0; j < openIds.length; j++) {
+    var m = document.getElementById(openIds[j]);
+    if (m && m.classList.contains("open")) return true;
+  }
+  return false;
+};
+
+ctx.ui.towerRankPartyHtml = function towerRankPartyHtml(party) {
+  if (!Array.isArray(party) || !party.length) return "";
+  return '<div class="tr-party">' + party.slice(0, 5).map(function (entry) {
+    var id = entry && typeof entry === "object" ? entry.id : entry;
+    var aw = !!(entry && typeof entry === "object" && entry.aw);
+    var mon = id && ctx.save.MONSTERS ? ctx.save.MONSTERS[id] : null;
+    if (!mon) return "";
+    var src = ctx.save.monsterArt(mon);
+    var style = mon.artPos
+      ? "object-position:" + mon.artPos + ";transform:scale(" + mon.artScale +
+        ");transform-origin:" + mon.artPos
+      : "transform:scale(2.35);transform-origin:50% 40%";
+    return '<span class="tr-face' + (aw ? " aw" : "") + '">' +
+      '<img draggable="false" src="' + src + '" alt="" decoding="async" style="' + style + '">' +
+      (aw ? '<span class="tr-aw-mark" aria-label="覚醒">★</span>' : "") +
+      "</span>";
+  }).join("") + "</div>";
+};
+
+ctx.ui.towerRankRowHtml = function towerRankRowHtml(item, isMeCard) {
+  var rank = Math.max(1, Math.floor(Number(item.rank) || 0));
+  var medalCls = rank === 1 ? " r1" : (rank === 2 ? " r2" : (rank === 3 ? " r3" : ""));
+  var rankLabel = rank === 1 ? "🥇 1位" : (rank === 2 ? "🥈 2位" : (rank === 3 ? "🥉 3位" : rank + "位"));
+  var name = ctx.ui.escapeHtmlText((item.player_name || "冒険者").slice(0, 10));
+  var floor = Math.max(0, Math.floor(Number(item.best_floor) || 0));
+  var coins = Math.max(0, Math.floor(Number(item.coins) || 0));
+  var rooms = Math.max(0, Math.floor(Number(item.rooms) || 0));
+  var isMe = Boolean(item.is_me || isMeCard);
+  return '<div class="tr-row' + (isMe ? " is-me" : "") + (isMeCard ? " tr-me-card" : "") + '">' +
+    '<div class="tr-rank' + medalCls + '">' + rankLabel + "</div>" +
+    '<div class="tr-main">' +
+      '<div class="tr-top">' +
+        '<span class="tr-name">' + name + (isMe ? '<span class="tr-me-tag">YOU</span>' : "") + "</span>" +
+        '<span class="tr-floor"><b>' + floor + "F</b></span>" +
+      "</div>" +
+      '<div class="tr-meta">' +
+        "<span>🪙 " + ctx.battle.fmtNum(coins) + "</span>" +
+        "<span>🚪 " + rooms + "部屋</span>" +
+      "</div>" +
+      ctx.ui.towerRankPartyHtml(item.party) +
+    "</div>" +
+  "</div>";
+};
+
+ctx.ui.updateTowerRankFooterNote = function updateTowerRankFooterNote() {
+  var note = document.getElementById("towerRankFootNote");
+  if (!note) return;
+  var unlocked = !!(ctx.ptm && typeof ctx.ptm.ptmUnlocked === "function" && ctx.ptm.ptmUnlocked());
+  if (ctx.state.towerRankLockedView || !unlocked) {
+    note.textContent = "RANK 10到達で塔へ挑戦＆自動参加できます";
+  } else if (ctx.save.saveData && ctx.save.saveData.rankingOptIn === false) {
+    note.textContent = "ランキング参加：OFF（設定タブで変更できます）";
+  } else {
+    note.textContent = "ランキング参加：ON（塔クリア時に最高記録を自動登録）";
+  }
+};
+
+ctx.ui.renderTowerRankingData = function renderTowerRankingData(data) {
+  var body = document.getElementById("towerRankBody");
+  var totalEl = document.getElementById("towerRankTotal");
+  if (!body) return;
+  if (!data || data.ok === false) {
+    if (totalEl) totalEl.textContent = "";
+    body.innerHTML =
+      '<div class="tr-state">' +
+        "<p>ランキングを取得できませんでした。<br><small>通信環境をご確認のうえ再読み込みしてください。</small></p>" +
+        '<button type="button" class="tr-retry-btn" id="towerRankRetryBtn">再読み込み</button>' +
+      "</div>";
+    var retryBtn = document.getElementById("towerRankRetryBtn");
+    if (retryBtn) retryBtn.addEventListener("click", function () { ctx.ui.fetchTowerRanking(); });
+    return;
+  }
+  var list = Array.isArray(data.rankings) ? data.rankings
+    : (Array.isArray(data.entries) ? data.entries
+      : (Array.isArray(data.items) ? data.items : []));
+  var total = Math.max(list.length, Math.floor(Number(data.total) || 0));
+  if (totalEl) totalEl.textContent = "参加者 " + ctx.battle.fmtNum(total) + "人";
+  if (!list.length) {
+    body.innerHTML = '<div class="tr-state"><p>まだランキング記録がありません。<br><small>最初の挑戦者を目指しましょう！</small></p></div>';
+    return;
+  }
+  var html = "";
+  if (data.me && typeof data.me === "object") {
+    html += '<div class="tr-section-label">あなたの現在順位</div>' +
+      ctx.ui.towerRankRowHtml(data.me, true);
+  }
+  html += '<div class="tr-section-label">TOP ' + Math.min(50, list.length) + "</div>" +
+    '<div class="tr-list">' +
+    list.slice(0, 50).map(function (item, idx) {
+      var normalized = item && typeof item === "object" ? Object.assign({}, item) : {};
+      if (!normalized.rank) normalized.rank = idx + 1;
+      return ctx.ui.towerRankRowHtml(normalized, false);
+    }).join("") +
+    "</div>";
+  body.innerHTML = html;
+};
+
+ctx.ui.fetchTowerRanking = function fetchTowerRanking() {
+  var body = document.getElementById("towerRankBody");
+  if (!body) return Promise.resolve(null);
+  var seq = (ctx.state.towerRankFetchSeq || 0) + 1;
+  ctx.state.towerRankFetchSeq = seq;
+  body.innerHTML = '<div class="tr-state"><p>読み込み中...</p></div>';
+  var pid = (ctx.save.saveData && ctx.save.saveData.playerId) ? ctx.save.saveData.playerId : "";
+  var qs = "?limit=50" + (pid ? "&player_id=" + encodeURIComponent(pid) : "");
+  return ctx.ui.apiFetch("/api/tower/ranking" + qs, { method: "GET" }).then(function (data) {
+    if (ctx.state.towerRankFetchSeq !== seq) return null;
+    ctx.ui.renderTowerRankingData(data);
+    return data;
+  }).catch(function () {
+    if (ctx.state.towerRankFetchSeq === seq) ctx.ui.renderTowerRankingData(null);
+    return null;
+  });
+};
+
+ctx.ui.openTowerRankingModal = function openTowerRankingModal(opts) {
+  var modal = document.getElementById("towerRankingModal");
+  if (!modal) return;
+  ctx.state.towerRankLockedView = !!(opts && opts.lockedView);
+  ctx.ui.updateTowerRankFooterNote();
+  modal.classList.add("open");
+  ctx.state.overlayScreenOpen = true;
+  if (ctx.battle && typeof ctx.battle.syncBattleLoop === "function") ctx.battle.syncBattleLoop();
+  ctx.ui.fetchTowerRanking();
+};
+
+ctx.ui.closeTowerRankingModal = function closeTowerRankingModal() {
+  var modal = document.getElementById("towerRankingModal");
+  if (modal) modal.classList.remove("open");
+  ctx.state.towerRankLockedView = false;
+  if (!ctx.ui.hasOtherOverlayOpen()) {
+    ctx.state.overlayScreenOpen = false;
+    if (ctx.battle && typeof ctx.battle.syncBattleLoop === "function") ctx.battle.syncBattleLoop();
+  }
 };
 
 /* ================= ミッション選択・リザルトの画面遷移 ================= */
@@ -1110,6 +1386,7 @@ ctx.ui.showHomeScreen = function showHomeScreen(keepClearBgm, opts) {
   ctx.ui.renderHome();
   ctx.ui.setBottomNav(true, "home");
   ctx.battle.syncBattleLoop();
+  ctx.ui.sendTelemetryPing("home");
   if (!skipStoryHooks) {
     /* エリア4上級クリア報酬（龍玉3,000個）を1回だけ付与し、
        エリア4初クリア紙芝居→第一章エンディングの順で優先する。
@@ -5006,6 +5283,7 @@ ctx.ui.showResult = function showResult() {
     /* 所持コイン・RANK/EXP・ミッション進捗レコードを同期保存 */
     ctx.save.syncProgressToSave();
     ctx.save.persistSave();
+    ctx.ui.sendTelemetryPing("quest_clear");
     /* 緊急ミッション発生判定（Phase 2A）：resultCounted 一度きり。
        通知は finishResultOpening 後（珠0個時は下の遅延表示） */
     if (typeof ctx.ui.rollEmergencyOnQuestClear === "function") {
@@ -9120,6 +9398,41 @@ document.getElementById("ecoModeBtn").addEventListener("click", function () {
   ctx.save.persistEcoTest();
   ctx.ui.applyEcoMode(); // DPR上限・body.eco-mode・バッジを即反映
   ctx.ui.syncEcoTestUI();
+});
+
+var rankingOptInBtn = document.getElementById("rankingOptInBtn");
+if (rankingOptInBtn) {
+  rankingOptInBtn.addEventListener("click", function () {
+    var nextOn = (ctx.save.saveData.rankingOptIn === false);
+    ctx.save.saveData.rankingOptIn = nextOn;
+    ctx.save.persistSave();
+    ctx.ui.syncRankingOptInUI();
+    ctx.ui.updateTowerRankFooterNote();
+    if (!nextOn && !ctx.save.devTestActive() && ctx.save.saveData.playerId) {
+      ctx.ui.apiFetch("/api/tower/delete", {
+        method: "POST",
+        body: { player_id: ctx.save.saveData.playerId }
+      }).catch(function () { return null; });
+    }
+  });
+}
+
+var trRefreshBtn = document.getElementById("towerRankRefreshBtn");
+if (trRefreshBtn) trRefreshBtn.addEventListener("click", function () {
+  ctx.audio.ensureAudio(true);
+  ctx.ui.fetchTowerRanking();
+});
+var trCloseBtn = document.getElementById("towerRankCloseBtn");
+if (trCloseBtn) trCloseBtn.addEventListener("click", function () {
+  ctx.ui.closeTowerRankingModal();
+});
+var trFootCloseBtn = document.getElementById("towerRankFootCloseBtn");
+if (trFootCloseBtn) trFootCloseBtn.addEventListener("click", function () {
+  ctx.ui.closeTowerRankingModal();
+});
+var trModal = document.getElementById("towerRankingModal");
+if (trModal) trModal.addEventListener("click", function (e) {
+  if (e.target === trModal) ctx.ui.closeTowerRankingModal();
 });
 
 document.getElementById("ptmTest60Btn").addEventListener("click", function () {

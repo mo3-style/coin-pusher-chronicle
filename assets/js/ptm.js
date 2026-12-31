@@ -341,11 +341,13 @@ ctx.ptm.ptmHideScreens = function ptmHideScreens() {
 
 /* ===== ロビー ===== */
 ctx.ptm.openPtmLobby = function openPtmLobby() {
-  if (!ctx.ptm.ptmUnlocked()) { // RANK 10未満は入場不可
+  if (!ctx.ptm.ptmUnlocked()) { // RANK 10未満は閲覧モードでランキングを開く（Ver.1.3 案A）
     ctx.audio.ensureAudio(true);
     ctx.battle.showBallToast(
-      "🔒 古龍の塔はRANK 10で解放（現在 RANK " +
-      ctx.save.profile.rank + "）", "blue", 2600);
+      "RANK 10で古龍の塔が解放されます！まずはランキングをチェック！", "blue", 2800);
+    if (ctx.ui && typeof ctx.ui.openTowerRankingModal === "function") {
+      ctx.ui.openTowerRankingModal({ lockedView: true });
+    }
     return;
   }
   /* 既存セーブで到達済みだが未受取の報酬をここで付与。
@@ -615,7 +617,7 @@ ctx.ptm.ptmStartRun = function ptmStartRun() {
     timeLeft: ctx.state.ptmTest60 ? 60 : 180, // 60秒テスト／通常3:00（Ver.-36）
     test60: ctx.state.ptmTest60, forceGimmick: ctx.state.ptmForceGimmick,
     hurryAt: ctx.state.ptmTest60 ? 20 : 60, // HURRY UP!! 発動の残り秒数
-    coins: 0, crystals: 0,
+    coins: 0, rooms: 0, crystals: 0,
     crystalsBoard: 0, crystalsFloor: 0, crystalsAi: 0, // 結晶の内訳
     crystalLayout: null, // 現在の部屋の盤面結晶（入室時抽選）
     chestsOpened: 0, playerHp: ctx.save.PLAYER_MAX_HP, cells: [], teams: teams,
@@ -1196,6 +1198,7 @@ ctx.ptm.ptmAiCompleteRoom = function ptmAiCompleteRoom(team) {
   } else {
     var spawned = ctx.ptm.ptmSpawnChestOrSpecial(cell, team);
     team.stats.rooms++;
+    run.rooms = (run.rooms || 0) + 1;
     if (spawned === "chest") {
       team.stats.chests++;
       ctx.ptm.ptmLog("【" + team.name + "】" + (idx + 1) + "番を突破！宝箱を発見！");
@@ -1817,6 +1820,7 @@ ctx.ptm.ptmRoomClear = function ptmRoomClear() {
   run.playerHp = Math.min(ctx.save.PLAYER_MAX_HP,
     ctx.state.playerHp + Math.floor(ctx.save.PLAYER_MAX_HP * 0.05)); // 部屋クリアで最大HPの5%回復
   run.teams[0].stats.rooms++;
+  run.rooms = (run.rooms || 0) + 1;
   if (cell.type === "boss") {
     /* 1Pの門番撃破も門番列へ計上（Ver.-56。貢献度gatekeepers×3） */
     run.teams[0].stats.gatekeepers =
@@ -2126,6 +2130,8 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
   if (run.inBattle) ctx.ptm.ptmCleanupBattle();
   var prevBest = ctx.ptm.ptmBestFloor();
   var newRecord = !run.test60 && run.maxFloor > prevBest; // 60秒テストはベスト対象外
+  var rankBadge = document.getElementById("ptmRankBadge");
+  if (rankBadge) { rankBadge.hidden = true; rankBadge.innerHTML = ""; }
   if (!run.rewarded) { // 報酬加算は一度だけ
     run.rewarded = true;
     ctx.save.profile.coins += run.coins;
@@ -2144,6 +2150,56 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
     run.newRainbowRewards = (!run.test60 && !ptmTutorialReplay)
       ? ctx.ptm.ptmClaimRainbowRewards(run.maxFloor)
       : { floors: [], coins: 0 };
+    if (ctx.ui && typeof ctx.ui.sendTelemetryPing === "function") {
+      ctx.ui.sendTelemetryPing("tower_finish");
+    }
+    /* 古龍の塔 ソロランキングスコア送信（Ver.1.3） */
+    if (ctx.save.saveData.rankingOptIn !== false &&
+        !ctx.save.devTestActive() &&
+        !run.test60 && !run.forceGimmick &&
+        !ptmTutorialReplay && !ctx.state.ptmTutorialReplay &&
+        Number(run.maxFloor || 0) >= 1 &&
+        ctx.save.saveData.playerId &&
+        ctx.ui && typeof ctx.ui.apiFetch === "function") {
+      var team0Ids = (run.teams && run.teams[0] && Array.isArray(run.teams[0].ids))
+        ? run.teams[0].ids : [];
+      var monIdRe = /^[a-z0-9_]{1,24}$/;
+      var partyPayload = [];
+      for (var pi = 0; pi < team0Ids.length && partyPayload.length < 5; pi++) {
+        var mid = String(team0Ids[pi] || "");
+        if (monIdRe.test(mid) && ctx.save.MONSTERS && ctx.save.MONSTERS[mid]) {
+          partyPayload.push({
+            id: mid,
+            aw: (typeof ctx.save.isAwakened === "function" && ctx.save.isAwakened(mid)) ? 1 : 0
+          });
+        }
+      }
+      var pName = (typeof ctx.save.saveData.playerName === "string"
+        ? ctx.save.saveData.playerName.trim().slice(0, 10) : "") || "冒険者";
+      var scorePayload = {
+        player_id: ctx.save.saveData.playerId,
+        player_name: pName,
+        best_floor: Math.floor(run.maxFloor),
+        coins: Math.max(0, Math.floor(run.coins || 0)),
+        rooms: Math.max(0, Math.floor(run.rooms || 0)),
+        party: partyPayload,
+        app_version: "2026-12-31-122"
+      };
+      ctx.ui.apiFetch("/api/tower/score", {
+        method: "POST",
+        body: scorePayload
+      }).then(function (res) {
+        if (!res || !res.ok || !res.my_rank) return;
+        var el = document.getElementById("ptmRankBadge");
+        if (!el || ctx.state.screen !== "ptmResult") return;
+        var r = Math.max(1, Math.floor(Number(res.my_rank) || 0));
+        var t = Math.max(r, Math.floor(Number(res.total) || r));
+        el.innerHTML = "🏆 ランキング現在 <b>" + r + "位</b> / " +
+          ctx.battle.fmtNum(t) + "人" +
+          (res.updated ? ' <span class="ptm-rank-upd">記録更新!</span>' : "");
+        el.hidden = false;
+      }).catch(function () { return null; });
+    }
   }
   ctx.state.screen = "ptmResult";
   ctx.state.openingActive = true;
@@ -2638,6 +2694,16 @@ document.getElementById("ptmResultHomeBtn").addEventListener("click", function (
   ctx.ptm.ptmHideScreens();
   ctx.ui.showHomeScreen();
 });
+
+var ptmRankingBtn = document.getElementById("ptmRankingBtn");
+if (ptmRankingBtn) {
+  ptmRankingBtn.addEventListener("click", function () {
+    ctx.audio.ensureAudio(true);
+    if (ctx.ui && typeof ctx.ui.openTowerRankingModal === "function") {
+      ctx.ui.openTowerRankingModal({ lockedView: false });
+    }
+  });
+}
 
 /* ===== PTMタイマー＆AIティック =====
    タイマーはカットイン／DANGER／クリア演出／WAVE遷移／開幕／

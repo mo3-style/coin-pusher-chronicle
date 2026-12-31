@@ -22,6 +22,7 @@ window.CPC = window.CPC || {};
    でも同じハッシュ照合（auth.verify 共通）で解放できるように
    した（ソースは引き続き false 固定） */
 var ENABLE_DEV_TAB = false;
+var CPC_API_BASE = "https://cpc-api.mo3-style-com.workers.dev";
 
 /* ===== 物理・基本定数 ===== */
 var DEFAULTS = { thick: 0.15, coinWeight: 1.00, friction: 1.10, landSlide: 0, pusherSpeed: 0.60, stroke: 1.70, slope: 0.03 };
@@ -952,6 +953,7 @@ window.CPC.DATA = {
   ALLY_NAME_PRESETS: ALLY_NAME_PRESETS,
   PTM_GIMMICK_INFO: PTM_GIMMICK_INFO,
   PTM_ICONS: PTM_ICONS,
-  PTM_BOX_IMG: PTM_BOX_IMG
+  PTM_BOX_IMG: PTM_BOX_IMG,
+  CPC_API_BASE: CPC_API_BASE
 };
 })();
