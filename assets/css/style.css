@@ -7327,7 +7327,18 @@
     font-size:24px; font-weight:900; color:#ffe45e;
     text-shadow:0 2px 0 rgba(90,55,0,.85), 0 0 12px rgba(255,210,31,.95);
     animation:tutArrowBob .7s ease-in-out infinite alternate; }
-  #menuPtmTutorialReplayBtn { font-size:14px; letter-spacing:.01em; }
+  #menuPtmTutorialReplayBtn, #menuEmergencyTutorialReplayBtn { font-size:14px; letter-spacing:.01em; }
+  /* 緊急ミッション5ステップスポットライト（Ver.-116）：#emergencyScreen(z42)より前面(z43) */
+  #tutorialGuide.em-guide { z-index:43; }
+  #tutorialGuide.em-guide .tut-bubble-row {
+    bottom:calc(var(--bottom-nav-h, 72px) + 14px); }
+  #tutorialGuide.em-guide.em-ops-guide .tut-bubble-row {
+    bottom:calc(74px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px))); }
+  #tutorialGuide.em-guide.em-guide-top .tut-bubble-row {
+    top:calc(env(safe-area-inset-top, 0px) + 64px); bottom:auto; }
+  #tutorialGuide.em-guide #tutorialText b { color:#b85c08; }
+  #tutorialGuide.em-guide #tutorialSkipBtn { z-index:3;
+    top:calc(env(safe-area-inset-top, 0px) + 8px); right:8px; }
 
   /* ===== PTM BOX個別化・自動回収・タップ改善（Ver.2026-12-27-56） ===== */
   /* ロビー2P〜4P：ATKコンパクト表記＋名前全文（コレット隊等） */

@@ -1925,12 +1925,13 @@ ctx.battle.updateGravityGimmick = function updateGravityGimmick(gdt, attackLocke
     st.toastUntil = 0;
   }
   if (fx.active && !fx.blocked && !attackLocked && gdt > 0) {
-    var pullCap = 1.45 * Math.min(1.25, st.magnetPower || 1);
-    var dv = 2.4 * Math.min(1.25, st.magnetPower || 1) * gdt;
+    var mPow = Math.min(1.30, st.magnetPower || 1);
+    var pullCap = 2.7 * mPow;
+    var dv = 4.6 * mPow * gdt;
     ctx.phys.bodies.forEach(function (b) {
       if (b.kind !== "coin" || b.counted || b.sideFallen || b.dropping || b.shelfDrop) return;
       if (b.p[1] < -0.1 || b.p[2] > 1.15 || b.p[2] <= ctx.phys.SLOPE_Z1) return;
-      if (b.asleep && b.p[1] < 0.20) return; // 最下層保護
+      if (b.asleep && b.p[1] < 0.08) return; // 最下層保護（Ver.-116緩和）
       if (fx.side < 0 ? (b.p[0] > -0.55) : (b.p[0] < 0.55)) return; // 対象側2列のみ
       b.asleep = false; b.sleepT = 0;
       var nextVx = b.v[0] + fx.side * dv;
