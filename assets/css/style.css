@@ -8215,3 +8215,105 @@
     #finishDark.emergency-clear-black.emergency-clear-reveal {
       transition-duration:.01s; }
   }
+
+  /* ===== Ver.1.3 古龍の塔 ソロランキング（ボタン・リザルトバッジ・モーダル） ===== */
+  .ptm-head-right { display:flex; align-items:center; gap:6px; margin-left:auto; flex:none; }
+  .ptm-rank-btn { flex:none; padding:5px 9px; border-radius:999px;
+    border:1.5px solid rgba(255,220,120,.85);
+    background:linear-gradient(180deg,#5c3a10,#3b2207);
+    color:#ffe9a8; font-size:11px; font-weight:900; line-height:1.1;
+    white-space:nowrap; cursor:pointer;
+    box-shadow:0 2px 6px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,240,180,.35); }
+  .ptm-rank-btn:active { transform:scale(.96); }
+  .ptm-rank-badge { margin-top:6px; padding:5px 12px; border-radius:999px;
+    display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    flex-wrap:wrap; font-size:12px; font-weight:900; color:#4a2500;
+    background:linear-gradient(180deg,#fff3c4,#ffd966);
+    border:1.5px solid #f59e0b;
+    box-shadow:0 2px 8px rgba(0,0,0,.22); }
+  .ptm-rank-badge[hidden] { display:none; }
+  .ptm-rank-upd { padding:1px 6px; border-radius:999px; font-size:10.5px;
+    font-weight:900; color:#fff; background:#dc2626; }
+
+  /* ランキングモーダル（z-index:50 / ヘッダー・フッター固定＋中央スクロール＋safe-area） */
+  #towerRankingModal { position:fixed; inset:0; z-index:50; display:none;
+    flex-direction:column; background:rgba(8,12,24,.88);
+    padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    box-sizing:border-box; color:#f8fafc; }
+  #towerRankingModal.open { display:flex; }
+  .tr-shell { flex:1 1 auto; min-height:0; width:100%; max-width:520px;
+    margin:0 auto; display:flex; flex-direction:column; overflow:hidden;
+    background:linear-gradient(180deg,#1a1428,#100d1c);
+    border-left:1px solid rgba(255,215,120,.18);
+    border-right:1px solid rgba(255,215,120,.18); }
+  .tr-head { flex:none; display:flex; align-items:center; justify-content:space-between;
+    gap:8px; padding:10px 12px;
+    background:linear-gradient(180deg,#2d1f44,#1d142d);
+    border-bottom:1.5px solid rgba(255,210,110,.38); }
+  .tr-head-title { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .tr-head-title h2 { margin:0; font-size:15px; font-weight:900; color:#ffe7a0;
+    line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tr-total { font-size:11px; font-weight:700; color:#d8c49a; min-height:14px; }
+  .tr-head-actions { display:flex; align-items:center; gap:6px; flex:none; }
+  .tr-icon-btn { padding:6px 10px; border-radius:8px;
+    border:1px solid rgba(255,220,140,.5); background:rgba(255,255,255,.1);
+    color:#fff; font-size:12px; font-weight:800; cursor:pointer; }
+  .tr-icon-btn:active { transform:scale(.96); }
+  .tr-close-x { padding:6px 11px; }
+  .tr-body { flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden;
+    padding:10px 12px 14px; -webkit-overflow-scrolling:touch; }
+  .tr-section-label { margin:4px 0 6px; font-size:11.5px; font-weight:900;
+    color:#facc15; letter-spacing:.04em; }
+  .tr-list { display:flex; flex-direction:column; gap:7px; }
+  .tr-row { display:flex; align-items:center; gap:8px; padding:8px 10px;
+    border-radius:10px; background:rgba(255,255,255,.06);
+    border:1px solid rgba(255,255,255,.1); }
+  .tr-row.is-me { background:rgba(250,204,21,.15);
+    border-color:rgba(250,204,21,.75);
+    box-shadow:0 0 10px rgba(250,204,21,.22); }
+  .tr-row.tr-me-card { margin-bottom:10px; }
+  .tr-rank { flex:none; min-width:52px; text-align:center; font-size:12.5px;
+    font-weight:900; color:#e2e8f0; padding:4px 5px; border-radius:8px;
+    background:rgba(0,0,0,.32); }
+  .tr-rank.r1 { background:linear-gradient(180deg,#fde047,#ca8a04); color:#422006; }
+  .tr-rank.r2 { background:linear-gradient(180deg,#e2e8f0,#94a3b8); color:#0f172a; }
+  .tr-rank.r3 { background:linear-gradient(180deg,#fdba74,#c2410c); color:#fff7ed; }
+  .tr-main { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:3px; }
+  .tr-top { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+  .tr-name { font-size:13px; font-weight:800; color:#fff; min-width:0;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    display:inline-flex; align-items:center; gap:5px; }
+  .tr-me-tag { flex:none; font-size:9.5px; font-weight:900; padding:1px 5px;
+    border-radius:999px; background:#facc15; color:#422006; }
+  .tr-floor { flex:none; font-size:14px; color:#fde047; white-space:nowrap; }
+  .tr-meta { display:flex; align-items:center; gap:10px; font-size:11px;
+    color:#cbd5e1; font-weight:700; }
+  .tr-party { display:flex; align-items:center; gap:4px; margin-top:2px; }
+  .tr-face { position:relative; width:28px; height:28px; border-radius:50%;
+    overflow:hidden; border:1.5px solid #d4af37; background:#1e1b2e; flex:none; }
+  .tr-face.aw { border-color:#facc15; box-shadow:0 0 6px rgba(250,204,21,.6); }
+  .tr-face img { width:100%; height:100%; object-fit:cover; display:block; }
+  .tr-aw-mark { position:absolute; right:-1px; bottom:-1px; width:12px; height:12px;
+    border-radius:50%; background:#f59e0b; color:#fff; font-size:8px;
+    font-weight:900; line-height:12px; text-align:center;
+    border:1px solid #fff; }
+  .tr-state { padding:32px 14px; text-align:center; color:#cbd5e1; font-size:13px;
+    line-height:1.6; }
+  .tr-retry-btn { margin-top:10px; padding:8px 18px; border-radius:999px;
+    border:1.5px solid #facc15; background:linear-gradient(180deg,#eab308,#b45309);
+    color:#fff; font-size:13px; font-weight:900; cursor:pointer; }
+  .tr-foot { flex:none; display:flex; align-items:center; justify-content:space-between;
+    gap:8px; padding:9px 12px;
+    background:linear-gradient(180deg,#1d142d,#140e21);
+    border-top:1px solid rgba(255,210,110,.3); }
+  .tr-foot-note { font-size:11px; color:#d8c49a; line-height:1.35; flex:1 1 auto; min-width:0; }
+  .tr-foot-close { flex:none; padding:7px 16px; border-radius:8px;
+    border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.12);
+    color:#fff; font-size:12.5px; font-weight:800; cursor:pointer; }
+  @media (max-width: 375px) {
+    .ptm-rank-btn { padding:4px 7px; font-size:10.5px; }
+    .tr-head-title h2 { font-size:14px; }
+    .tr-rank { min-width:46px; font-size:11.5px; }
+    .tr-face { width:25px; height:25px; }
+  }
+
