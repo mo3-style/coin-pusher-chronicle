@@ -146,6 +146,124 @@
     border: 1px dashed rgba(217,168,60,.6); border-radius: 14px; background: rgba(44,29,14,.55);
   }
   footer { margin-top: 24px; text-align: center; font-size: 12px; color: #a98f5f; }
+
+  /* ゲーム紹介（クエスト／古龍の塔／緊急ミッション） */
+  .intro-lead { margin: -4px 4px 14px; text-align: center; font-size: 14.5px; color: #e3d3ab; }
+  .mode-card {
+    margin-top: 14px; overflow: hidden; border-radius: 16px;
+    background: rgba(44,29,14,.85); border: 1px solid rgba(217,168,60,.55);
+    box-shadow: 0 10px 26px rgba(0,0,0,.5);
+  }
+  .mode-visual { position: relative; height: 168px; overflow: hidden; background: #140d06; }
+  .mode-visual img.bg { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 38%; }
+  .mode-visual::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(20,13,6,0) 45%, rgba(20,13,6,.92) 100%);
+  }
+  .mode-visual .mode-title {
+    position: absolute; left: 14px; right: 14px; bottom: 8px; z-index: 1;
+    display: flex; align-items: center; gap: 9px;
+  }
+  .mode-visual .mode-title img.icon { width: 38px; height: auto; flex: none;
+    filter: drop-shadow(0 3px 6px rgba(0,0,0,.7)); }
+  .mode-visual .mode-title h3 {
+    margin: 0; font-size: 20px; letter-spacing: .04em; color: #ffd76a;
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+    text-shadow: 0 2px 8px rgba(0,0,0,.9);
+  }
+  .mode-visual .mode-title .tag {
+    margin-left: auto; flex: none; padding: 3px 10px; border-radius: 99px;
+    font-size: 11.5px; font-weight: 800; color: #ffe9b0;
+    background: rgba(20,13,6,.72); border: 1px solid rgba(217,168,60,.8);
+  }
+  /* 緊急ミッション：紅蓮の古龍（透過PNG）を暗紅の背景に据える */
+  .mode-visual.raid {
+    background:
+      radial-gradient(90% 130% at 50% 115%, rgba(255,92,28,.5) 0%, rgba(255,92,28,0) 60%),
+      linear-gradient(180deg, #2b0605 0%, #180302 100%);
+  }
+  .mode-visual.raid img.boss {
+    position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: min(96%, 500px); height: auto;
+    filter: drop-shadow(0 10px 22px rgba(0,0,0,.75));
+  }
+  .mode-body { padding: 13px 16px 15px; font-size: 14.5px; }
+  .mode-body p { margin: 0 0 9px; }
+  .mode-body b { color: #ffe9b0; }
+  .mode-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+  .mode-points li { position: relative; padding-left: 20px; }
+  .mode-points li::before {
+    content: "◆"; position: absolute; left: 2px; top: 0;
+    font-size: 10px; line-height: 2.1; color: #d9a83c;
+  }
+  .area-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 11px; }
+  .area-strip figure { margin: 0; }
+  .area-strip img {
+    display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover;
+    border-radius: 9px; border: 1px solid rgba(217,168,60,.5);
+  }
+  .area-strip figcaption {
+    margin-top: 3px; text-align: center; font-size: 10.5px; line-height: 1.35; color: #d8c69c;
+  }
+
+  /* スクロール誘導：左下縦書き＋流れる縦ライン＋矢印
+     （ゲーム内クエスト画面のscroll誘導と同じ意匠。
+     最上部付近でのみ表示し、スクロールしたら消える） */
+  .scroll-fade {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 64px; z-index: 40;
+    pointer-events: none; opacity: 0; transition: opacity .35s ease;
+    background: linear-gradient(180deg, rgba(20,13,6,0), rgba(20,13,6,.6));
+  }
+  .scroll-fade.show { opacity: 1; }
+  .scroll-guide {
+    position: fixed; z-index: 41;
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    bottom: calc(14px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    padding: 10px 5px 8px; border-radius: 99px; cursor: pointer;
+    font-family: inherit;
+    background: rgba(20,13,6,.78); border: 1px solid rgba(217,168,60,.8);
+    box-shadow: 0 4px 14px rgba(0,0,0,.55), inset 0 1px 2px rgba(255,240,200,.25);
+    -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+    opacity: 0; visibility: hidden; transform: translateY(6px);
+    transition: opacity .35s ease, transform .35s ease, visibility .35s;
+  }
+  .scroll-guide.show { opacity: 1; visibility: visible; transform: none; }
+  .scroll-guide .sg-text {
+    writing-mode: vertical-rl; font-size: 11px; font-weight: 800;
+    letter-spacing: .28em; color: #f5e3b3;
+    text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.8);
+  }
+  .scroll-guide .sg-line {
+    position: relative; width: 2px; height: 30px; overflow: hidden; border-radius: 2px;
+  }
+  .scroll-guide .sg-line i {
+    position: absolute; inset: 0; border-radius: 2px;
+    background: linear-gradient(180deg, rgba(245,227,179,.15), #f5e3b3 55%, #d9a83c);
+    box-shadow: 0 0 6px rgba(242,201,76,.8);
+    animation: scrollGuideLine 1.9s ease-in-out infinite;
+  }
+  @keyframes scrollGuideLine {
+    0% { transform: scaleY(0); transform-origin: top; }
+    45% { transform: scaleY(1); transform-origin: top; }
+    55% { transform: scaleY(1); transform-origin: bottom; }
+    100% { transform: scaleY(0); transform-origin: bottom; }
+  }
+  .scroll-guide .sg-arrow {
+    width: 9px; height: 9px; margin-top: -2px;
+    border-right: 2.5px solid #ffd76a; border-bottom: 2.5px solid #ffd76a;
+    transform: rotate(45deg);
+    filter: drop-shadow(0 1px 3px rgba(0,0,0,.9));
+    animation: scrollGuideArrow 1.9s ease-in-out infinite;
+  }
+  @keyframes scrollGuideArrow {
+    0%, 100% { transform: rotate(45deg) translate(0, 0); opacity: .55; }
+    50% { transform: rotate(45deg) translate(3px, 3px); opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .scroll-guide .sg-line i { animation: none; transform: scaleY(1); }
+    .scroll-guide .sg-arrow { animation: none; opacity: 1; }
+  }
 </style>
 </head>
 <body>
@@ -214,10 +332,96 @@
   <a class="main-btn" id="mainBtn" href="assets/app.html?install=1">📱 ホーム画面に追加して遊ぶ（推奨・全画面＆オフライン）</a>
   <a class="sub-link" href="./">まずはブラウザのままお試しプレイ（※アプリ版とはセーブが別になります）</a>
 
+  <h2>どんな冒険が待ってるの？</h2>
+  <p class="intro-lead">本格3Dコイン落とし×RPG。盤面をタップしてコインを落とし、押し出して落とした分だけ仲間モンスターが戦う、爽快バトルが待ってます☆</p>
+
+  <section class="mode-card">
+    <div class="mode-visual">
+      <img class="bg" src="assets/bg/bg_area8_castle.webp" alt="エリア8「終焉の暗黒城」" loading="lazy" decoding="async" />
+      <div class="mode-title">
+        <img class="icon" src="assets/home/icon_nav_quest.webp" alt="" loading="lazy" decoding="async" />
+        <h3>クエスト</h3>
+        <span class="tag">8エリア・24ミッション</span>
+      </div>
+    </div>
+    <div class="mode-body">
+      <p>王城のコイン遺跡から終焉の暗黒城まで、<b>全8エリア・24ミッション</b>（各エリア初級／中級／上級）を進む本編です。</p>
+      <ul class="mode-points">
+        <li>盤面をタップ連打でコイン投入。手前に落としたコインのレーンの仲間が攻撃します</li>
+        <li>落ちてくる<b>スキルBOX</b>や3色の珠で、壁・引力・時間凍結など盤面を操るスキルが発動</li>
+        <li>仲間は<b>全61体</b>。編成5体＋リーダーを組み替えて、エリアごとのギミックに挑もう</li>
+      </ul>
+      <div class="area-strip">
+        <figure>
+          <img src="assets/bg/bg_area2_pirate.webp" alt="エリア2「蒼海の海賊船」" loading="lazy" decoding="async" />
+          <figcaption>蒼海の海賊船</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/bg/bg_area5_forest.webp" alt="エリア5「翠緑の古代樹海」" loading="lazy" decoding="async" />
+          <figcaption>翠緑の古代樹海</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/bg/bg_area7_sky.webp" alt="エリア7「雷鳴の天空城」" loading="lazy" decoding="async" />
+          <figcaption>雷鳴の天空城</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/bg/bg_area8_castle.webp" alt="エリア8「終焉の暗黒城」" loading="lazy" decoding="async" />
+          <figcaption>終焉の暗黒城</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="mode-card">
+    <div class="mode-visual">
+      <img class="bg" src="assets/bg/bg_ptm_dungeon.webp" alt="古龍の塔の地下迷宮" loading="lazy" decoding="async" />
+      <div class="mode-title">
+        <img class="icon" src="assets/home/icon_nav_ptm.webp" alt="" loading="lazy" decoding="async" />
+        <h3>古龍の塔</h3>
+        <span class="tag">RANK10で解放</span>
+      </div>
+    </div>
+    <div class="mode-body">
+      <p><b>RANK10</b>で解放される、仲間と一緒に潜る探索モード。<b>制限時間3分</b>で1Fから20Fを目指します。</p>
+      <ul class="mode-points">
+        <li>AI仲間3人と手分けしてマスを探索。宝箱や門番とのバトルが待ち受けます</li>
+        <li>塔でしか手に入らない<b>「覚醒の結晶」</b>で、仲間を＋覚醒して大幅強化</li>
+        <li>登るほど敵は強く、報酬も豪華に。どこまで登れるか腕試し☆</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="mode-card">
+    <div class="mode-visual raid">
+      <img class="boss" src="assets/monsters/boss_raid_01_body.png" alt="大ボス「紅蓮の古龍」" loading="lazy" decoding="async" />
+      <div class="mode-title">
+        <h3>緊急ミッション</h3>
+        <span class="tag">大ボス「紅蓮の古龍」</span>
+      </div>
+    </div>
+    <div class="mode-body">
+      <p>エリア8初級をクリアすると、戦角笛の音とともに大ボス<b>「紅蓮の古龍」</b>が出現。総力戦のレイドバトルです。</p>
+      <ul class="mode-points">
+        <li>まず<b>仲間3隊（15体）がリレー突撃</b>する前哨戦で、両腕を狙って削ります</li>
+        <li>続く<b>決戦120秒</b>はあなたの番。部位を破壊すると敵の攻撃を封じ、本体へのダメージもアップ</li>
+        <li>討伐報酬の翡翠コイン<b>「翠龍貨」</b>は専用交換所で、強力なSSRモンスターなどと交換できます</li>
+      </ul>
+    </div>
+  </section>
+
+  <a class="main-btn" id="mainBtn2" href="assets/app.html?install=1">📱 ホーム画面に追加して遊ぶ（推奨・全画面＆オフライン）</a>
+
   <p class="env">iPhone 17 Pro（Safari・ホーム画面アプリ版）を基準に実機調整しています（iPhone／Android どちらのホーム画面追加にも対応・完全無料／登録不要／課金なし）</p>
 
   <footer>COIN PUSHER CHRONICLE 公式プレイ案内</footer>
 </div>
+
+<div class="scroll-fade" id="scrollFade" aria-hidden="true"></div>
+<button class="scroll-guide" id="scrollGuide" type="button" aria-label="下へスクロール">
+  <span class="sg-text">下へスクロール</span>
+  <span class="sg-line" aria-hidden="true"><i></i></span>
+  <span class="sg-arrow" aria-hidden="true"></span>
+</button>
 
 <script>
 (function () {
@@ -251,6 +455,12 @@
          ここから追加すると全画面アプリ版になる） */
       mainBtn.href = "assets/app.html?install=1";
       mainBtn.textContent = "📱 ホーム画面に追加して遊ぶ（推奨・全画面＆オフライン）";
+    }
+    /* 紹介セクション下のボタンも同じ導線に同期する */
+    var mainBtn2 = document.getElementById("mainBtn2");
+    if (mainBtn2) {
+      mainBtn2.href = mainBtn.href;
+      mainBtn2.textContent = mainBtn.textContent;
     }
   }
   ["ios", "android", "pc"].forEach(function (k) {
@@ -294,6 +504,41 @@
       } else fallback();
     });
   }
+
+  /* スクロール誘導（左下）：スクロール余地があり、最上部付近に
+     いる間だけ表示する。スクロールしたら（最下部到達も含む）
+     フェードアウトし、最上部へ戻ると再び表示する */
+  var scrollGuide = document.getElementById("scrollGuide");
+  var scrollFade = document.getElementById("scrollFade");
+  function updateScrollGuide() {
+    var doc = document.documentElement;
+    var max = doc.scrollHeight - window.innerHeight;
+    var y = window.scrollY || doc.scrollTop || 0;
+    var show = max > 40 && y < 90 && (max - y) > 40;
+    scrollGuide.classList.toggle("show", show);
+    scrollFade.classList.toggle("show", show);
+  }
+  var guideTicking = false;
+  function requestGuideUpdate() {
+    if (guideTicking) return;
+    guideTicking = true;
+    requestAnimationFrame(function () {
+      guideTicking = false;
+      updateScrollGuide();
+    });
+  }
+  window.addEventListener("scroll", requestGuideUpdate, { passive: true });
+  window.addEventListener("resize", requestGuideUpdate);
+  window.addEventListener("load", updateScrollGuide);
+  updateScrollGuide();
+  scrollGuide.addEventListener("click", function () {
+    var reduce = window.matchMedia
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollBy({
+      top: Math.round(window.innerHeight * 0.75),
+      behavior: reduce ? "auto" : "smooth"
+    });
+  });
 })();
 </script>
 </body>
