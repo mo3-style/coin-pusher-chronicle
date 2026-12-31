@@ -1555,7 +1555,7 @@ ctx.battle.area58Params = function area58Params(area, leader) {
     orbDmg: isBeg ? 700 : isUp ? 1300 : 900,
     orbLife: isUp ? 16 : 14,
     galeDur: 5.5 + bossBonus + enrageBonus,
-    galeDrift: isBeg ? 0.78 : isUp ? 1.08 : 0.92,
+    galeDrift: isBeg ? 1.65 : isUp ? 2.45 : 2.05,
     magnetDur: 5.0 + bossBonus + enrageBonus
   };
 };
@@ -1585,8 +1585,8 @@ ctx.battle.assignWaveLeader = function assignWaveLeader(enemies, allowDead) {
 
 ctx.battle.freshArea56State = function freshArea56State() {
   return {
-    rootSurgeRemain: 0, rootSurgeDur: 4.5, rootSurgePower: 1, rootSurgePhase: 0, overgrowth: false,
-    quicksandRemain: 0, quicksandDur: 4.5, quicksandPower: 1, sandstorm: false,
+    rootSurgeRemain: 0, rootSurgeDur: 4.5, rootSurgePower: 1, rootSurgePhase: 0, rootSurgeNextBurst: 0.15, rootSurgePulse: 0, overgrowth: false,
+    quicksandRemain: 0, quicksandDur: 4.5, quicksandPower: 1, quicksandPhase: 0, quicksandNextPulse: 0.15, quicksandPulse: 0, sandstorm: false,
     toastText: "", toastCls: "", toastUntil: 0
   };
 };
@@ -1600,7 +1600,8 @@ ctx.battle.resetArea56ForWave = function resetArea56ForWave() {
 };
 ctx.battle.endArea56Fx = function endArea56Fx() {
   ctx.phys.state.vineMuScale = 1; // 確定物理の摩擦へ常に維持
-  ctx.phys.state.rootSurgeFx = { active: false, phase: 0, relief: false };
+  ctx.phys.state.rootSurgeFx = { active: false, phase: 0, pulse: 0, relief: false };
+  ctx.phys.state.quicksandFx = { active: false, phase: 0, pulse: 0 };
   document.body.classList.remove("vine-active", "vine-relief",
     "sand-active", "sand-dir-left", "sand-dir-right", "sand-quicksand");
 };
@@ -1611,7 +1612,7 @@ ctx.battle.area56Toast = function area56Toast(text, cls, ms) {
   ctx.state.area56State.toastUntil = performance.now() + (ms || 2200);
   ctx.battle.showGimmickSign(text, ctx.state.area56State.toastCls, ms || 2200);
 };
-/* 大樹の根の突上げFX（mosslinのリーフヒールはvineReliefUntilで押し出し力0.25x） */
+/* 大樹の根の突上げFX（mosslinのリーフヒールはvineReliefUntilで押し出し力0.35x） */
 ctx.battle.syncVineFx = function syncVineFx() {
   ctx.phys.state.vineMuScale = 1; // 確定P.friction不変
   var st = ctx.state.area56State;
@@ -1620,6 +1621,7 @@ ctx.battle.syncVineFx = function syncVineFx() {
   ctx.phys.state.rootSurgeFx = {
     active: active,
     phase: st ? (st.rootSurgePhase || 0) : 0,
+    pulse: st ? (st.rootSurgePulse || 0) : 0,
     relief: !!(active && relief)
   };
   document.body.classList.toggle("vine-active", active);
@@ -1634,22 +1636,39 @@ ctx.battle.updateVineGimmick = function updateVineGimmick(gdt, attackLocked) {
     if (!attackLocked && gdt > 0) {
       st.rootSurgeRemain = Math.max(0, st.rootSurgeRemain - gdt);
       st.rootSurgePhase = (st.rootSurgePhase || 0) + gdt;
+      st.rootSurgePulse = Math.max(0, (st.rootSurgePulse || 0) - gdt * 2.6);
       var relief = ctx.phys.state.simTime < ctx.phys.state.vineReliefUntil;
-      var scale = (relief ? 0.25 : 1) * Math.min(1.3, st.rootSurgePower || 1);
-      var wave = 0.65 + 0.35 * Math.sin(st.rootSurgePhase * 6.5);
+      var pScale = (relief ? 0.35 : 1) * Math.min(1.3, st.rootSurgePower || 1);
+      if (typeof st.rootSurgeNextBurst !== "number") st.rootSurgeNextBurst = 0.15;
+      var burstFire = false;
+      if (st.rootSurgePhase >= st.rootSurgeNextBurst) {
+        burstFire = true;
+        st.rootSurgeNextBurst += 0.75;
+        st.rootSurgePulse = 1.0;
+        if (!ctx.state.prefersReduced) {
+          ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, relief ? 0.025 : 0.055);
+          ctx.phys.state.shakeUntil = Math.max(ctx.phys.state.shakeUntil || 0, performance.now() + 200);
+        }
+      }
+      var phaseSeed = Math.floor(st.rootSurgePhase * 10);
       ctx.phys.bodies.forEach(function (b) {
         if (b.kind !== "coin" || b.counted || b.sideFallen || b.dropping || b.shelfDrop) return;
-        if (Math.abs(b.p[0]) > 1.15 || b.p[1] < -0.1 || b.p[2] > 1.15) return;
-        if (Math.abs(b.p[0]) > 2.05) return;
-        var outSide = b.p[0] > 0.04 ? 1 : b.p[0] < -0.04 ? -1 : (b.id % 2 ? 1 : -1);
+        if (Math.abs(b.p[0]) > 1.35 || b.p[1] < -0.1 || b.p[2] > 1.15 || b.p[2] < -3.6) return;
+        var outSide = b.p[0] > 0.08 ? 1 : b.p[0] < -0.08 ? -1 : (((b.id + phaseSeed) % 2) ? 1 : -1);
         b.asleep = false; b.sleepT = 0;
-        var nextVx = b.v[0] + outSide * 2.1 * wave * scale * gdt;
-        b.v[0] = Math.max(-1.85, Math.min(1.85, nextVx));
-        b.v[1] = Math.min(1.35, b.v[1] + 0.85 * wave * scale * gdt);
+        if (burstFire) {
+          b.v[1] = Math.min(3.1, Math.max(b.v[1], 2.15 * pScale));
+          var burstVx = b.v[0] + outSide * 3.4 * pScale;
+          b.v[0] = Math.max(-4.6, Math.min(4.6, burstVx));
+        } else {
+          var nextVx = b.v[0] + outSide * 1.45 * pScale * gdt;
+          b.v[0] = Math.max(-3.2, Math.min(3.2, nextVx));
+        }
       });
     }
     if (st.rootSurgeRemain <= 0) {
       st.rootSurgeRemain = 0;
+      st.rootSurgePulse = 0;
       ctx.battle.area56Toast("🌿 根の突上げが収まった", "vine", 1500);
     }
   }
@@ -1760,34 +1779,59 @@ ctx.battle.updateTreasureOrbs = function updateTreasureOrbs(gdt, attackLocked, n
   });
   expired.forEach(ctx.battle.expireTreasureOrb);
 };
+ctx.battle.syncSandFx = function syncSandFx() {
+  var st = ctx.state.area56State;
+  var active = !!(ctx.battle.normalArea58Number() === 6 && st && st.quicksandRemain > 0);
+  ctx.phys.state.quicksandFx = {
+    active: active,
+    phase: st ? (st.quicksandPhase || 0) : 0,
+    pulse: st ? (st.quicksandPulse || 0) : 0
+  };
+  document.body.classList.toggle("sand-active", active);
+  document.body.classList.toggle("sand-quicksand", active);
+  return active;
+};
 ctx.battle.updateSandGimmick = function updateSandGimmick(gdt, attackLocked) {
   if (!ctx.state.area56State) ctx.state.area56State = ctx.battle.freshArea56State();
   var st = ctx.state.area56State;
   if (!ctx.state.battleInserted) {
+    ctx.phys.state.quicksandFx = { active: false, phase: 0, pulse: 0 };
     document.body.classList.remove("sand-active", "sand-quicksand");
     return;
   }
   if (st.quicksandRemain > 0) {
     if (!attackLocked && gdt > 0) {
       st.quicksandRemain = Math.max(0, st.quicksandRemain - gdt);
-      var pull = 0.65 * Math.min(1.25, st.quicksandPower || 1);
+      st.quicksandPhase = (st.quicksandPhase || 0) + gdt;
+      st.quicksandPulse = Math.max(0, (st.quicksandPulse || 0) - gdt * 3.0);
+      var pScale = Math.min(1.3, st.quicksandPower || 1);
+      if (typeof st.quicksandNextPulse !== "number") st.quicksandNextPulse = 0.15;
+      var pulseFire = false;
+      if (st.quicksandPhase >= st.quicksandNextPulse) {
+        pulseFire = true;
+        st.quicksandNextPulse += 0.45;
+        st.quicksandPulse = 1.0;
+      }
       ctx.phys.bodies.forEach(function (b) {
-        if (b.kind !== "coin" || b.counted || b.sideFallen || b.dropping || b.shelfDrop) return;
-        if (Math.abs(b.p[0]) > 1.45 || b.p[1] < -0.1 || b.p[2] > 1.05 || b.p[2] < -3.85) return;
-        if (b.asleep && b.p[1] < 0.20) return; // 最下層asleep保護
+        if (b.kind !== "coin" || b.isTreasureOrb || b.counted || b.sideFallen || b.dropping || b.shelfDrop) return;
+        if (Math.abs(b.p[0]) > 1.85 || b.p[1] < -0.1 || b.p[2] > 1.35 || b.p[2] <= -3.55) return;
         b.asleep = false; b.sleepT = 0;
-        var nextVz = b.v[2] - pull * gdt * 1.4;
-        b.v[2] = Math.max(-0.95, nextVz);
+        b.v[2] = Math.max(-3.4 * pScale, b.v[2] - (4.6 * pScale) * gdt);
+        if (pulseFire) {
+          b.v[1] = Math.min(1.8, Math.max(b.v[1], 1.15 * pScale));
+          b.v[2] = Math.max(-3.6 * pScale, b.v[2] - 2.1 * pScale);
+          var sx = b.p[0] > 0.04 ? 1 : b.p[0] < -0.04 ? -1 : 0;
+          if (sx !== 0) b.v[0] = Math.max(-2.6, Math.min(2.6, b.v[0] - sx * 0.45 * pScale));
+        }
       });
     }
     if (st.quicksandRemain <= 0) {
       st.quicksandRemain = 0;
+      st.quicksandPulse = 0;
       ctx.battle.area56Toast("🏜 流砂の渦が収まった", "sand", 1500);
     }
   }
-  var active = st.quicksandRemain > 0;
-  document.body.classList.toggle("sand-active", active);
-  document.body.classList.toggle("sand-quicksand", active);
+  var active = ctx.battle.syncSandFx();
   var now = performance.now();
   if (now < st.toastUntil) {
     ctx.battle.showGimmickSign(st.toastText, st.toastCls, 400);
@@ -1807,7 +1851,7 @@ ctx.battle.updateSandGimmick = function updateSandGimmick(gdt, attackLocked) {
 /* ===== エリア7「天空の突風」＋帯電タイム／エリア8「暗黒の引力」＋壁対策 ===== */
 ctx.battle.freshArea78State = function freshArea78State() {
   return {
-    galeRemain: 0, galeDur: 5.5, galeDir: 1, galeNextDir: 1, galeDrift: 0.92,
+    galeRemain: 0, galeDur: 5.5, galeDir: 1, galeNextDir: 1, galeDrift: 2.05,
     chargeRemain: 0, overdrive: false,
     magnetRemain: 0, magnetDur: 5.0, magnetSide: -1, magnetNextSide: -1, magnetPower: 1, magnetPhase: 0, magnetBlocked: false,
     eclipse: false,
@@ -1852,7 +1896,7 @@ ctx.battle.syncLightningFx = function syncLightningFx() {
   var dir = st && st.galeDir < 0 ? -1 : 1;
   ctx.phys.state.skyGaleActive = active && !attackLocked;
   ctx.phys.state.skyGaleDir = dir;
-  ctx.phys.state.skyGaleDrift = (active && !attackLocked) ? (st.galeDrift || 0.92) : 0;
+  ctx.phys.state.skyGaleDrift = (active && !attackLocked) ? (st.galeDrift || 2.05) : 0;
   document.body.classList.toggle("gale-active", active);
   document.body.classList.toggle("gale-dir-right", active && dir > 0);
   document.body.classList.toggle("gale-dir-left", active && dir < 0);
@@ -1992,6 +2036,8 @@ ctx.battle.triggerArea58Gimmick = function triggerArea58Gimmick(area, leaderIdx)
     ctx.state.area56State.rootSurgeRemain = p.rootDur;
     ctx.state.area56State.rootSurgePower = p.power;
     ctx.state.area56State.rootSurgePhase = 0;
+    ctx.state.area56State.rootSurgeNextBurst = 0.15;
+    ctx.state.area56State.rootSurgePulse = 0.85;
     ctx.battle.wakeBoardBodies();
     ctx.battle.syncVineFx();
     if (!ctx.state.prefersReduced) {
@@ -2007,6 +2053,11 @@ ctx.battle.triggerArea58Gimmick = function triggerArea58Gimmick(area, leaderIdx)
     ctx.state.area56State.quicksandDur = p.quicksandDur;
     ctx.state.area56State.quicksandRemain = p.quicksandDur;
     ctx.state.area56State.quicksandPower = p.power;
+    ctx.state.area56State.quicksandPhase = 0;
+    ctx.state.area56State.quicksandNextPulse = 0.15;
+    ctx.state.area56State.quicksandPulse = 0.85;
+    ctx.battle.wakeBoardBodies();
+    ctx.battle.syncSandFx();
     ctx.battle.spawnTreasureOrb((Math.random() - 0.5) * 1.4, p.orbLife);
     ctx.battle.area56Toast("🏜 流砂の渦！黄金の宝玉が出現！", "sand", 2200);
     return true;
@@ -3138,7 +3189,8 @@ ctx.battle.updateGimmicks = function updateGimmicks(dt) {
       ctx.phys.state.gravityScale = 1;
       ctx.phys.state.skyGaleActive = false;
       ctx.phys.state.skyGaleDrift = 0;
-      ctx.phys.state.rootSurgeFx = { active: false, phase: 0, relief: false };
+      ctx.phys.state.rootSurgeFx = { active: false, phase: 0, pulse: 0, relief: false };
+      ctx.phys.state.quicksandFx = { active: false, phase: 0, pulse: 0 };
       ctx.phys.state.darkMagnetFx = { active: false, side: -1, blocked: false, phase: 0 };
     }
     ctx.state.swellCamX *= 0.9;
@@ -9749,7 +9801,8 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
   } else if (fx === "goldenRoll") { // スカラベウス：流砂の渦即解除＋お宝寄せ（黄金の宝玉含む・非消去）＋コイン2枚（覚醒4枚）
     if (ctx.state.area56State && ctx.state.area56State.quicksandRemain > 0) {
       ctx.state.area56State.quicksandRemain = 0;
-      document.body.classList.remove("sand-active", "sand-quicksand");
+      ctx.state.area56State.quicksandPulse = 0;
+      ctx.battle.syncSandFx();
       ctx.battle.hideGimmickSign();
       ctx.battle.area56Toast("🏜 流砂の渦を解除！", "sand", 1800);
     }
@@ -9832,7 +9885,8 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
     }
     if (ctx.state.area56State && ctx.state.area56State.quicksandRemain > 0) {
       ctx.state.area56State.quicksandRemain = 0;
-      document.body.classList.remove("sand-active", "sand-quicksand");
+      ctx.state.area56State.quicksandPulse = 0;
+      ctx.battle.syncSandFx();
       ctx.battle.hideGimmickSign();
       ctx.battle.area56Toast("🏜 流砂の渦を解除！", "sand", 1800);
     }
@@ -11030,8 +11084,7 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
     a56.quicksandPower = Math.max(0.5, Math.min(2, ctx.battle.sleepNum(snap.area56.quicksandPower, 1)));
     a56.sandstorm = !!snap.area56.sandstorm;
     ctx.battle.syncVineFx();
-    document.body.classList.toggle("sand-active", a56.quicksandRemain > 0);
-    document.body.classList.toggle("sand-quicksand", a56.quicksandRemain > 0);
+    ctx.battle.syncSandFx();
   }
   /* エリア7・8ギミック状態の復元（旧-112保存のbolt/gravキーも安全に無視・
      次WAVE正規化保存では持ち込まない） */
