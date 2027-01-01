@@ -1524,8 +1524,8 @@ ctx.battle.clearBombs = function clearBombs() {
   ctx.battle.setSwellRot(0);
   ctx.battle.endArea56Fx();
   ctx.battle.endArea78Fx();
-  /* エリア4凍結もWAVE／クリアを跨がない。
-     摩擦倍率はここで必ず通常（1）へ戻し、確定物理値へ正確に復帰 */
+  /* エリア4雪山もWAVE／クリアを跨がない（珠・当たり玉保護） */
+  if (typeof ctx.battle.clearSnowBank === "function") ctx.battle.clearSnowBank(false);
   ctx.battle.endFreezeFx();
 };
 
@@ -1545,22 +1545,15 @@ ctx.battle.snowGimmickActive = function snowGimmickActive() {
   return ctx.save.isArea4() || ctx.ptm.ptmGimmickKind() === "snow";
 };
 
-ctx.battle.snowMoonEnabled = function snowMoonEnabled() {
-  if (ctx.ptm.ptmGimmickKind() === "snow") return true;
-  if (!ctx.save.isArea4()) return false;
+ctx.battle.snowParams = function snowParams() {
+  if (ctx.ptm.ptmGimmickKind() === "snow") return { period: 25, first: 18, dur: 9.0 };
   var key = ctx.save.MISSIONS[ctx.state.currentMissionIndex] &&
     ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty;
-  return key !== "snow_beginner" || ctx.state.wave >= 3; // 初級はW3のみ
+  if (key === "snow_extreme") return { period: 22, first: 16, dur: 10.5 };
+  if (key === "snow_upper") return { period: 24, first: 17, dur: 9.5 };
+  if (key === "snow_middle") return { period: 26, first: 18, dur: 9.0 };
+  return { period: 28, first: 20, dur: 8.0 };
 };
-
-ctx.battle.snowAvalancheEnabled = function snowAvalancheEnabled() {
-  if (ctx.ptm.ptmGimmickKind() === "snow") return true;
-  if (!ctx.save.isArea4()) return false;
-  var key = ctx.save.MISSIONS[ctx.state.currentMissionIndex] &&
-    ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty;
-  return key !== "snow_beginner"; // 中級・上級のみ
-};
-
 ctx.battle.snowCrashDamage = function snowCrashDamage() {
   if (ctx.ptm.ptmGimmickKind() === "snow") {
     var f = (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun) ? ctx.state.ptmRun.floor : 1;
@@ -1573,17 +1566,18 @@ ctx.battle.snowCrashDamage = function snowCrashDamage() {
 };
 
 ctx.battle.freshSnowState = function freshSnowState() {
+  var prm = ctx.battle.snowParams();
   return {
-    freezeNext: 15, freezeRemain: 0, freezeInserts: 0,
-    moonT: 0, permMoon: false,
-    avalancheNext: 28 + Math.random() * 7, avalancheWarn: 0,
-    avalancheCount: 0,
+    permMoon: false,
+    avalancheNext: prm.first, avalancheWarn: 0, avalancheCount: 0,
+    bankRemain: 0, bankDur: prm.dur,
     toastText: "", toastCls: "", toastUntil: 0,
     lastClock: (typeof ctx.state.enemyAtkClock === "number") ? ctx.state.enemyAtkClock : 0
   };
 };
 
 ctx.battle.resetSnowState = function resetSnowState() {
+  ctx.battle.clearSnowBank(false);
   ctx.state.snowState = ctx.battle.freshSnowState();
   ctx.battle.endFreezeFx();
   document.body.classList.remove("fullmoon", "avalanche-warn",
@@ -1593,6 +1587,7 @@ ctx.battle.resetSnowState = function resetSnowState() {
 /* WAVE開始ごとに周期を最初から（雪崩はWAVE開始基準のため）。
    永続満月もWAVEを跨がない */
 ctx.battle.resetSnowForWave = function resetSnowForWave() {
+  ctx.battle.clearSnowBank(false);
   ctx.state.snowState = ctx.battle.freshSnowState();
   ctx.battle.endFreezeFx();
   document.body.classList.remove("fullmoon", "avalanche-warn");
@@ -2183,19 +2178,33 @@ ctx.battle.triggerArea58Gimmick = function triggerArea58Gimmick(area, leaderIdx)
 };
 
 ctx.battle.endFreezeFx = function endFreezeFx() {
-  ctx.phys.state.freezeMuScale = 1; // 確定物理の摩擦へ正確に復帰
-  if (ctx.state.snowState) { ctx.state.snowState.freezeRemain = 0; ctx.state.snowState.freezeInserts = 0; }
+  ctx.phys.state.freezeMuScale = 1;
   document.body.classList.remove("freeze-active");
 };
-
-ctx.battle.freezeActive = function freezeActive() {
-  return !!(ctx.state.snowState && ctx.state.snowState.freezeRemain > 0);
+ctx.battle.snowBankActive = function snowBankActive() {
+  return !!(ctx.state.snowState && ctx.state.snowState.bankRemain > 0);
+};
+ctx.battle.clearSnowBank = function clearSnowBank(burst) {
+  if (ctx.state.snowState) ctx.state.snowState.bankRemain = 0;
+  if (ctx.phys.snowBankEnv) ctx.phys.snowBankEnv.disabled = true;
+  var fx = ctx.phys.state.snowBankFx;
+  if (fx) { fx.active = false; fx.phase = 0; fx.burst = burst ? 0.35 : 0; }
+  ctx.battle.endFreezeFx();
+};
+ctx.battle.startSnowBank = function startSnowBank() {
+  var st = ctx.state.snowState, prm = ctx.battle.snowParams();
+  st.bankDur = prm.dur; st.bankRemain = prm.dur;
+  if (ctx.phys.snowBankEnv) ctx.phys.snowBankEnv.disabled = false;
+  var fx = ctx.phys.state.snowBankFx;
+  fx.active = true; fx.phase = 0; fx.burst = 0;
+  ctx.battle.wakeBoardBodies();
 };
 
+ctx.battle.freezeActive = function freezeActive() { return ctx.battle.snowBankActive(); };
+
 ctx.battle.fullMoonActive = function fullMoonActive() {
-  if (!ctx.state.snowState || !ctx.battle.snowGimmickActive()) return false;
-  if (ctx.state.snowState.permMoon) return true;
-  return ctx.battle.snowMoonEnabled() && ctx.state.snowState.moonT >= 13; // 25秒周期の後半12秒
+  return !!(ctx.state.snowState && ctx.battle.snowGimmickActive() &&
+    ctx.state.snowState.permMoon);
 };
 
 ctx.battle.snowToast = function snowToast(text, cls, ms) {
@@ -2212,37 +2221,20 @@ ctx.battle.wakeBoardBodies = function wakeBoardBodies() {
   });
 };
 
-ctx.battle.startFreeze = function startFreeze() {
-  ctx.state.snowState.freezeRemain = 10.5;
-  ctx.state.snowState.freezeInserts = 0;
-  ctx.phys.state.freezeMuScale = 0.5; // 盤面摩擦を通常の約50%へ
-  document.body.classList.add("freeze-active");
-  ctx.battle.wakeBoardBodies(); // 眠った山も滑り出せるように起こす
-  ctx.battle.snowToast("❄ 凍結！6枚投入でクラッシュ", "freeze", 2600);
-  if (typeof ctx.audio.barrierSound === "function") ctx.audio.barrierSound();
-};
-
-ctx.battle.endFreeze = function endFreeze(crashed) {
-  ctx.battle.endFreezeFx();
-  if (ctx.state.snowState) ctx.state.snowState.freezeNext = 11.5; // 22秒周期（開始→開始。持続10.5秒）
-  if (!crashed) {
-    ctx.battle.snowToast("❄ 凍結が解けた", "freeze", 1600);
-  }
-};
-
-/* 氷結クラッシュ：凍結を即解除し、敵全体へ固定ダメージ＋軽い前方衝撃 */
+/* 雪山粉砕：スノウハンマー／ルナフェンリル限定。敵全体へ固定ダメージ */
 ctx.battle.iceCrash = function iceCrash(lane) {
-  if (!ctx.battle.freezeActive()) return false;
+  if (!ctx.battle.snowBankActive()) return false;
   var dmg = ctx.battle.snowCrashDamage();
-  ctx.battle.endFreeze(true);
-  ctx.battle.snowToast("❄ 氷結クラッシュ！敵全体に" + dmg + "ダメージ", "freeze", 2400);
+  ctx.battle.clearSnowBank(true);
+  ctx.state.snowState.avalancheNext = ctx.battle.snowParams().period;
+  ctx.battle.snowToast("🏔 雪山粉砕！敵全体に" + dmg + "ダメージ", "freeze", 2400);
   var ring = document.getElementById("shockRing");
   if (ring && !ctx.state.prefersReduced) {
     ring.classList.remove("go"); void ring.offsetWidth; ring.classList.add("go");
   }
   ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.03 : 0.09);
   ctx.phys.state.shakeUntil = performance.now() + 420;
-  ctx.phys.bodies.forEach(function (b) { // 軽い前方衝撃
+  ctx.phys.bodies.forEach(function (b) {
     if (b.dropping || b.shelfDrop || b.counted || b.sideFallen) return;
     if (b.p[1] < -0.15 || b.p[2] > 1.35) return;
     b.asleep = false; b.sleepT = 0;
@@ -2289,76 +2281,60 @@ ctx.battle.updateSnowGimmicks = function updateSnowGimmicks() {
   var clock = (typeof ctx.state.enemyAtkClock === "number") ? ctx.state.enemyAtkClock : 0;
   var dt = Math.max(0, Math.min(0.25, clock - st.lastClock));
   st.lastClock = clock;
-  /* 敵の攻撃モーション中（コイン投入ロック中）は凍結・満月・雪崩の
-     タイマーを一時停止し、操作できない時間に消費させない。
-     カットイン中・WAVE遷移中は enemyAtkClock 自体が止まるため
-     dt=0 となり、同じく一時停止する */
   if (typeof ctx.battle.enemyAttackLockActive === "function" &&
       ctx.battle.enemyAttackLockActive()) dt = 0;
   document.body.classList.add("snow-gimmick");
-  if (!ctx.state.battleInserted) return; // 最初の投入前は初期配置を守る
-  /* 凍結の周期 */
-  if (st.freezeRemain > 0) {
-    st.freezeRemain -= dt;
-    if (st.freezeRemain <= 0) ctx.battle.endFreeze(false);
-  } else {
-    st.freezeNext -= dt;
-    if (st.freezeNext <= 0) ctx.battle.startFreeze();
-  }
-  /* 満月の月齢（25秒周期・後半12秒が満月） */
-  if (ctx.battle.snowMoonEnabled() && !st.permMoon) {
-    st.moonT += dt;
-    if (st.moonT >= 25) st.moonT -= 25;
-  }
   document.body.classList.toggle("fullmoon", ctx.battle.fullMoonActive());
-  /* 雪崩（予兆2.0秒→本発動、WAVEごとに最大2回） */
-  if (ctx.battle.snowAvalancheEnabled() && st.avalancheCount < 2) {
-    if (st.avalancheWarn > 0) {
-      st.avalancheWarn -= dt;
-      ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.015 : 0.045);
-      ctx.phys.state.shakeUntil = performance.now() + 120;
-      if (st.avalancheWarn <= 0) {
-        document.body.classList.remove("avalanche-warn");
-        st.avalancheCount++;
-        st.avalancheNext = 28 + Math.random() * 7;
-        ctx.battle.avalanchePush(1, false);
-        ctx.battle.snowToast("🏔 雪崩！コインが一気に押し出された", "freeze", 2000);
-      }
-    } else {
-      st.avalancheNext -= dt;
-      if (st.avalancheNext <= 0) {
-        st.avalancheWarn = 2.0;
-        document.body.classList.add("avalanche-warn");
-        if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
-      }
+  if (ctx.state.battleOver || ctx.state.waveTransition) {
+    if (st.bankRemain > 0) ctx.battle.clearSnowBank(false);
+    return;
+  }
+  if (!ctx.state.battleInserted) return;
+  var fx = ctx.phys.state.snowBankFx;
+  if (fx && fx.burst > 0) fx.burst = Math.max(0, fx.burst - dt);
+  if (st.bankRemain > 0) {
+    if (fx) fx.phase += dt;
+    st.bankRemain -= dt;
+    if (st.bankRemain <= 0) {
+      ctx.battle.clearSnowBank(true);
+      st.avalancheNext = ctx.battle.snowParams().period;
+      ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.02 : 0.06);
+      ctx.phys.state.shakeUntil = performance.now() + 350;
+      if (typeof ctx.audio.enemyImpactThump === "function") ctx.audio.enemyImpactThump();
+      ctx.battle.snowToast("🏔 雪山が決壊！", "freeze", 1800);
+      ctx.battle.wakeBoardBodies();
+    }
+  } else if (st.avalancheWarn > 0) {
+    st.avalancheWarn -= dt;
+    ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, ctx.state.prefersReduced ? 0.015 : 0.045);
+    ctx.phys.state.shakeUntil = performance.now() + 120;
+    if (st.avalancheWarn <= 0) {
+      document.body.classList.remove("avalanche-warn");
+      st.avalancheCount++;
+      ctx.battle.avalanchePush(1, false);
+      ctx.battle.startSnowBank();
+      ctx.battle.snowToast("🏔 雪崩！手前に雪山ができた", "freeze", 2000);
+    }
+  } else {
+    st.avalancheNext -= dt;
+    if (st.avalancheNext <= 0) {
+      st.avalancheWarn = 2.0;
+      document.body.classList.add("avalanche-warn");
+      if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
     }
   }
-  /* 上部コンパクトバナー（375pxでも見切れない短文で合成） */
   var now = performance.now();
+  var perm = st.permMoon ? "\n🌕 永続満月（敵ATK×1.5）" : "";
   if (st.avalancheWarn > 0) {
-    ctx.battle.showGimmickSign("⚠ 雪崩が来る!!", "avalanche", 400);
+    ctx.battle.showGimmickSign("⚠️ 雪崩が来る!!" + perm, "avalanche", 400);
   } else if (now < st.toastUntil) {
-    ctx.battle.showGimmickSign(st.toastText, st.toastCls, 400);
+    ctx.battle.showGimmickSign(st.toastText + perm, st.toastCls, 400);
+  } else if (st.bankRemain > 0) {
+    ctx.battle.showGimmickSign("🏔️ 雪山 残" + Math.ceil(st.bankRemain) + "秒" + perm, "freeze", 400);
   } else {
-    var parts = [], cls = "freeze";
-    if (st.freezeRemain > 0) {
-      parts.push("❄凍結 残" + Math.ceil(st.freezeRemain) + "秒（" +
-        st.freezeInserts + "/6）");
-    }
-    if (st.permMoon) {
-      parts.push("🌕永続満月 ATK×1.5");
-      cls = "moon";
-    } else if (ctx.battle.fullMoonActive()) {
-      parts.push("🌕満月 ATK×1.5・撃破×1.3");
-      cls = parts.length > 1 ? "freeze" : "moon";
-    } else if (ctx.battle.snowMoonEnabled()) {
-      var icon = st.moonT < 4.3 ? "🌙" : st.moonT < 8.7 ? "🌓" : "🌔";
-      parts.push(icon + "満月まで" + Math.max(1, Math.ceil(13 - st.moonT)) + "秒");
-      cls = parts.length > 1 ? "freeze" : "moon";
-    }
-    /* 同時発動時は上下2段表示（375〜390pxでも1pxも見切れない） */
-    if (parts.length) ctx.battle.showGimmickSign(parts.join("\n"), cls, 400);
-    else ctx.battle.hideGimmickSign();
+    var remain = Math.max(1, Math.ceil(st.avalancheNext));
+    ctx.battle.showGimmickSign("❄️ 雪崩まで " + remain + "秒" + perm,
+      remain <= 5 ? "freeze urgent" : "freeze", 400);
   }
 };
 
@@ -6785,7 +6761,7 @@ ctx.battle.chooseTarget = function chooseTarget(lane) {
 
 /* Ver.-76 敵コイン2段階ドロップ（通常／PTM共通）：
    基礎枚数は通常6／W2中ボス8／ココガニ・オブシナイト10／
-   W3最終ボス・PTM門番12。満月×1.3・PTMギミック階×1.3と
+   W3最終ボス・PTM門番12。PTMギミック階×1.3と
    四捨五入は従来通り。合計は初回ドロップ時に確定し、
    HP50%以下到達で floor(total/2)、撃破時に残額を出す。
    一撃で50%をまたいで撃破した場合は撃破時に全額。
@@ -6798,8 +6774,7 @@ ctx.battle.enemyCoinTotal = function enemyCoinTotal(e) {
   var base = (e.id === "cocogani" || e.id === "obsiknight") ? 10
     : e.boss ? 12 : e.midboss ? 8 : 6;
   e.coinDropTotal = Math.round(base *
-    (typeof ctx.ptm.ptmRewardMult === "function" ? ctx.ptm.ptmRewardMult() : 1) *
-    (typeof ctx.battle.fullMoonActive === "function" && ctx.battle.fullMoonActive() ? 1.3 : 1));
+    (typeof ctx.ptm.ptmRewardMult === "function" ? ctx.ptm.ptmRewardMult() : 1));
   return e.coinDropTotal;
 };
 /* 既存ボーナス経路で n 枚降らせる（pendingBonusCoins 加算で
@@ -7073,7 +7048,7 @@ ctx.battle.killEnemy = function killEnemy(idx) {
   ctx.audio.enemyDownSound();
   /* 撃破ボーナス（Ver.-76 2段階ドロップの残額）：合計
      （通常6／中ボス8／ココガニ・オブシナイト10／ボス・門番12、
-     満月・PTMギミック階は各×1.3四捨五入）から HP50% で放出済み
+     PTMギミック階は×1.3四捨五入）から HP50% で放出済み
      分を引いた残額を、倒した敵の座標から放射状に弾け飛ばし
      放物線でコイン台上段へ落とす。一撃撃破・PTM門番50%以下
      開始（halfCoinSkip）では未放出の全額が出る */
@@ -7802,13 +7777,6 @@ ctx.battle.onCoinInserted = function onCoinInserted() {
   ctx.state.battleInserted = true; // 波のうねり解禁（初期配置の無操作安定を守るため投入後から）
   if (ctx.state.tutorial && typeof ctx.ui.tutorialOnInsert === "function") {
     ctx.ui.tutorialOnInsert(); // チュートリアル進行通知（Ver.-48）
-  }
-  /* 凍結中にコインを6枚投入したら氷結クラッシュ（時間凍結中の
-     投入も数える。クラッシュで全滅した場合は下の遷移判定で止まる） */
-  if (ctx.battle.freezeActive() && !ctx.state.battleOver && !ctx.state.waveTransition && !ctx.state.openingActive &&
-      !ctx.state.cutinActive && !ctx.state.enemyCutinActive) {
-    ctx.state.snowState.freezeInserts++;
-    if (ctx.state.snowState.freezeInserts >= 6) ctx.battle.iceCrash(2);
   }
   /* 除外区間（移行・DANGER・開幕・クリア確定後）は敵行動カウントも
      減らさない。次ラウンド正式開始（beginRound）後から減算再開 */
@@ -9727,21 +9695,21 @@ ctx.battle.centerPull = function centerPull(scale) {
     b.v[2] += 0.30 * scale;
   });
 };
-/* 凍結クラッシュ進捗加算：凍結中のみ進捗を指定枚数加算し、必要
-   枚数（6枚）に到達したら即座に氷結クラッシュを発動する */
-ctx.battle.addFreezeProgress = function addFreezeProgress(lane, n) {
-  if (!ctx.battle.freezeActive()) return false;
-  ctx.state.snowState.freezeInserts += n;
-  if (ctx.state.snowState.freezeInserts >= 6) {
-    ctx.battle.iceCrash(lane);
+/* ユキダマ：雪山の残り時間を短縮（0以下で即決壊、敵ダメージなし） */
+ctx.battle.shortenSnowBank = function shortenSnowBank(lane, sec) {
+  if (!ctx.battle.snowBankActive()) return false;
+  var st = ctx.state.snowState;
+  st.bankRemain -= sec;
+  if (st.bankRemain <= 0) {
+    ctx.battle.clearSnowBank(true);
+    st.avalancheNext = ctx.battle.snowParams().period;
+    ctx.battle.snowToast("🏔 雪山が決壊！", "freeze", 1800);
+    ctx.battle.wakeBoardBodies();
   } else {
-    ctx.battle.floatOverCard(lane,
-      "凍結進捗 " + ctx.state.snowState.freezeInserts + "/6", "#bffcff");
+    ctx.battle.floatOverCard(lane, "雪山 残" + Math.ceil(st.bankRemain) + "秒", "#bffcff");
   }
   return true;
 };
-/* 敵全体の攻撃カウント延長（攻撃モーション中は着弾後のリセット値
-   へ繰り越して無効化しない） */
 ctx.battle.delayAllEnemies = function delayAllEnemies(n) {
   for (var di = 0; di < 3; di++) {
     var e = ctx.state.enemies[di];
@@ -9791,7 +9759,6 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
     ctx.phys.state.taipanNextShock = -1;
     ctx.battle.taipanShock(1.15 * (awk ? 1.25 : 1)); // 台パン衝撃+25%
     ctx.battle.floatOverCard(lane, "台パン!!", "#ff8a80");
-    if (typeof ctx.battle.iceCrash === "function") ctx.battle.iceCrash(lane); // 凍結中は氷結クラッシュ
   } else if (fx === "stop") {      // 時間凍結：5秒間、敵の攻撃カウント停止＋長押し自動連打解禁（プッシャーは通常通り）
     ctx.phys.state.stopUntil = ctx.phys.state.simTime + 5 + durB;
     ctx.battle.floatOverCard(lane, "時間凍結！", "#7df9ff");
@@ -9896,35 +9863,37 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
       awk ? mon.awakenDuration : mon.duration);
     ctx.battle.floatOverCard(lane, "全レーン連動！", "#ff8a80");
     ctx.battle.rainSkillCoins(lane, sCoins);
-  } else if (fx === "snowRoll") {  // スノーロール：コイン4枚（覚醒6枚）＋凍結進捗+3枚（覚醒+4枚、到達で即クラッシュ）
+  } else if (fx === "snowRoll") {  // スノーロール：コイン4枚＋雪山残り-4秒（覚醒-5秒）
     ctx.battle.rainSkillCoins(lane, sCoins);
-    ctx.battle.addFreezeProgress(lane, awk ? 4 : 3);
-  } else if (fx === "slip") { // アイシクルスリップ：6秒（覚醒7.5秒）摩擦低下。凍結中はさらに滑る
+    ctx.battle.shortenSnowBank(lane, awk ? 5 : 4);
+  } else if (fx === "slip") { // アイシクルスリップ：6秒摩擦低下。雪山中は押し越え強化
     ctx.battle.startSlip(awk ? mon.awakenDuration : mon.duration);
     ctx.battle.floatOverCard(lane, "スリップ！", "#bffcff");
-  } else if (fx === "frostBreak") { // フロストブレイク：軽台パン＋凍結中クラッシュ＋4秒スリップ（覚醒は衝撃強化＋5.5秒）
+  } else if (fx === "frostBreak") { // フロストブレイク：軽台パン＋雪山粉砕＋スリップ
     ctx.battle.taipanShock(awk ? 0.95 : 0.75);
     ctx.battle.floatOverCard(lane, "フロストブレイク!!", "#bffcff");
-    if (typeof ctx.battle.iceCrash === "function") ctx.battle.iceCrash(lane); // 凍結中は即クラッシュ
+    if (typeof ctx.battle.iceCrash === "function") ctx.battle.iceCrash(lane); // 雪山中は即粉砕
     ctx.battle.startSlip(awk ? mon.awakenDuration : mon.duration);
   } else if (fx === "moonVeil") {  // ムーンベール：8.0秒（覚醒9.5秒）被ダメ40%軽減＋最大HP12%（覚醒15%）回復
     ctx.state.moonVeilRemain = 8 + durB;
     ctx.battle.floatOverCard(lane, "ムーンベール!", "#ffe95e");
     ctx.battle.healParty(sHeal);
-  } else if (fx === "phantomWall") { // 幻影壁：10秒（覚醒12秒＋コイン3枚）横落ちワープ還元＋凍結解除
+  } else if (fx === "phantomWall") { // 幻影壁：横落ちワープ還元＋雪山解除
     ctx.battle.extendBoardTimer("phantomWallUntil", awk ? mon.awakenDuration : mon.duration);
     ctx.battle.wakeEdgeBodies(0);
     ctx.battle.floatOverCard(lane, "幻影壁！", "#d1c4e9");
-    if (typeof ctx.battle.freezeActive === "function" && ctx.battle.freezeActive()) {
-      ctx.battle.endFreeze(false); // 凍結解除（周期は通常通り次回へ）
+    if (ctx.battle.snowBankActive()) {
+      ctx.battle.clearSnowBank(true); // 雪山を即解除（決壊）
+      ctx.state.snowState.avalancheNext = ctx.battle.snowParams().period;
+      ctx.battle.wakeBoardBodies();
     }
     if (awk && mon.awakenCoins) ctx.battle.rainSkillCoins(lane, mon.awakenCoins);
-  } else if (fx === "moonlightHowl") { // ムーンライト・ハウル：雪崩級大押し出し（覚醒は強化）＋敵全体+3（覚醒+4）＋凍結即クラッシュ＆6.0秒（覚醒7.5秒）スリップ
+  } else if (fx === "moonlightHowl") { // ムーンライト・ハウル：雪崩級大押し出し（覚醒は強化）＋敵全体+3（覚醒+4）＋雪山即粉砕＆6.0秒（覚醒7.5秒）スリップ
     if (typeof ctx.battle.avalanchePush === "function") {
       ctx.battle.avalanchePush(awk ? 1.32 : 1.15, true);
     }
     ctx.battle.delayAllEnemies(3 + delayB);
-    if (typeof ctx.battle.iceCrash === "function") ctx.battle.iceCrash(lane); // 凍結中は即クラッシュ
+    if (typeof ctx.battle.iceCrash === "function") ctx.battle.iceCrash(lane); // 雪山中は即粉砕
     ctx.battle.startSlip(awk ? mon.awakenDuration : mon.duration);
     ctx.battle.floatOverCard(lane, "ムーンライト・ハウル！", "#ffe95e");
   } else if (fx === "leafHeal") { // モスリン：回復＋根の突上げ軽減
@@ -10015,7 +9984,6 @@ ctx.battle.applySkillEffect = function applySkillEffect(lane) {
   } else if (fx === "thunderShock") { // サンダードレイク：中規模台パン＋コイン
     ctx.battle.taipanShock(awk ? 1.19 : 0.95);
     ctx.battle.floatOverCard(lane, "サンダーショック!!", "#ffe082");
-    if (typeof ctx.battle.iceCrash === "function") ctx.battle.iceCrash(lane);
     ctx.battle.rainSkillCoins(lane, sCoins);
   } else if (fx === "thunderHeart") { // ライジンガー：弾き出し＋コンボ維持延長
     ctx.battle.avalanchePush(awk ? 1.30 : 1.05, true);
@@ -10580,14 +10548,12 @@ ctx.battle.buildSleepSnapshot = function buildSleepSnapshot() {
     tailwindRemain: ctx.phys.state.tailwindUntil > ctx.phys.state.simTime ? ctx.battle.sleepRound(ctx.phys.state.tailwindUntil - ctx.phys.state.simTime) : -1,
     tailwindPower: ctx.battle.sleepRound(ctx.state.tailwindPower || 0.55),
     snow: ctx.state.snowState ? {
-      freezeNext: ctx.battle.sleepRound(ctx.state.snowState.freezeNext),
-      freezeRemain: ctx.battle.sleepRound(ctx.state.snowState.freezeRemain),
-      freezeInserts: ctx.state.snowState.freezeInserts,
-      moonT: ctx.battle.sleepRound(ctx.state.snowState.moonT),
       permMoon: !!ctx.state.snowState.permMoon,
       avalancheNext: ctx.battle.sleepRound(ctx.state.snowState.avalancheNext),
       avalancheWarn: ctx.battle.sleepRound(ctx.state.snowState.avalancheWarn),
-      avalancheCount: ctx.state.snowState.avalancheCount
+      avalancheCount: ctx.state.snowState.avalancheCount,
+      bankRemain: ctx.battle.sleepRound(ctx.state.snowState.bankRemain || 0),
+      bankDur: ctx.battle.sleepRound(ctx.state.snowState.bankDur || 9)
     } : null,
     cutinLane: ctx.state.cutinActive ? ctx.state.cutinLane : -1,
     pendingBallColors: ctx.state.pendingBallColors.slice(),
@@ -11227,20 +11193,20 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
      必ず通常へ。永続満月は敵のenraged復元と合わせて整合させる） */
   if (snap.snow && typeof snap.snow === "object") {
     if (!ctx.state.snowState) ctx.state.snowState = ctx.battle.freshSnowState();
-    ctx.state.snowState.freezeNext = ctx.battle.sleepNum(snap.snow.freezeNext, 15);
-    ctx.state.snowState.freezeRemain = Math.max(0, ctx.battle.sleepNum(snap.snow.freezeRemain, 0));
-    ctx.state.snowState.freezeInserts = Math.max(0,
-      Math.floor(ctx.battle.sleepNum(snap.snow.freezeInserts, 0)));
-    ctx.state.snowState.moonT = ctx.battle.sleepNum(snap.snow.moonT, 0);
     ctx.state.snowState.permMoon = !!snap.snow.permMoon;
-    ctx.state.snowState.avalancheNext = ctx.battle.sleepNum(snap.snow.avalancheNext, 30);
+    ctx.state.snowState.avalancheNext = ctx.battle.sleepNum(snap.snow.avalancheNext, ctx.battle.snowParams().first);
     ctx.state.snowState.avalancheWarn = Math.max(0, ctx.battle.sleepNum(snap.snow.avalancheWarn, 0));
     ctx.state.snowState.avalancheCount = Math.max(0,
       Math.floor(ctx.battle.sleepNum(snap.snow.avalancheCount, 0)));
+    ctx.state.snowState.bankRemain = Math.max(0, ctx.battle.sleepNum(snap.snow.bankRemain, 0));
+    ctx.state.snowState.bankDur = Math.max(1, ctx.battle.sleepNum(snap.snow.bankDur, ctx.battle.snowParams().dur));
     ctx.state.snowState.lastClock = ctx.state.enemyAtkClock;
-    ctx.phys.state.freezeMuScale = ctx.state.snowState.freezeRemain > 0 ? 0.5 : 1;
-    document.body.classList.toggle("freeze-active",
-      ctx.state.snowState.freezeRemain > 0);
+    ctx.phys.state.freezeMuScale = 1;
+    if (ctx.state.snowState.bankRemain > 0) {
+      if (ctx.phys.snowBankEnv) ctx.phys.snowBankEnv.disabled = false;
+      ctx.phys.state.snowBankFx.active = true;
+      ctx.phys.state.snowBankFx.phase = 0.35;
+    } else ctx.battle.clearSnowBank(false);
     document.body.classList.toggle("fullmoon", ctx.battle.fullMoonActive());
     document.body.classList.toggle("avalanche-warn",
       ctx.state.snowState.avalancheWarn > 0);
@@ -11921,25 +11887,11 @@ ctx.state.swellRotDeg = 0;
 ctx.state.gimmickSignUntil = 0;
 
 
-/* ================= エリア4ギミック（凍結／満月／雪崩） =================
-   ①凍結（全難易度）：最初の投入から約15秒後、以降約22秒周期で
-     約10.5秒、盤面摩擦を通常の約50%へ低下（freezeMuScale=0.5。
-     P.friction自体は不変で、解除・クラッシュ・WAVE移行・リセット
-     で必ず1へ戻る）。凍結中にコイン6枚投入 or 台パン系／
-     スノウハンマースキルで氷結クラッシュ（即解除＋敵全体固定
-     ダメージ 初級450／中級650／上級1050＋軽い前方衝撃）。
-   ②満月（初級W3のみ／中級・上級全WAVE）：約25秒周期で12.0秒、
-     敵ATK1.5倍（着弾時に計算し二重掛けを防ぐ）・撃破コイン
-     1.3倍。月齢アイコン（三日月→半月→満月）で進行を表示。
-     上級W5ルナフェンリルHP50%以下で永続満月（ATK×1.5・
-     カウント14）。
-   ③雪崩（中級・上級のみ）：WAVE開始から約28〜35秒ごと最大2回。
-     2.0秒予兆（振動＋吹雪＋⚠バナー）→雪の波で全コイン・BOXへ
-     プッシャー約2往復分の前方推進＋わずかな左右散らばり。
-   タイマーは敵攻撃と同じ実時間クロック（enemyAtkClock）の差分で
-   進めるため、省エネ30fps・低fpsでも周期が狂わず、敵攻撃ロック中・
-   カットイン・メニュー・WAVE移行・スリープ中は一時停止する。PTM強制ギミック
-   「snow」でも同じ3ギミックが発動する（検証用・全ギミック有効） */
+/* ================= エリア4ギミック（雪崩→手前雪山） =================
+   カウントダウン→2秒予兆→雪崩押し出し→手前雪山（高さ0.30）→
+   時間決壊。永続満月は上級・極ルナフェンリルHP50%以下限定。
+   タイマーはenemyAtkClock差分で、攻撃ロック・メニュー・カットイン・
+   WAVE移行・スリープ中は停止。塔強制snowでも同じ */
 ctx.state.snowState = null;
 
 ctx.state.bombGeo = null;

@@ -2043,7 +2043,7 @@ function playTitleStartSound(attempt) {
   });
   partial(4186, ct + 0.05, 0.38, 0.020, "sine", 0.7, 1); // 高音の余韻
 }
-/* PTM出撃・4人集合SE（Ver.2026-12-31-132刷新・Web Audio合成のみ）：
+/* PTM出撃・4人集合SE（Ver.-132刷新・Web Audio合成のみ）：
    各隊の登場は高速スイッシュ＋空気の壁（金属音なし、左右振り分け、
    1P→4Pで速度・エネルギー微増）。全員集合は厚いブラス
    和音＋サブベース＋シンバル風きらめきの「ジャーン！！」。
@@ -2087,7 +2087,7 @@ function sortieTeamSound(idx) {
   });
   });
 }
-/* 緊急ミッション前哨・仲間ダメージSE（Ver.2026-12-31-132）：
+/* 緊急ミッション前哨・仲間ダメージSE（Ver.-132）：
    和太鼓＋鈴＋浅いリバーブのコード合成（音源ファイルなし）。
    コレット基準／アレス少し低く強く／ミラ少し高く軽やかに。
    seBusリミッター・ボイス上限40の既存保護を通る */
@@ -2114,7 +2114,7 @@ function allyVanguardDamageSound(teamIdx) {
 function sortieFanfareSound() {
   if (!soundOn || !audioReady()) return;
   var t = audioCtx.currentTime;
-  /* MISSION START：映画予告・低中高3層（Ver.2026-12-31-132） */
+  /* MISSION START：映画予告・低中高3層（Ver.-132） */
   sweepOsc(98, 49, t, 1.15, 0.34, "sine");                 // 低：衝撃
   noiseHit(t, 0.22, 0.14, 300, 0.8, 90, 1);
   [146.83, 220, 293.66].forEach(function (f, i) {          // 中：ブラス

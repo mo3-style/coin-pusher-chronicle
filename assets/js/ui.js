@@ -548,7 +548,7 @@ ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
         free_gacha_done: freeGachaDone,
         tower_best_floor: towerBestFloor,
         emergency_reached: emergencyReached,
-        app_version: "2026-12-31-132"
+        app_version: "2026-12-31-133"
       }
     }).catch(function () { return null; });
   } catch (e) {
@@ -2772,7 +2772,7 @@ ctx.ui.openRecommendModal = function openRecommendModal() {
   if (ctx.ui.partyPresetLocked()) return;
   ctx.ui.hidePartyToast(); // モーダル見出しへ案内を被らせない（Ver.-58）
   var labels = { 2: "ボム・波対策", 3: "マグマ・噴火対策",
-    4: "凍結・雪崩対策", 5: "根の突上げ対策",
+    4: "雪崩・雪山対策", 5: "根の突上げ対策",
     6: "流砂・宝玉対策", 7: "突風・帯電対策",
     8: "引力・壁対策" };
   document.querySelectorAll("[data-recommend-area]").forEach(function (btn) {
@@ -4002,8 +4002,7 @@ ctx.ui.renderAwakenScreen = function renderAwakenScreen() {
     var dupeLabel = devActive
       ? '検証中は実行不可（被り消費・結晶0）<span class="awk-dupe-sub">所持' + realCount + '体 → ' + (realCount - 1) + '体</span>'
       : dupeReady
-        ? '被り1体で覚醒！（結晶0・🪙' + ctx.battle.fmtNum(cost.coins) +
-          '）<span class="awk-dupe-sub">所持' + realCount + '体 → ' + (realCount - 1) + '体</span>'
+        ? '被り1体で覚醒<span class="awk-dupe-sub">結晶0・🪙' + ctx.battle.fmtNum(cost.coins) + '（' + realCount + '→' + (realCount - 1) + '体）</span>'
         : '銀コイン不足（被り消費・結晶0）<span class="awk-dupe-sub">所持' + realCount +
           '体 → ' + (realCount - 1) + '体／必要🪙' + ctx.battle.fmtNum(cost.coins) + '</span>';
     dupeBtnHtml = '<button id="awakenDupeBtn" type="button"' +
@@ -4032,9 +4031,9 @@ ctx.ui.renderAwakenScreen = function renderAwakenScreen() {
         "／必要" + cost.crystals + '</span>　🪙 <span' +
         (lackCoin ? ' class="lack"' : "") + '>所持' + ctx.battle.fmtNum(ctx.save.profile.coins) +
         "／必要" + ctx.battle.fmtNum(cost.coins) + '</span></div>' +
-        '<div class="awk-actions">' +
+        '<div class="awk-actions' + (hasDupe ? ' has-dupe' : '') + '">' +
         '<button id="awakenDoBtn" type="button"' + (ready ? "" : " disabled") +
-        '>' + (ready ? "覚醒する！" : "素材が足りない") + '</button>' +
+        '>' + (ready ? (hasDupe ? "結晶で覚醒！" : "覚醒する！") : "素材が足りない") + '</button>' +
         dupeBtnHtml + '</div>') +
     '</div>';
   var doBtn = document.getElementById("awakenDoBtn");
@@ -8346,7 +8345,7 @@ document.getElementById("titleScreen").addEventListener("keydown", function (e) 
     "エリア5〜8が登場し第一章が完結！翠緑の古代樹海から終焉の暗黒城まで、最終決戦へ進もう",
     "エリア4クリアで龍玉ガチャ解放！単発300個／10連3,000個、引換券交換も使えるよ",
     "古龍の塔 1F〜20F初回到達実績で龍玉各300個！エリア5〜8コンプ報酬は各500個だよ",
-    "エリア4「月夜の雪原」はエリア3上級クリアで解放！凍結中は6枚投入で氷結クラッシュ、満月中の撃破はコイン1.3倍",
+    "エリア4「月夜の雪原」はエリア3上級クリアで解放！雪崩のあと手前に雪山ができてコインをせき止めるよ",
     "エリア3「灼熱の溶岩神殿」はエリア2上級クリアで解放！マグマ玉は熱いうちに落として解除しよう",
     "所持モンスターを編成して強敵に挑もう",
     "スタミナ無制限・オフラインでいつでも出撃できるよ",
