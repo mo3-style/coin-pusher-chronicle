@@ -1179,20 +1179,27 @@ ctx.ptm.ptmResetIdle = function ptmResetIdle() {
 };
 ctx.ptm.ptmIdlePaused = function ptmIdlePaused() {
   var run = ctx.state.ptmRun;
+  /* 共通停止条件（マップ・バトル共通） */
   if (!run || run.finished || run.finale || run.test60 || run.sortie ||
-      run.sleepHold || run.roomCollecting || run.transitioning) return true;
+      run.sleepHold) return true;
   if (ctx.state.ptmTutorialPause || ctx.state.ptmTutorialReplay ||
       (ctx.state.ptmTutorial && ctx.state.ptmTutorial.replay)) return true;
   if (document.hidden || ctx.ptm.ptmModalOpen() ||
       document.getElementById("loadingScreen").classList.contains("show")) return true;
   if (!(run.inBattle || ctx.state.screen === "ptmMap")) return true;
-  if (ctx.state.cutinActive || ctx.state.enemyCutinActive ||
-      ctx.state.warnSeqActive || ctx.state.waveTransition ||
-      ctx.state.finishPhase > 0 || ctx.state.openingActive ||
-      ctx.state.overlayScreenOpen || ctx.state.sleepPaused ||
-      ctx.state.battleOver) return true;
-  if (run.inBattle && typeof ctx.battle.enemyAttackLockActive === "function" &&
-      ctx.battle.enemyAttackLockActive()) return true;
+  /* Ver.-136：バトル用フラグは部屋バトル中のみ評価する。マップ入場時は
+     openingActive=true（入力ロック用）が常駐するため、マップで評価すると
+     放置タイマーが永遠に進まなかった（実機132秒無発動の根本原因） */
+  if (run.inBattle) {
+    if (run.roomCollecting || run.transitioning) return true;
+    if (ctx.state.cutinActive || ctx.state.enemyCutinActive ||
+        ctx.state.warnSeqActive || ctx.state.waveTransition ||
+        ctx.state.finishPhase > 0 || ctx.state.openingActive ||
+        ctx.state.overlayScreenOpen || ctx.state.sleepPaused ||
+        ctx.state.battleOver) return true;
+    if (typeof ctx.battle.enemyAttackLockActive === "function" &&
+        ctx.battle.enemyAttackLockActive()) return true;
+  }
   return false;
 };
 ctx.ptm.ptmAfkForfeit = function ptmAfkForfeit() {
@@ -2349,7 +2356,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
         coins: Math.max(0, Math.floor(run.coins || 0)),
         rooms: Math.max(0, Math.floor(run.rooms || 0)),
         party: partyPayload,
-        app_version: "2026-12-31-135"
+        app_version: "2026-12-31-136"
       };
       ctx.ui.apiFetch("/api/tower/score", {
         method: "POST",
