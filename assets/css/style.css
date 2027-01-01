@@ -6039,7 +6039,7 @@
     animation:ptmHurryBlink .55s steps(2, start) infinite; }
   @keyframes ptmHurryBlink { 50% { filter:brightness(1.45); } }
   /* 援護ミニ通知（バトル上端・邪魔にならない位置） */
-  #ptmSupportToast { position:absolute; z-index:11; left:50%;
+  #ptmSupportToast { position:absolute; z-index:39; /* Ver.-136：マップ画面(z37)より前面で放置警告を見せる（メニュー40/塔モーダル42/TIME UP43より下） */ left:50%;
     top:calc(40px + env(safe-area-inset-top, 0px));
     transform:translateX(-50%) translateY(-6px) scale(.94);
     max-width:94%; padding:4px 14px 5px; border-radius:99px; white-space:nowrap;

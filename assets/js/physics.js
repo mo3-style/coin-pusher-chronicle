@@ -2939,7 +2939,7 @@ function stepPhysics(dt) {
         !b.sideFallen && !b.dropping && !b.shelfDrop &&
         b.p[2] >= 1.05 && b.p[2] <= 1.65 && b.p[1] > -0.15 && b.p[1] < 0.45 &&
         b.v[2] > 0) {
-      var snowDragK = state.simTime < state.slipUntil ? 2.4 : 6.5;
+      var snowDragK = state.simTime < state.slipUntil ? 11.0 : 32.5; // Ver.-136：抵抗約5倍（slipは通常の約33.8%）
       b.v[2] *= Math.exp(-snowDragK * dt);
     }
     /* 静止に近いコインの微振動を消す。支えられていて速度が小さい時は
