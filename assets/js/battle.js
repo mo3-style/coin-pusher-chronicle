@@ -2184,9 +2184,15 @@ ctx.battle.endFreezeFx = function endFreezeFx() {
 ctx.battle.snowBankActive = function snowBankActive() {
   return !!(ctx.state.snowState && ctx.state.snowState.bankRemain > 0);
 };
+ctx.battle.normalSnowDragActive = function normalSnowDragActive() {
+  return !!(ctx.save.isArea4() && ctx.state.screen === "battle" &&
+    !(ctx.state.ptmRun && ctx.state.ptmRun.inBattle) &&
+    !ctx.battle.raidActive() && !ctx.state.tutorial && !ctx.state.pvStudio);
+};
 ctx.battle.clearSnowBank = function clearSnowBank(burst) {
   if (ctx.state.snowState) ctx.state.snowState.bankRemain = 0;
   if (ctx.phys.snowBankEnv) ctx.phys.snowBankEnv.disabled = true;
+  ctx.phys.state.snowDragActive = false;
   var fx = ctx.phys.state.snowBankFx;
   if (fx) { fx.active = false; fx.phase = 0; fx.burst = burst ? 0.35 : 0; }
   ctx.battle.endFreezeFx();
@@ -2194,7 +2200,8 @@ ctx.battle.clearSnowBank = function clearSnowBank(burst) {
 ctx.battle.startSnowBank = function startSnowBank() {
   var st = ctx.state.snowState, prm = ctx.battle.snowParams();
   st.bankDur = prm.dur; st.bankRemain = prm.dur;
-  if (ctx.phys.snowBankEnv) ctx.phys.snowBankEnv.disabled = false;
+  if (ctx.phys.snowBankEnv) ctx.phys.snowBankEnv.disabled = true; // Ver.-135 物理壁廃止
+  ctx.phys.state.snowDragActive = ctx.battle.normalSnowDragActive();
   var fx = ctx.phys.state.snowBankFx;
   fx.active = true; fx.phase = 0; fx.burst = 0;
   ctx.battle.wakeBoardBodies();
@@ -7774,6 +7781,10 @@ ctx.battle.shootLight = function shootLight(lane, skillMult, forcedIdx) {
    減らず、時間凍結発動中も減らない。0になった敵は即ダメージでは
    なく攻撃モーション（isAttacking）へ入り、約2.60秒後に着弾する */
 ctx.battle.onCoinInserted = function onCoinInserted() {
+  /* Ver.-135：ここは手動投入（isBonus=false）確定経路のみ。
+     援護・撃破等の自動投入では塔放置タイマーをリセットしない */
+  if (ctx.state.ptmRun && ctx.state.ptmRun.inBattle &&
+      ctx.ptm && typeof ctx.ptm.ptmResetIdle === "function") ctx.ptm.ptmResetIdle();
   ctx.state.battleInserted = true; // 波のうねり解禁（初期配置の無操作安定を守るため投入後から）
   if (ctx.state.tutorial && typeof ctx.ui.tutorialOnInsert === "function") {
     ctx.ui.tutorialOnInsert(); // チュートリアル進行通知（Ver.-48）
@@ -10086,6 +10097,8 @@ ctx.battle.activateSkill = function activateSkill(lane) {
   if (actMon && actMon.noSkill) return; // スキルなしは発動しない
   if (ctx.state.laneStock[lane] <= 0) return;
   ctx.state.laneStock[lane]--;
+  if (ctx.state.ptmRun && ctx.state.ptmRun.inBattle &&
+      ctx.ptm && typeof ctx.ptm.ptmResetIdle === "function") ctx.ptm.ptmResetIdle();
   ctx.battle.updateHud();
   if (ctx.state.tutorial && typeof ctx.ui.tutorialOnSkill === "function") {
     ctx.ui.tutorialOnSkill(lane); // チュートリアル進行通知（Ver.-48）
@@ -11203,7 +11216,8 @@ ctx.battle.restoreSleepBattle = function restoreSleepBattle(snap) {
     ctx.state.snowState.lastClock = ctx.state.enemyAtkClock;
     ctx.phys.state.freezeMuScale = 1;
     if (ctx.state.snowState.bankRemain > 0) {
-      if (ctx.phys.snowBankEnv) ctx.phys.snowBankEnv.disabled = false;
+      if (ctx.phys.snowBankEnv) ctx.phys.snowBankEnv.disabled = true; // Ver.-135 物理壁廃止
+      ctx.phys.state.snowDragActive = ctx.battle.normalSnowDragActive();
       ctx.phys.state.snowBankFx.active = true;
       ctx.phys.state.snowBankFx.phase = 0.35;
     } else ctx.battle.clearSnowBank(false);
