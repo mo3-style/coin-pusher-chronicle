@@ -108,7 +108,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-127" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-128" />
 </head>
 <body>
 <div id="app">
@@ -998,11 +998,11 @@
     </div>
     <div class="ts-logo-wrap">
       <img draggable="false" class="ts-logo" id="titleLogo"
-        src="assets/title/logo_title.webp?v=2026-12-31-127"
+        src="assets/title/logo_title.webp?v=2026-12-31-128"
         alt="COIN PUSHER CHRONICLE" decoding="async">
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.3（2026-12-31-127）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.3（2026-12-31-128）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1516,6 +1516,11 @@
             <small>古龍の塔の最高記録をランキングへ自動登録（OFFで自己記録を削除）</small></span>
           <button id="rankingOptInBtn" class="opt-toggle on" type="button" aria-pressed="true" aria-label="古龍の塔ランキング参加のオン・オフ">ON</button>
         </div>
+        <div class="opt-row">
+          <span class="opt-label">出撃前の準備画面
+            <small>クエストのスタート前に編成と初期スキルBOXの位置を確認する（OFFですぐ出撃）</small></span>
+          <button id="questPrepToggleBtn" class="opt-toggle on" type="button" aria-pressed="true" aria-label="出撃前の準備画面のオン・オフ">ON</button>
+        </div>
       </div>
       <div class="opt-section" id="menuIntroActions" aria-label="プレイヤー名とチュートリアル">
         <h3>冒険者登録</h3>
@@ -1894,6 +1899,47 @@
   </div>
 </div>
 
+<!-- 通常クエスト出撃準備モーダル（Ver.-128）：クエスト第2層の
+     スタート押下時だけ挟む軽量確認。背高オーバーレイ原則
+     （flex＋safe-area、ヘッダー／フッター固定・中央スクロール、
+     5.32）で z44。脱input（スキップ切替もボタン式トグル、
+     5.18）、スロットは .mon-card 流用で .m-slot 不使用（5.29）、
+     追加画像ゼロ。初期スキルBOX位置は physics.js
+     initialLayoutContext と一致する静的導出（初級L2・L4／
+     中・上級L3）でバッジ表示する -->
+<div id="questPrepModal" role="dialog" aria-modal="true"
+  aria-label="出撃準備" hidden>
+  <div class="qp-card">
+    <div class="qp-head">
+      <div class="qp-title-wrap">
+        <div id="questPrepArea" class="qp-area"></div>
+        <h3 id="questPrepTitle">出撃準備</h3>
+      </div>
+      <span id="questPrepDiff" class="qp-diff"></span>
+      <button id="questPrepCloseBtn" class="em-close" type="button" aria-label="出撃準備を閉じる">✕</button>
+    </div>
+    <div class="qp-scroll" id="questPrepScroll">
+      <p id="questPrepGimmick" class="qp-gimmick"></p>
+      <div class="qp-preset-row">
+        <div class="party-preset-btns qp-preset-btns" role="group" aria-label="パーティ枠切替">
+          <button type="button" data-qp-preset="0">枠1</button>
+          <button type="button" data-qp-preset="1">枠2</button>
+          <button type="button" data-qp-preset="2">枠3</button>
+        </div>
+        <div id="questPrepTotals" class="qp-totals"></div>
+      </div>
+      <p id="questPrepBoxNote" class="qp-box-note"></p>
+      <div class="qp-frame"><div class="qp-slots" id="questPrepSlots"></div></div>
+      <p class="qp-hint">※ドラッグで入替／長押しで詳細／☆Lでリーダー</p>
+      <button id="questPrepPartyBtn" class="qp-party-btn" type="button">控えから詳細編成</button>
+    </div>
+    <div class="qp-foot">
+      <button id="questPrepSkipBtn" class="qp-skip-btn" type="button" aria-pressed="false">次回から確認をスキップ：OFF（設定で戻せます）</button>
+      <button id="questPrepGoBtn" class="qp-go-btn" type="button">出撃！</button>
+    </div>
+  </div>
+</div>
+
 <!-- 緊急ミッション発生通知（Ver.1.2 Phase 2A） -->
 <div id="emergencyNoticeModal" role="dialog" aria-modal="true" aria-label="緊急ミッション発生通知" hidden>
   <div class="em-notice-card">
@@ -2074,12 +2120,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-31-127" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-31-127" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-31-127" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-31-127" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-31-127" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-31-127" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-31-128" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-31-128" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-31-128" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-31-128" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-31-128" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-31-128" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -2879,6 +2925,9 @@ ctx.save.initialSaveData = function initialSaveData() {
            activePartySlot: 0,
            playerId: ctx.save.generatePlayerId(),
            rankingOptIn: true,
+           /* 出撃準備モーダル（Ver.-128）：trueで確認をスキップして
+              すぐ出撃。既定false（確認する）。スリープ保存不投入 */
+           skipQuestPrep: false,
            hasClaimedFreeTenPull: false, playerName: "", tutorialDone: false, leaderIndex: 0,
            postGachaGuideDone: false, ptmTutorialDone: false,
            awakeningMaterials: 0, ptmDeepest: null,
@@ -2930,6 +2979,7 @@ ctx.save.sanitizeSaveData = function sanitizeSaveData(raw) {
   data.playerId = (typeof raw.playerId === "string" && ctx.save.UUID_V4_RE.test(raw.playerId))
     ? raw.playerId.toLowerCase() : ctx.save.generatePlayerId();
   data.rankingOptIn = raw.rankingOptIn !== false;
+  data.skipQuestPrep = raw.skipQuestPrep === true;
   data.inventory = {};
   if (raw.inventory && typeof raw.inventory === "object") {
     Object.keys(raw.inventory).forEach(function (id) {
@@ -3929,6 +3979,7 @@ ctx.save.resetSaveData = function resetSaveData() {
   ctx.ui.closePartyGachaScreens();
   ctx.ui.updateMenuActionButtons();
   if (typeof ctx.ui.syncRankingOptInUI === "function") ctx.ui.syncRankingOptInUI();
+  if (typeof ctx.ui.syncQuestPrepUI === "function") ctx.ui.syncQuestPrepUI();
   ctx.ui.goMissionSelect(); // 盤面を初期状態へ戻す（画面遷移はこの後TOPへ統一）
   /* リセット直後は完全初回と同じ導線：必ずTOP画面へ戻し、
      START!!→暗転→メニューBGM→プロローグ紙芝居を通す（Ver.-51）。
@@ -4431,7 +4482,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-31-127";
+  var VERSION = "2026-12-31-128";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は

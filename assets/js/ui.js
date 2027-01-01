@@ -410,6 +410,7 @@ ctx.ui.syncEcoTestUI = function syncEcoTestUI() {
   var sel = document.getElementById("ptmForceGimmickSel");
   if (sel) sel.value = ctx.state.ptmForceGimmick;
   if (typeof ctx.ui.syncRankingOptInUI === "function") ctx.ui.syncRankingOptInUI();
+  if (typeof ctx.ui.syncQuestPrepUI === "function") ctx.ui.syncQuestPrepUI();
   ctx.save.updateEcoTestBadge();
 };
 
@@ -420,6 +421,26 @@ ctx.ui.syncRankingOptInUI = function syncRankingOptInUI() {
   btn.textContent = on ? "ON" : "OFF";
   btn.classList.toggle("on", on);
   btn.setAttribute("aria-pressed", on ? "true" : "false");
+};
+
+/* 出撃準備モーダルのスキップ設定（Ver.-128）：脱inputの
+   ボタン式トグルで設定タブとモーダル内を双方向同期する。
+   skipQuestPrep===false が ON「確認する」、true が OFF「すぐ出撃」 */
+ctx.ui.syncQuestPrepUI = function syncQuestPrepUI() {
+  var skip = !!(ctx.save && ctx.save.saveData &&
+    ctx.save.saveData.skipQuestPrep === true);
+  var btn = document.getElementById("questPrepToggleBtn");
+  if (btn) {
+    btn.textContent = skip ? "OFF" : "ON";
+    btn.classList.toggle("on", !skip);
+    btn.setAttribute("aria-pressed", skip ? "false" : "true");
+  }
+  var skipBtn = document.getElementById("questPrepSkipBtn");
+  if (skipBtn) {
+    skipBtn.textContent = "次回から確認をスキップ：" +
+      (skip ? "ON" : "OFF") + "（設定で戻せます）";
+    skipBtn.setAttribute("aria-pressed", skip ? "true" : "false");
+  }
 };
 
 /* ===== 共通API通信ラッパー（Ver.1.3）：AbortController 7000ms＋
@@ -526,7 +547,7 @@ ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
         free_gacha_done: freeGachaDone,
         tower_best_floor: towerBestFloor,
         emergency_reached: emergencyReached,
-        app_version: "2026-12-31-127"
+        app_version: "2026-12-31-128"
       }
     }).catch(function () { return null; });
   } catch (e) {
@@ -993,7 +1014,18 @@ ctx.ui.renderMission = function renderMission(resetScroll) {
   });
   list.querySelectorAll(".start-btn").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      ctx.ui.startMission(parseInt(btn.getAttribute("data-mission"), 10));
+      var idx = parseInt(btn.getAttribute("data-mission"), 10);
+      /* 出撃準備モーダル（Ver.-128）の差し込みはこの経路だけ。
+         ガイド進行中／pending（案内ズレ防止）とスキップ設定ONは
+         モーダルを出さず直接出撃する。再戦系は従来通り即時 */
+      if (ctx.state.postGachaGuide ||
+          (typeof ctx.ui.postGachaGuidePending === "function" &&
+           ctx.ui.postGachaGuidePending()) ||
+          (ctx.save.saveData && ctx.save.saveData.skipQuestPrep === true)) {
+        ctx.ui.startMission(idx);
+      } else {
+        ctx.ui.openQuestPrepModal(idx);
+      }
     });
   });
   if (resetScroll) list.scrollTop = 0;
@@ -8423,6 +8455,7 @@ document.addEventListener("keydown", function (e) {
     var t = e.target;
     if (!t || !t.closest) return;
     if (t.closest("#monDetailModal") || t.closest("#partySlots") ||
+        t.closest("#questPrepSlots") ||
         t.closest("#invGrid") || t.closest("[data-mon-detail]") ||
         t.closest(".mon-card") || t.tagName === "IMG" ||
         t.tagName === "CANVAS") e.preventDefault();
@@ -8661,12 +8694,19 @@ function activatePartyDrag(e) {
 /* 長押し発火後のclickをキャプチャ段階で止め、背後の編成
    入れ替え・スロット選択を誤爆させない */
 document.addEventListener("click", function (e) {
-  if (Date.now() >= ctx.state.partyLongPressSuppressUntil) return;
-  if (e.target.closest &&
+  if (!e.target.closest) return;
+  if (Date.now() < ctx.state.partyLongPressSuppressUntil &&
       (e.target.closest("#partySlots") || e.target.closest("#invGrid"))) {
     e.preventDefault();
     e.stopPropagation();
     ctx.state.partyLongPressSuppressUntil = 0;
+    return;
+  }
+  if (Date.now() < (ctx.state.questPrepSuppressUntil || 0) &&
+      e.target.closest("#questPrepSlots")) {
+    e.preventDefault();
+    e.stopPropagation();
+    ctx.state.questPrepSuppressUntil = 0;
   }
 }, true);
 
@@ -8710,6 +8750,380 @@ document.getElementById("partySlots").addEventListener("keydown", function (e) {
   ctx.audio.ensureAudio(true);
   setDraftLeader(parseInt(badge.getAttribute("data-leader-slot"), 10));
 });
+
+/* ===== 通常クエスト出撃準備モーダル（Ver.-128） =====
+   クエスト第2層「スタート」→ startMission の間だけ挟む軽量確認。
+   既存 #partySlots（Ver.-127）の下書き処理とは分離した専用軽量
+   ヘルパーで、枠切替・ドラッグ入替・リーダー変更はすべて即時
+   確定（commitActiveParty→applyParty→PTM控え自動補充→緊急
+   配属 reconcile→persistSave）する。DEV検証中は persistSave の
+   既存遮断でメモリのみ更新され devRestore で復元される。
+   初期スキルBOX位置は physics.js initialLayoutContext() と一致
+   する静的導出：初級（/beginner$/）は L2・L4（添字1,3）に2個、
+   中級・上級は L3（添字2）に1個（エリア差・ランダムなし） */
+ctx.state.questPrepMissionIdx = null;
+ctx.state.questPrepDrag = null;
+ctx.state.questPrepLongPress = null;
+ctx.state.questPrepSuppressUntil = 0;
+ctx.ui.questPrepInitialBoxLanes = function questPrepInitialBoxLanes(mission) {
+  return /beginner$/.test(String(mission && mission.difficulty || ""))
+    ? [1, 3] : [2];
+};
+function cancelQuestPrepLongPress() {
+  var lp = ctx.state.questPrepLongPress;
+  if (lp && lp.timer) clearTimeout(lp.timer);
+  ctx.state.questPrepLongPress = null;
+}
+/* 共通クリーンアップ（DEV_RULES 5.18）：ゴーストDOM・ハイライト
+   クラス・追跡状態・長押しタイマーを一括消去し残留0にする。
+   pointercancel／touchcancel／blur／モーダル閉鎖／出撃／枠切替／
+   詳細編成遷移の各入口からも呼ぶ */
+function cancelQuestPrepDrag() {
+  var drag = ctx.state.questPrepDrag;
+  if (drag && drag.ghost && drag.ghost.parentNode) {
+    drag.ghost.parentNode.removeChild(drag.ghost);
+  }
+  var stray = document.getElementById("questPrepDragGhost");
+  if (stray && stray.parentNode) stray.parentNode.removeChild(stray);
+  document.querySelectorAll(
+    "#questPrepSlots .dragging-source, #questPrepSlots .drag-over")
+    .forEach(function (el) {
+      el.classList.remove("dragging-source");
+      el.classList.remove("drag-over");
+    });
+  ctx.state.questPrepDrag = null;
+  cancelQuestPrepLongPress();
+}
+ctx.ui.cancelQuestPrepDrag = cancelQuestPrepDrag;
+ctx.ui.renderQuestPrepModal = function renderQuestPrepModal() {
+  var idx = ctx.state.questPrepMissionIdx;
+  var m = ctx.save.MISSIONS[idx];
+  if (!m) return;
+  var area = ctx.save.AREAS[m.area];
+  document.getElementById("questPrepArea").textContent =
+    area ? area.name : "";
+  document.getElementById("questPrepTitle").textContent = m.name;
+  var diff = document.getElementById("questPrepDiff");
+  diff.textContent = m.level;
+  diff.className = "qp-diff " + ctx.ui.diffClass(m);
+  var waves = 3;
+  var def = ctx.save.STAGE_DIFFICULTY[m.difficulty];
+  if (def && def.waves) waves = def.waves.length;
+  document.getElementById("questPrepGimmick").textContent =
+    (m.gimmick || "盤面ギミックなし") + "／" + waves + "WAVE";
+  document.querySelectorAll("[data-qp-preset]").forEach(function (btn) {
+    var slot = parseInt(btn.getAttribute("data-qp-preset"), 10);
+    var active = slot === ctx.save.saveData.activePartySlot;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+  var preset = ctx.save.activePartyPreset();
+  var totals = ctx.save.partyTotals(preset.party);
+  document.getElementById("questPrepTotals").textContent =
+    "合計HP " + ctx.battle.fmtNum(totals.hp) +
+    "／ATK " + ctx.battle.fmtNum(totals.atk);
+  var boxLanes = ctx.ui.questPrepInitialBoxLanes(m);
+  document.getElementById("questPrepBoxNote").textContent =
+    boxLanes.length > 1
+      ? "初期スキルBOX：L2・L4に2個"
+      : "初期スキルBOX：L3（中央）に1個";
+  var leader = (preset.leaderIndex >= 0 && preset.leaderIndex < 5)
+    ? preset.leaderIndex : 0;
+  document.getElementById("questPrepSlots").innerHTML =
+    preset.party.map(function (id, i) {
+      var mon = ctx.save.MONSTERS[id];
+      var isLeader = i === leader;
+      var hasBox = boxLanes.indexOf(i) >= 0;
+      var badge = '<span class="qp-box-badge' + (hasBox ? "" : " off") +
+        '" aria-hidden="true">BOX</span>';
+      if (!mon) { // 空き枠：リーダー指定・ドラッグ開始不可
+        return '<button type="button" class="qp-slot empty" ' +
+          'data-qp-slot="' + i + '" aria-label="レーン' + (i + 1) +
+          ' 空き枠' + (hasBox ? "（初期スキルBOX配置レーン）" : "") + '">' +
+          '<span class="lane-label leader-label disabled" ' +
+          'aria-disabled="true">☆L' + (i + 1) + "</span>" + badge +
+          '<span class="mon-card empty-card"></span></button>';
+      }
+      return '<button type="button" class="qp-slot' +
+        (isLeader ? " is-leader" : "") + '" data-qp-slot="' + i +
+        '" aria-label="レーン' + (i + 1) + " " + mon.name +
+        (isLeader ? "（リーダー）" : "") +
+        (hasBox ? "（初期スキルBOX配置レーン）" : "") + '">' +
+        '<span class="lane-label leader-label' + (isLeader ? " on" : "") +
+        '" data-qp-leader-slot="' + i + '" role="button" tabindex="0" ' +
+        'aria-label="' + mon.name +
+        (isLeader ? "はリーダーです" : "をリーダーにする") + '">' +
+        (isLeader ? "★リーダー" : "☆L" + (i + 1)) + "</span>" + badge +
+        ctx.ui.monCardHtml(mon, ctx.ui.monCompactFootHtml(mon), true) +
+        "</button>";
+    }).join("");
+  ctx.ui.syncQuestPrepUI();
+};
+ctx.ui.openQuestPrepModal = function openQuestPrepModal(idx) {
+  if (!ctx.save.MISSIONS[idx] || !ctx.ui.missionUnlocked(idx)) return;
+  cancelQuestPrepDrag();
+  ctx.audio.ensureAudio(true);
+  ctx.state.questPrepMissionIdx = idx;
+  ctx.ui.renderQuestPrepModal();
+  document.getElementById("questPrepModal").hidden = false;
+  document.getElementById("questPrepScroll").scrollTop = 0;
+  ctx.state.overlayScreenOpen = true;
+};
+ctx.ui.closeQuestPrepModal = function closeQuestPrepModal() {
+  cancelQuestPrepDrag();
+  document.getElementById("questPrepModal").hidden = true;
+  ctx.state.questPrepMissionIdx = null;
+  ctx.state.overlayScreenOpen = false;
+};
+/* 即時確定の共通ヘルパー（編成画面 saveDraftParty と同じ手順。
+   描画は出撃準備モーダルのみで renderPartyScreen は呼ばない） */
+ctx.ui.commitQuestPrepParty = function commitQuestPrepParty(ids, leaderIndex) {
+  var preset = ctx.save.commitActiveParty(ids, leaderIndex);
+  ctx.save.applyParty(preset.party);
+  var refill = (typeof ctx.ptm.ptmNormalizeSubParties === "function")
+    ? ctx.ptm.ptmNormalizeSubParties({ autoRefill: true })
+    : { refilled: 0, emptied: 0 };
+  if (typeof ctx.ui.reconcileEmergencyAssignments === "function") {
+    ctx.ui.reconcileEmergencyAssignments();
+  }
+  ctx.save.persistSave(); // DEV中は既存遮断でメモリのみ
+  ctx.ui.renderQuestPrepModal();
+  ctx.ui.updateMenuActionButtons();
+  ctx.ui.partyRefillToast(refill);
+  return preset;
+};
+/* 枠1〜3切替（未保存確認モーダルは出さない即時切替） */
+ctx.ui.switchQuestPrepPreset = function switchQuestPrepPreset(slot) {
+  cancelQuestPrepDrag();
+  slot = Math.floor(slot);
+  if (!(slot >= 0 && slot <= 2)) return;
+  if (slot === ctx.save.saveData.activePartySlot) {
+    ctx.ui.renderQuestPrepModal();
+    return;
+  }
+  ctx.save.normalizePartyPresets();
+  ctx.save.saveData.activePartySlot = slot;
+  var preset = ctx.save.syncPartyMirror();
+  ctx.save.applyParty(preset.party);
+  var refill = (typeof ctx.ptm.ptmNormalizeSubParties === "function")
+    ? ctx.ptm.ptmNormalizeSubParties({ autoRefill: true })
+    : { refilled: 0, emptied: 0 };
+  if (typeof ctx.ui.reconcileEmergencyAssignments === "function") {
+    ctx.ui.reconcileEmergencyAssignments();
+  }
+  ctx.save.persistSave(); // DEV中は既存遮断でメモリのみ
+  ctx.ui.renderQuestPrepModal();
+  ctx.ui.updateMenuActionButtons();
+  ctx.ui.partyRefillToast(refill);
+};
+function questPrepSlotAt(x, y) {
+  var slots = document.querySelectorAll(
+    "#questPrepSlots .qp-slot[data-qp-slot]");
+  for (var i = 0; i < slots.length; i++) {
+    var r = slots[i].getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+      return parseInt(slots[i].getAttribute("data-qp-slot"), 10);
+    }
+  }
+  return null;
+}
+function updateQuestPrepDrag(e) {
+  var drag = ctx.state.questPrepDrag;
+  if (!drag || !drag.active) return;
+  if (drag.ghost) {
+    drag.ghost.style.transform = "translate3d(" +
+      (e.clientX - drag.offsetX) + "px," +
+      (e.clientY - drag.offsetY) + "px,0)";
+  }
+  var over = questPrepSlotAt(e.clientX, e.clientY);
+  drag.overSlot = (over != null && over !== drag.fromSlot) ? over : null;
+  document.querySelectorAll("#questPrepSlots .qp-slot.drag-over")
+    .forEach(function (el) { el.classList.remove("drag-over"); });
+  if (drag.overSlot != null) {
+    var target = document.querySelector(
+      '#questPrepSlots .qp-slot[data-qp-slot="' + drag.overSlot + '"]');
+    if (target) target.classList.add("drag-over");
+  }
+}
+function activateQuestPrepDrag(e) {
+  var drag = ctx.state.questPrepDrag;
+  if (!drag || drag.active) return;
+  drag.active = true;
+  cancelQuestPrepLongPress(); // 500ms長押し詳細の発火を確実に止める
+  var slotEl = document.querySelector(
+    '#questPrepSlots .qp-slot[data-qp-slot="' + drag.fromSlot + '"]');
+  if (!slotEl) { cancelQuestPrepDrag(); return; }
+  slotEl.classList.add("dragging-source");
+  var card = slotEl.querySelector(".mon-card");
+  if (card) {
+    var rect = card.getBoundingClientRect();
+    drag.offsetX = drag.startX - rect.left;
+    drag.offsetY = drag.startY - rect.top;
+    var ghost = card.cloneNode(true);
+    ghost.id = "questPrepDragGhost";
+    ghost.classList.add("qp-drag-ghost");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.style.width = rect.width + "px";
+    ghost.style.height = rect.height + "px";
+    document.body.appendChild(ghost);
+    drag.ghost = ghost;
+  }
+  updateQuestPrepDrag(e);
+}
+(function () {
+  var modal = document.getElementById("questPrepModal");
+  var box = document.getElementById("questPrepSlots");
+  if (!modal || !box) return;
+  modal.addEventListener("click", function (e) {
+    if (e.target === modal) ctx.ui.closeQuestPrepModal();
+  });
+  document.getElementById("questPrepCloseBtn")
+    .addEventListener("click", function () {
+      ctx.ui.closeQuestPrepModal();
+    });
+  document.querySelectorAll("[data-qp-preset]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      ctx.audio.ensureAudio(true);
+      ctx.ui.switchQuestPrepPreset(
+        parseInt(btn.getAttribute("data-qp-preset"), 10));
+    });
+  });
+  document.getElementById("questPrepPartyBtn")
+    .addEventListener("click", function () {
+      cancelQuestPrepDrag();
+      ctx.ui.closeQuestPrepModal();
+      ctx.ui.openPartyScreen("mission"); // 戻る／保存でクエスト第2層へ
+    });
+  document.getElementById("questPrepSkipBtn")
+    .addEventListener("click", function () {
+      ctx.save.saveData.skipQuestPrep =
+        !(ctx.save.saveData.skipQuestPrep === true);
+      ctx.save.persistSave(); // DEV中は既存遮断でメモリのみ
+      ctx.ui.syncQuestPrepUI();
+    });
+  document.getElementById("questPrepGoBtn")
+    .addEventListener("click", function () {
+      var idx = ctx.state.questPrepMissionIdx;
+      cancelQuestPrepDrag();
+      ctx.ui.closeQuestPrepModal();
+      if (idx != null) ctx.ui.startMission(idx);
+    });
+  /* リーダーラベルはドラッグ・長押し対象外で、タップ即リーダー
+     切替→即時確定（編成画面の☆L分離と同型） */
+  box.addEventListener("click", function (e) {
+    var badge = e.target.closest
+      ? e.target.closest("[data-qp-leader-slot]") : null;
+    if (!badge) return;
+    e.stopPropagation();
+    e.preventDefault();
+    ctx.audio.ensureAudio(true);
+    var preset = ctx.save.activePartyPreset();
+    ctx.ui.commitQuestPrepParty(preset.party.slice(),
+      parseInt(badge.getAttribute("data-qp-leader-slot"), 10));
+  });
+  box.addEventListener("keydown", function (e) {
+    var badge = e.target.closest
+      ? e.target.closest("[data-qp-leader-slot]") : null;
+    if (!badge || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ctx.audio.ensureAudio(true);
+    var preset = ctx.save.activePartyPreset();
+    ctx.ui.commitQuestPrepParty(preset.party.slice(),
+      parseInt(badge.getAttribute("data-qp-leader-slot"), 10));
+  });
+  box.addEventListener("pointerdown", function (e) {
+    if (ctx.state.questPrepDrag) return; // マルチタッチ二重開始防止
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.button != null && e.button !== 0) return;
+    if (e.target.closest &&
+        e.target.closest("[data-qp-leader-slot]")) return;
+    var btn = e.target.closest ? e.target.closest("[data-qp-slot]") : null;
+    if (!btn || !btn.closest("#questPrepSlots")) return;
+    var fromSlot = parseInt(btn.getAttribute("data-qp-slot"), 10);
+    if (!(fromSlot >= 0 && fromSlot <= 4)) return;
+    var id = ctx.save.activePartyPreset().party[fromSlot];
+    if (!id || !ctx.save.MONSTERS[id]) return; // 空き枠は開始対象外
+    ctx.state.questPrepDrag = { pointerId: e.pointerId,
+      fromSlot: fromSlot, startX: e.clientX, startY: e.clientY,
+      active: false, overSlot: null, ghost: null,
+      offsetX: 0, offsetY: 0 };
+    try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+    /* 500ms長押し詳細（10px以内で発火、#monDetailModal z60） */
+    if (ctx.save.isOwned(id)) {
+      cancelQuestPrepLongPress();
+      var lp = { id: id, x: e.clientX, y: e.clientY,
+        pointerId: e.pointerId, timer: null };
+      lp.timer = setTimeout(function () {
+        if (ctx.state.questPrepLongPress !== lp) return;
+        ctx.state.questPrepLongPress = null;
+        ctx.state.questPrepDrag = null; // 詳細表示後の移動で開始させない
+        ctx.state.questPrepSuppressUntil = Date.now() + 800;
+        ctx.ui.openMonDetail(id);
+      }, 500);
+      ctx.state.questPrepLongPress = lp;
+    }
+  });
+  box.addEventListener("pointermove", function (e) {
+    var drag = ctx.state.questPrepDrag;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+      var dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
+      if (dx * dx + dy * dy <= 100) return; // 10px以内は長押し
+      activateQuestPrepDrag(e); // 長押し取消＋ゴースト生成
+    } else {
+      updateQuestPrepDrag(e);
+    }
+    if (ctx.state.questPrepDrag && ctx.state.questPrepDrag.active) {
+      e.preventDefault();
+    }
+  });
+  box.addEventListener("pointerup", function (e) {
+    var drag = ctx.state.questPrepDrag;
+    cancelQuestPrepLongPress();
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+      ctx.state.questPrepDrag = null; // 未確定：追跡のみ消去
+      return;
+    }
+    var fromSlot = drag.fromSlot;
+    var overSlot = questPrepSlotAt(e.clientX, e.clientY);
+    ctx.state.questPrepSuppressUntil = Date.now() + 800;
+    cancelQuestPrepDrag();
+    if (overSlot != null && overSlot !== fromSlot) {
+      var preset = ctx.save.activePartyPreset();
+      var ids = preset.party.slice();
+      var leader = preset.leaderIndex;
+      /* リーダー追随は編成画面スワップと同一ルール（空き枠を
+         指す場合は移動させず非空側へ保持） */
+      if (leader === fromSlot && ids[fromSlot]) leader = overSlot;
+      else if (leader === overSlot && ids[overSlot]) leader = fromSlot;
+      var tmp = ids[fromSlot];
+      ids[fromSlot] = ids[overSlot];
+      ids[overSlot] = tmp;
+      ctx.ui.commitQuestPrepParty(ids, leader);
+    }
+  });
+  box.addEventListener("pointercancel", function (e) {
+    var drag = ctx.state.questPrepDrag;
+    if (drag && e.pointerId != null && e.pointerId !== drag.pointerId) {
+      return;
+    }
+    cancelQuestPrepDrag();
+  });
+  box.addEventListener("touchcancel", function () {
+    cancelQuestPrepDrag();
+  });
+  box.addEventListener("contextmenu", function (e) {
+    if (e.target.closest && e.target.closest("[data-qp-slot]") &&
+        !e.target.closest("[data-qp-leader-slot]")) {
+      e.preventDefault();
+    }
+  });
+  window.addEventListener("blur", function () {
+    cancelQuestPrepDrag();
+  });
+})();
 
 document.getElementById("invGrid").addEventListener("click", function (e) {
   var btn = e.target.closest("[data-monster]");
@@ -9621,6 +10035,16 @@ if (rankingOptInBtn) {
         body: { player_id: ctx.save.saveData.playerId }
       }).catch(function () { return null; });
     }
+  });
+}
+
+var questPrepToggleBtn = document.getElementById("questPrepToggleBtn");
+if (questPrepToggleBtn) {
+  questPrepToggleBtn.addEventListener("click", function () {
+    ctx.save.saveData.skipQuestPrep =
+      !(ctx.save.saveData.skipQuestPrep === true);
+    ctx.save.persistSave(); // DEV中は既存遮断でメモリのみ
+    ctx.ui.syncQuestPrepUI();
   });
 }
 
