@@ -525,7 +525,7 @@ ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
         free_gacha_done: freeGachaDone,
         tower_best_floor: towerBestFloor,
         emergency_reached: emergencyReached,
-        app_version: "2026-12-31-122"
+        app_version: "2026-12-31-123"
       }
     }).catch(function () { return null; });
   } catch (e) {
@@ -600,11 +600,11 @@ ctx.ui.updateTowerRankFooterNote = function updateTowerRankFooterNote() {
   if (!note) return;
   var unlocked = !!(ctx.ptm && typeof ctx.ptm.ptmUnlocked === "function" && ctx.ptm.ptmUnlocked());
   if (ctx.state.towerRankLockedView || !unlocked) {
-    note.textContent = "RANK 10到達で塔へ挑戦＆自動参加できます";
+    note.textContent = "RANK 10で挑戦＆自動参加できます";
   } else if (ctx.save.saveData && ctx.save.saveData.rankingOptIn === false) {
-    note.textContent = "ランキング参加：OFF（設定タブで変更できます）";
+    note.textContent = "ランキング参加：OFF（設定で変更可）";
   } else {
-    note.textContent = "ランキング参加：ON（塔クリア時に最高記録を自動登録）";
+    note.textContent = "ランキング参加：ON（塔クリアで自動登録）";
   }
 };
 
@@ -623,9 +623,10 @@ ctx.ui.renderTowerRankingData = function renderTowerRankingData(data) {
     if (retryBtn) retryBtn.addEventListener("click", function () { ctx.ui.fetchTowerRanking(); });
     return;
   }
-  var list = Array.isArray(data.rankings) ? data.rankings
-    : (Array.isArray(data.entries) ? data.entries
-      : (Array.isArray(data.items) ? data.items : []));
+  var list = Array.isArray(data.top) ? data.top
+    : (Array.isArray(data.rankings) ? data.rankings
+      : (Array.isArray(data.entries) ? data.entries
+        : (Array.isArray(data.items) ? data.items : [])));
   var total = Math.max(list.length, Math.floor(Number(data.total) || 0));
   if (totalEl) totalEl.textContent = "参加者 " + ctx.battle.fmtNum(total) + "人";
   if (!list.length) {
