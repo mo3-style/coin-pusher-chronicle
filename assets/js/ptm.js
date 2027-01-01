@@ -42,7 +42,7 @@ ctx.ptm.ptmCrystals = function ptmCrystals() {
       : (ctx.save.saveData.awakeningMaterials || 0)));
 };
 
-/* PTM解放（Ver.2026-12-31-124）：エリア4初級（snow_beginner）クリアで解放。
+/* PTM解放（Ver.-124）：エリア4初級（snow_beginner）クリアで解放。
    既存セーブ既得権（RANK 10以上・既到達履歴あり）およびDEV仮RANK 10も維持 */
 ctx.ptm.ptmUnlocked = function ptmUnlocked() {
   var missions = ctx.save && ctx.save.MISSIONS;
@@ -2196,7 +2196,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
         coins: Math.max(0, Math.floor(run.coins || 0)),
         rooms: Math.max(0, Math.floor(run.rooms || 0)),
         party: partyPayload,
-        app_version: "2026-12-31-124"
+        app_version: "2026-12-31-125"
       };
       ctx.ui.apiFetch("/api/tower/score", {
         method: "POST",

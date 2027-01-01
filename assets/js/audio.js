@@ -1730,7 +1730,7 @@ function playImpactClink(strength, count, gainScale) {
   if (!audioReady()) { ensureAudioReady(false); return; }
   if (coinSeScale() === 0) return; // 暗転完了後は残りコインの衝突音を完全停止
   var now = performance.now();
-  if (now - lastClink < 34) return;
+  if (now - lastClink < 24) return;
   lastClink = now;
   var t = audioCtx.currentTime;
   // 雪崩（同時衝突が多い）ほど音を重ねて厚くする。最大4重まで
@@ -2094,8 +2094,8 @@ function sortieFanfareSound() {
    帯（clinkOne の音量上限0.16へ届く8.44以上）で、同時数は
    回収1枚＝1。プレイ中の床着地／接触 clink は従来どおり
    ENABLE_COIN_LAND_SE=false で無音、開幕投下音・通常投入音・
-   TOP音は不変。安全調整は回収側最小発音間隔40ms・同時最大
-   6声（fallSeGate）に加え、clink 本体の最小間隔34ms・
+   TOP音は不変。安全調整は回収側最小発音間隔28ms・同時最大
+   8声（fallSeGate）に加え、clink 本体の最小間隔24ms・
    seBusリミッターで大量落下時も音割れしない。SE音量・
    ミュート（soundOn／coinSeScale／sleepPaused）に完全連動。
    新規音声ファイルなし */
@@ -2109,8 +2109,8 @@ function coinSeScale() {
 }
 function fallSeGate() {
   var nowMs = performance.now();
-  if (nowMs - lastFallSeAt < 40) return false; // 最小間隔40ms
-  if (fallVoices >= 6) return false;           // 同時最大6声
+  if (nowMs - lastFallSeAt < 28) return false; // 最小間隔28ms
+  if (fallVoices >= 8) return false;           // 同時最大8声
   lastFallSeAt = nowMs;
   return true;
 }
@@ -2121,7 +2121,7 @@ function playFallSound(comboN) {
   fallVoices++;
   setTimeout(function () {
     fallVoices = Math.max(0, fallVoices - 1);
-  }, 420);
+  }, 300);
   /* Ver.-39以前の物理着地／衝突音 clink そのまま（床着地
      ミュートの対象外入口。投入音とは別関数・別音色） */
   playImpactClink(8.5, 1, COIN_GET_GAIN);

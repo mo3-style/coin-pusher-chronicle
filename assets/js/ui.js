@@ -526,7 +526,7 @@ ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
         free_gacha_done: freeGachaDone,
         tower_best_floor: towerBestFloor,
         emergency_reached: emergencyReached,
-        app_version: "2026-12-31-124"
+        app_version: "2026-12-31-125"
       }
     }).catch(function () { return null; });
   } catch (e) {
