@@ -2242,7 +2242,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
         coins: Math.max(0, Math.floor(run.coins || 0)),
         rooms: Math.max(0, Math.floor(run.rooms || 0)),
         party: partyPayload,
-        app_version: "2026-12-31-133"
+        app_version: "2026-12-31-134"
       };
       ctx.ui.apiFetch("/api/tower/score", {
         method: "POST",

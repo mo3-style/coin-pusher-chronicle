@@ -316,9 +316,9 @@ floorEnv.sloped = true; floorEnv.trap = true;
 // スライダー初期値（摩擦1.10）はそのままに内部の伝わり方だけ少し滑らかにした
 floorEnv.muScale = 0.42; floorEnv.muScaleZ = 0.42; floorEnv.muScaleX = 0.24;
 /* エリア4 手前雪山ストッパー（Ver.-133）：手前エッジz=1.50直前、
-   高さ0.30（コイン厚み0.15の2.0倍）。単層はせき止め、2段山・強押しは
+   高さ0.17（コイン厚み0.15より僅かに高い）。単層はせき止め、2段山・強押しは
    上を乗り越えられる低さ。通常時はdisabledで物理へ一切干渉しない */
-var snowBankEnv = envBox(0, 0.15, 1.38, 2.75, 0.15, 0.12, false, "z-");
+var snowBankEnv = envBox(0, 0.085, 1.38, 2.75, 0.085, 0.12, false, "z-");
 snowBankEnv.disabled = true; snowBankEnv.snowBank = true; snowBankEnv.muScale = 0.18;
 // 2段目兼プッシャー：上面（伸縮天板。コインが乗る）と前面（下の台の
 // コインを押す）が同じ台として一緒に前後する。通常の引っ込みでは上面が
@@ -2853,8 +2853,8 @@ function stepPhysics(dt) {
   }
   /* ツララコのスリップ中は雪山を低くし、押し越えやすくする */
   if (state.snowBankFx.active && state.simTime < state.slipUntil) {
-    snowBankEnv.c[1] = 0.09; snowBankEnv.half[1] = 0.09;
-  } else { snowBankEnv.c[1] = 0.15; snowBankEnv.half[1] = 0.15; }
+    snowBankEnv.c[1] = 0.05; snowBankEnv.half[1] = 0.05;
+  } else { snowBankEnv.c[1] = 0.085; snowBankEnv.half[1] = 0.085; }
   generateContacts();
   solveContacts(dt);
   pinInitialUpper(); // ソルバの押し戻しでもガード中の上段初期コインは動かさない
