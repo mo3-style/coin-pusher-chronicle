@@ -6727,10 +6727,33 @@
   .party-longpress-hint { flex:none; text-align:center; font-size:11px;
     font-weight:800; color:#d8c49a; text-shadow:0 1.5px 0 #000;
     margin:2px 0 -2px; }
-  /* 編成長押し対象：iOS標準長押しメニュー・選択抑止、縦スクロール許可 */
-  #partySlots .pslot, #invGrid .inv-card {
+  /* 編成長押し対象：iOS標準長押しメニュー・選択抑止。
+     L1〜L5（#partySlots）はタップ＆ドラッグ入替（Ver.-127）のため
+     touch-action:none で縦横ドラッグをブラウザスクロールに奪わせない。
+     控え一覧（#invGrid）は従来通り pan-y で縦スクロールを維持する */
+  #partySlots .pslot {
+    -webkit-touch-callout:none; user-select:none;
+    -webkit-user-select:none; touch-action:none; }
+  #invGrid .inv-card {
     -webkit-touch-callout:none; user-select:none;
     -webkit-user-select:none; touch-action:pan-y; }
+  /* ドラッグ入替（Ver.-127）：移動元は半透明＋破線、ドロップ先は
+     金〜シアンのハイライト枠＋微拡大。ゴーストは fixed で指先追従
+     （z43＝#partyScreen z38より前面、モーダルz44〜46・#partyToast
+     z47・#monDetailModal／#err z60より背面）。transform直接指定の
+     ため body.eco-mode でも追従は止まらない */
+  #partySlots .pslot.dragging-source .mon-card {
+    opacity:.38; border-style:dashed; }
+  #partySlots .pslot.drag-over .mon-card {
+    border-color:#ffe95e; transform:scale(1.05);
+    box-shadow:0 0 0 2px #35e0e6, 0 0 16px rgba(53,224,230,.85),
+      0 5px 13px rgba(0,0,0,.55); }
+  .party-drag-ghost { position:fixed; top:0; left:0; z-index:43;
+    pointer-events:none; transition:none; will-change:transform;
+    margin:0; opacity:.95;
+    box-shadow:0 10px 24px rgba(0,0,0,.65), 0 0 0 2px rgba(255,233,94,.9); }
+  .party-drag-ghost img { object-position:50% 43%;
+    transform-origin:50% 43%; transform:scale(2.1); }
   #partySlots .pslot img, #invGrid .inv-card img {
     -webkit-touch-callout:none; -webkit-user-drag:none;
     pointer-events:none; }

@@ -526,7 +526,7 @@ ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
         free_gacha_done: freeGachaDone,
         tower_best_floor: towerBestFloor,
         emergency_reached: emergencyReached,
-        app_version: "2026-12-31-126"
+        app_version: "2026-12-31-127"
       }
     }).catch(function () { return null; });
   } catch (e) {
@@ -2435,6 +2435,7 @@ ctx.ui.closePartyPresetModals = function closePartyPresetModals() {
    勝手に変えないよう切替を止める（保存で再スタートは従来通り） */
 ctx.state.pendingPartyPresetSlot = null;
 ctx.ui.switchPartyPreset = function switchPartyPreset(slot, confirmed) {
+  if (typeof ctx.ui.cancelPartyDrag === "function") ctx.ui.cancelPartyDrag();
   slot = Math.floor(slot);
   if (!(slot >= 0 && slot <= 2)) return;
   if (ctx.ui.partyPresetLocked()) return;
@@ -2478,6 +2479,7 @@ ctx.ui.switchPartyPreset = function switchPartyPreset(slot, confirmed) {
 /* リセット：現在枠の保存済み状態へドラフトを戻す（Ver.-57）。
    ドラフト案内は即消去し、完了文言へ上書きする（Ver.-58） */
 ctx.ui.resetDraftParty = function resetDraftParty() {
+  if (typeof ctx.ui.cancelPartyDrag === "function") ctx.ui.cancelPartyDrag();
   ctx.ui.hidePartyToast();
   var preset = ctx.save.activePartyPreset();
   ctx.state.draftParty = preset.party.slice();
@@ -2492,6 +2494,7 @@ ctx.ui.resetDraftParty = function resetDraftParty() {
 /* 編成の下書きを本編へ確定（partySaveと導線のクエスト進行で共通）。
    有効枠へ保存しミラー同期、1P変更によるPTM控え重複は自動補充 */
 ctx.ui.saveDraftParty = function saveDraftParty() {
+  if (typeof ctx.ui.cancelPartyDrag === "function") ctx.ui.cancelPartyDrag();
   /* 保存決定の瞬間にドラフト案内を即消去（Ver.-58）。PTM自動
      補充が発生した時だけ完了通知を新しく出す */
   ctx.ui.hidePartyToast();
@@ -2621,6 +2624,7 @@ ctx.ui.recommendScore = function recommendScore(mon, mode, area, selected) {
   return score;
 };
 ctx.ui.applyRecommendParty = function applyRecommendParty(mode, area) {
+  if (typeof ctx.ui.cancelPartyDrag === "function") ctx.ui.cancelPartyDrag();
   if (ctx.ui.partyPresetLocked()) return;
   if (mode === "gimmick" && !ctx.ui.areaUnlocked(area)) return;
   var owned = Object.keys(ctx.save.MONSTERS).filter(function (id) {
@@ -3289,6 +3293,7 @@ ctx.ui.resetGachaState = function resetGachaState() {
 };
 
 ctx.ui.closePartyGachaScreens = function closePartyGachaScreens() {
+  if (typeof ctx.ui.cancelPartyDrag === "function") ctx.ui.cancelPartyDrag();
   if (typeof ctx.ui.closePartyPresetModals === "function") {
     ctx.ui.closePartyPresetModals();
   }
@@ -3398,6 +3403,7 @@ ctx.ui.renderPartyScreen = function renderPartyScreen() {
 };
 
 ctx.ui.openPartyScreen = function openPartyScreen(from) {
+  if (typeof ctx.ui.cancelPartyDrag === "function") ctx.ui.cancelPartyDrag();
   if (typeof ctx.ui.ptmTutorialOnOverlay === "function") {
     ctx.ui.ptmTutorialOnOverlay(from === "ptmLobby");
   }
@@ -3440,6 +3446,7 @@ ctx.ui.openPartyScreen = function openPartyScreen(from) {
 };
 
 ctx.ui.partyBack = function partyBack() {
+  if (typeof ctx.ui.cancelPartyDrag === "function") ctx.ui.cancelPartyDrag();
   ctx.ui.hidePartyToast(); // 別画面へ案内を持ち越さない（Ver.-58）
   if (typeof ctx.ui.closePartyPresetModals === "function") {
     ctx.ui.closePartyPresetModals();
@@ -3840,6 +3847,7 @@ ctx.ui.renderDexScreen = function renderDexScreen() {
 };
 
 ctx.ui.openDexScreen = function openDexScreen(from) {
+  if (typeof ctx.ui.cancelPartyDrag === "function") ctx.ui.cancelPartyDrag();
   if (typeof ctx.ui.ptmTutorialOnOverlay === "function") {
     ctx.ui.ptmTutorialOnOverlay(from === "ptmLobby");
   }
@@ -3956,6 +3964,7 @@ ctx.ui.renderAwakenScreen = function renderAwakenScreen() {
 };
 
 ctx.ui.openAwakenScreen = function openAwakenScreen(from) {
+  if (typeof ctx.ui.cancelPartyDrag === "function") ctx.ui.cancelPartyDrag();
   if (typeof ctx.ui.ptmTutorialOnOverlay === "function") {
     ctx.ui.ptmTutorialOnOverlay(from === "ptmLobby");
   }
@@ -8442,6 +8451,170 @@ function cancelPartyLongPress() {
   if (lp && lp.timer) clearTimeout(lp.timer);
   ctx.state.partyLongPress = null;
 }
+
+/* ===== 編成 L1〜L5 タップ＆ドラッグ入替（Ver.-127） =====
+   #partySlots 委譲の pointerdown/move/up/cancel＋touchcancel で、
+   既存の通常タップ選択・500ms長押し詳細・上部☆Lリーダー切替と
+   競合しないドラッグ入替を行う。移動10px超で初めてドラッグ確定
+   （長押し取消＋ゴースト生成）し、それ未満は従来経路へ委ねる。
+   入替は draftParty／draftLeaderIndex のみ変更する下書き操作で、
+   persistSave は呼ばない（保存で PTM控え補充・緊急 reconcile、
+   リセットで復元、という既存原則をそのまま守る） */
+ctx.state.partyDrag = null;
+/* 2枠スワップ（空き枠への移動可）。リーダー追随は既存 #invGrid
+   スワップと同一ルール：リーダーが from なら to へ、to なら from
+   へ移す。ただし指す枠が空き枠だった場合は移動させず、入替後に
+   非空になる側へ保持して空き枠リーダーを作らない */
+ctx.ui.swapDraftSlots = function swapDraftSlots(fromSlot, toSlot) {
+  if (!Number.isInteger(fromSlot) || !Number.isInteger(toSlot)) return false;
+  if (fromSlot < 0 || fromSlot > 4 || toSlot < 0 || toSlot > 4) return false;
+  if (fromSlot === toSlot) return false;
+  var party = ctx.state.draftParty;
+  if (!Array.isArray(party) || party.length !== 5) return false;
+  var fromId = party[fromSlot], toId = party[toSlot];
+  if (ctx.state.draftLeaderIndex === fromSlot && fromId) {
+    ctx.state.draftLeaderIndex = toSlot;
+  } else if (ctx.state.draftLeaderIndex === toSlot && toId) {
+    ctx.state.draftLeaderIndex = fromSlot;
+  }
+  party[fromSlot] = toId;
+  party[toSlot] = fromId;
+  ctx.state.selectedSlot = toSlot;
+  ctx.state.statusMonsterId = party[toSlot] || ctx.state.statusMonsterId;
+  ctx.ui.renderPartyScreen();
+  return true;
+};
+/* 共通クリーンアップ（DEV_RULES 5.18）：ゴーストDOM・ハイライト
+   クラス・追跡状態・長押しタイマーを一括消去し残留0にする。
+   pointercancel／touchcancel／blur／画面閉鎖／プリセット切替／
+   おすすめ適用／リセット／保存の各入口からも呼ぶ */
+function cancelPartyDrag() {
+  var drag = ctx.state.partyDrag;
+  if (drag && drag.ghost && drag.ghost.parentNode) {
+    drag.ghost.parentNode.removeChild(drag.ghost);
+  }
+  var stray = document.getElementById("partyDragGhost");
+  if (stray && stray.parentNode) stray.parentNode.removeChild(stray);
+  document.querySelectorAll(
+    "#partySlots .dragging-source, #partySlots .drag-over")
+    .forEach(function (el) {
+      el.classList.remove("dragging-source");
+      el.classList.remove("drag-over");
+    });
+  ctx.state.partyDrag = null;
+  cancelPartyLongPress();
+}
+ctx.ui.cancelPartyDrag = cancelPartyDrag;
+function partyDragSlotAt(x, y) {
+  var slots = document.querySelectorAll("#partySlots .pslot[data-slot]");
+  for (var i = 0; i < slots.length; i++) {
+    var r = slots[i].getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+      return parseInt(slots[i].getAttribute("data-slot"), 10);
+    }
+  }
+  return null;
+}
+function updatePartyDrag(e) {
+  var drag = ctx.state.partyDrag;
+  if (!drag || !drag.active) return;
+  if (drag.ghost) {
+    drag.ghost.style.transform = "translate3d(" +
+      (e.clientX - drag.offsetX) + "px," +
+      (e.clientY - drag.offsetY) + "px,0)";
+  }
+  var over = partyDragSlotAt(e.clientX, e.clientY);
+  drag.overSlot = (over != null && over !== drag.fromSlot) ? over : null;
+  document.querySelectorAll("#partySlots .pslot.drag-over")
+    .forEach(function (el) { el.classList.remove("drag-over"); });
+  if (drag.overSlot != null) {
+    var target = document.querySelector(
+      '#partySlots .pslot[data-slot="' + drag.overSlot + '"]');
+    if (target) target.classList.add("drag-over");
+  }
+}
+function activatePartyDrag(e) {
+  var drag = ctx.state.partyDrag;
+  if (!drag || drag.active) return;
+  drag.active = true;
+  cancelPartyLongPress(); // 500ms長押し詳細の発火を確実に止める
+  var slotEl = document.querySelector(
+    '#partySlots .pslot[data-slot="' + drag.fromSlot + '"]');
+  if (!slotEl) { cancelPartyDrag(); return; }
+  slotEl.classList.add("dragging-source");
+  var card = slotEl.querySelector(".mon-card");
+  if (card) {
+    var rect = card.getBoundingClientRect();
+    drag.offsetX = drag.startX - rect.left;
+    drag.offsetY = drag.startY - rect.top;
+    var ghost = card.cloneNode(true);
+    ghost.id = "partyDragGhost";
+    ghost.classList.add("party-drag-ghost");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.style.width = rect.width + "px";
+    ghost.style.height = rect.height + "px";
+    document.body.appendChild(ghost);
+    drag.ghost = ghost;
+  }
+  updatePartyDrag(e);
+}
+(function () {
+  var box = document.getElementById("partySlots");
+  box.addEventListener("pointerdown", function (e) {
+    if (ctx.state.partyDrag) return; // マルチタッチ二重開始防止
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.button != null && e.button !== 0) return;
+    if (e.target.closest && e.target.closest("[data-leader-slot]")) return;
+    var btn = e.target.closest ? e.target.closest("[data-slot]") : null;
+    if (!btn || !btn.closest("#partySlots")) return;
+    var fromSlot = parseInt(btn.getAttribute("data-slot"), 10);
+    if (!(fromSlot >= 0 && fromSlot <= 4)) return;
+    if (!ctx.state.draftParty[fromSlot]) return; // 空き枠は開始対象外
+    ctx.state.partyDrag = { pointerId: e.pointerId, fromSlot: fromSlot,
+      startX: e.clientX, startY: e.clientY, active: false,
+      overSlot: null, ghost: null, offsetX: 0, offsetY: 0 };
+    /* マウスでも枠外move/upを #partySlots 委譲で受け続ける */
+    try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  box.addEventListener("pointermove", function (e) {
+    var drag = ctx.state.partyDrag;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+      var dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
+      if (dx * dx + dy * dy <= 100) return; // 10px以内はタップ／長押し
+      activatePartyDrag(e);
+    } else {
+      updatePartyDrag(e);
+    }
+    if (ctx.state.partyDrag && ctx.state.partyDrag.active) {
+      e.preventDefault();
+    }
+  });
+  box.addEventListener("pointerup", function (e) {
+    var drag = ctx.state.partyDrag;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.active) {
+      /* 未確定のまま離した：追跡のみ消去し通常click／長押しへ委ねる */
+      ctx.state.partyDrag = null;
+      return;
+    }
+    var fromSlot = drag.fromSlot;
+    var overSlot = partyDragSlotAt(e.clientX, e.clientY);
+    /* ドロップ直後の誤click（枠選択）を既存抑止変数で防ぐ */
+    ctx.state.partyLongPressSuppressUntil = Date.now() + 800;
+    cancelPartyDrag();
+    if (overSlot != null && overSlot !== fromSlot) {
+      ctx.ui.swapDraftSlots(fromSlot, overSlot);
+    }
+  });
+  box.addEventListener("pointercancel", function (e) {
+    var drag = ctx.state.partyDrag;
+    if (drag && e.pointerId != null && e.pointerId !== drag.pointerId) return;
+    cancelPartyDrag();
+  });
+  box.addEventListener("touchcancel", function () { cancelPartyDrag(); });
+  window.addEventListener("blur", function () { cancelPartyDrag(); });
+})();
 ["partySlots", "invGrid"].forEach(function (cid) {
   var box = document.getElementById(cid);
   box.addEventListener("pointerdown", function (e) {
@@ -8454,6 +8627,7 @@ function cancelPartyLongPress() {
     lp.timer = setTimeout(function () {
       if (ctx.state.partyLongPress !== lp) return;
       ctx.state.partyLongPress = null;
+      ctx.state.partyDrag = null; // 詳細表示後の移動でドラッグ開始させない
       /* 発火直後のclick（編成入れ替え誤爆）を抑止 */
       ctx.state.partyLongPressSuppressUntil = Date.now() + 800;
       ctx.ui.openMonDetail(id);
