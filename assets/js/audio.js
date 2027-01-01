@@ -1697,9 +1697,11 @@ function brassTone(freq, t, dur, vol) {
 }
 // コンボで少しずつ上がる音程（最大で約半オクターブ）
 function comboPitch() { return Math.pow(2, Math.min(hooks.combo, 24) / 48); }
-function clinkOne(t, strength) {
+var COIN_GET_GAIN = 1.55;
+function clinkOne(t, strength, gainScale) {
   var base = (2350 + Math.random()*900) * comboPitch();
-  var vol = Math.min(0.16, 0.025 + strength * 0.016) * coinSeScale();
+  var gScale = (typeof gainScale === "number" && gainScale > 0) ? gainScale : 1;
+  var vol = Math.min(0.16, 0.025 + strength * 0.016) * gScale * coinSeScale();
   partial(base, t, 0.34, vol);
   partial(base * 2.76, t, 0.20, vol * 0.55);
   partial(base * 5.40, t, 0.11, vol * 0.30);
@@ -1723,7 +1725,7 @@ var ENABLE_COIN_LAND_SE = false;
    （playCoinClick、基音1568Hz）とは別関数・別音色。
    床／コイン接触としての再生は clink() 側でミュートし、
    回収GETだけがこの本体を直接呼ぶ */
-function playImpactClink(strength, count) {
+function playImpactClink(strength, count, gainScale) {
   if (!soundOn) return;
   if (!audioReady()) { ensureAudioReady(false); return; }
   if (coinSeScale() === 0) return; // 暗転完了後は残りコインの衝突音を完全停止
@@ -1734,7 +1736,7 @@ function playImpactClink(strength, count) {
   // 雪崩（同時衝突が多い）ほど音を重ねて厚くする。最大4重まで
   var layers = Math.min(4, 1 + Math.floor(Math.log2(Math.max(1, count || 1))));
   for (var i = 0; i < layers; i++) {
-    clinkOne(t + i * (0.016 + Math.random()*0.014), strength * (1 - i*0.18));
+    clinkOne(t + i * (0.016 + Math.random()*0.014), strength * (1 - i*0.18), gainScale);
   }
 }
 function clink(strength, count) {
@@ -2122,7 +2124,7 @@ function playFallSound(comboN) {
   }, 420);
   /* Ver.-39以前の物理着地／衝突音 clink そのまま（床着地
      ミュートの対象外入口。投入音とは別関数・別音色） */
-  playImpactClink(8.5, 1);
+  playImpactClink(8.5, 1, COIN_GET_GAIN);
   return true;
 }
 function chime(comboN) {

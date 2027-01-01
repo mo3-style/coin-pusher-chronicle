@@ -42,9 +42,22 @@ ctx.ptm.ptmCrystals = function ptmCrystals() {
       : (ctx.save.saveData.awakeningMaterials || 0)));
 };
 
-/* PTM解放（Ver.-36）：RANK 10以上で自動解放 */
+/* PTM解放（Ver.2026-12-31-124）：エリア4初級（snow_beginner）クリアで解放。
+   既存セーブ既得権（RANK 10以上・既到達履歴あり）およびDEV仮RANK 10も維持 */
 ctx.ptm.ptmUnlocked = function ptmUnlocked() {
-  return !!(ctx.save.profile && ctx.save.profile.rank >= 10);
+  var missions = ctx.save && ctx.save.MISSIONS;
+  if (Array.isArray(missions)) {
+    for (var i = 0; i < missions.length; i++) {
+      var m = missions[i];
+      if (m && m.difficulty === "snow_beginner" && m.cleared === true) return true;
+    }
+  }
+  if (ctx.save && ctx.save.profile && ctx.save.profile.rank >= 10) return true;
+  if (ctx.save && ctx.save.saveData &&
+      (Number(ctx.save.saveData.ptmBestFloor) > 0 || Number(ctx.save.saveData.ptmMaxFloor) > 0)) {
+    return true;
+  }
+  return false;
 };
 /* 作戦ガイド（Ver.-54）：ロビー作戦ボタン直下の1行説明と、
    マップのチームバー常時タグ。内部効果の実値に合わせた文言 */
@@ -344,7 +357,7 @@ ctx.ptm.openPtmLobby = function openPtmLobby() {
   if (!ctx.ptm.ptmUnlocked()) { // RANK 10未満は閲覧モードでランキングを開く（Ver.1.3 案A）
     ctx.audio.ensureAudio(true);
     ctx.battle.showBallToast(
-      "RANK 10で古龍の塔が解放されます！まずはランキングをチェック！", "blue", 2800);
+      "エリア4初級クリアで古龍の塔が解放されます！まずはランキングをチェック！", "blue", 2800);
     if (ctx.ui && typeof ctx.ui.openTowerRankingModal === "function") {
       ctx.ui.openTowerRankingModal({ lockedView: true });
     }
@@ -2183,7 +2196,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
         coins: Math.max(0, Math.floor(run.coins || 0)),
         rooms: Math.max(0, Math.floor(run.rooms || 0)),
         party: partyPayload,
-        app_version: "2026-12-31-123"
+        app_version: "2026-12-31-124"
       };
       ctx.ui.apiFetch("/api/tower/score", {
         method: "POST",
