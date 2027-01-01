@@ -79,6 +79,7 @@ var state = {
   skyGaleActive: false, skyGaleDir: 1, skyGaleDrift: 0, // エリア7 天空の突風（落下中コインのみ横ドリフト）
   rootSurgeFx: { active: false, phase: 0, pulse: 0, relief: false }, // エリア5 大樹の根の突上げ立体3D FX
   snowBankFx: { active: false, phase: 0, burst: 0 }, // エリア4 手前雪山3D FX（Ver.-133）
+  snowDragActive: false, // Ver.-135 雪の抵抗帯（通常エリア4雪山中のみ）
   quicksandFx: { active: false, phase: 0, pulse: 0 }, // エリア6 流砂の渦立体3D FX
   darkMagnetFx: { active: false, side: -1, blocked: false, phase: 0 } // エリア8 暗黒の引力2列床FX
 };
@@ -315,9 +316,8 @@ floorEnv.sloped = true; floorEnv.trap = true;
 // プッシャーが動くたびに手前へ滑り落ちて台上が50〜90枚で循環するよう、
 // スライダー初期値（摩擦1.10）はそのままに内部の伝わり方だけ少し滑らかにした
 floorEnv.muScale = 0.42; floorEnv.muScaleZ = 0.42; floorEnv.muScaleX = 0.24;
-/* エリア4 手前雪山ストッパー（Ver.-133）：手前エッジz=1.50直前、
-   高さ0.17（コイン厚み0.15より僅かに高い）。単層はせき止め、2段山・強押しは
-   上を乗り越えられる低さ。通常時はdisabledで物理へ一切干渉しない */
+/* エリア4 手前雪山（Ver.-135）：垂直コライダーは廃止し常時disabled。
+   互換用オブジェクトだけ残し、抵抗はstepPhysicsの速度減衰ゾーンで与える */
 var snowBankEnv = envBox(0, 0.085, 1.38, 2.75, 0.085, 0.12, false, "z-");
 snowBankEnv.disabled = true; snowBankEnv.snowBank = true; snowBankEnv.muScale = 0.18;
 // 2段目兼プッシャー：上面（伸縮天板。コインが乗る）と前面（下の台の
@@ -1159,7 +1159,7 @@ function clearPusherSkills() {
   state.sweepState = null; // 盤面一掃制御も解除する
   state.skyGaleActive = false; state.skyGaleDir = 1; state.skyGaleDrift = 0;
   state.rootSurgeFx.active = false; state.rootSurgeFx.phase = 0; state.rootSurgeFx.pulse = 0; state.rootSurgeFx.relief = false;
-  state.snowBankFx.active = false; state.snowBankFx.phase = 0; state.snowBankFx.burst = 0; snowBankEnv.disabled = true;
+  state.snowBankFx.active = false; state.snowBankFx.phase = 0; state.snowBankFx.burst = 0; state.snowDragActive = false; snowBankEnv.disabled = true;
   state.quicksandFx.active = false; state.quicksandFx.phase = 0; state.quicksandFx.pulse = 0;
   state.darkMagnetFx.active = false; state.darkMagnetFx.side = -1; state.darkMagnetFx.blocked = false; state.darkMagnetFx.phase = 0;
   clearDarkMagnetClamped();
@@ -2851,10 +2851,7 @@ function stepPhysics(dt) {
     b.v[0]*=ld; b.v[1]*=ld; b.v[2]*=ld;
     b.w[0]*=ad; b.w[1]*=ad; b.w[2]*=ad;
   }
-  /* ツララコのスリップ中は雪山を低くし、押し越えやすくする */
-  if (state.snowBankFx.active && state.simTime < state.slipUntil) {
-    snowBankEnv.c[1] = 0.05; snowBankEnv.half[1] = 0.05;
-  } else { snowBankEnv.c[1] = 0.085; snowBankEnv.half[1] = 0.085; }
+  snowBankEnv.disabled = true; // Ver.-135：雪山の物理壁は常時無効
   generateContacts();
   solveContacts(dt);
   pinInitialUpper(); // ソルバの押し戻しでもガード中の上段初期コインは動かさない
@@ -2932,6 +2929,18 @@ function stepPhysics(dt) {
       var slideTargetVz = isOnPusher(b) ? pusherVel() : 0;
       b.v[0] *= slideDecay;
       b.v[2] = slideTargetVz + (b.v[2] - slideTargetVz) * slideDecay;
+    }
+    /* Ver.-135 雪の抵抗帯：通常エリア4の雪山中のみ、手前ゾーンの
+       下段コインの前進速度だけを指数減衰させる。壁ではないため
+       強い押し圧では押し切れる。counted／当たり玉／珠／BOX等の
+       非コイン・落下中は対象外。ツララコslip中はkを約37%へ弱める */
+    if (state.snowDragActive && b.kind === "coin" && !b.counted &&
+        !b.isTreasureOrb && !b.monsterBall && !b.isCrystal &&
+        !b.sideFallen && !b.dropping && !b.shelfDrop &&
+        b.p[2] >= 1.05 && b.p[2] <= 1.65 && b.p[1] > -0.15 && b.p[1] < 0.45 &&
+        b.v[2] > 0) {
+      var snowDragK = state.simTime < state.slipUntil ? 2.4 : 6.5;
+      b.v[2] *= Math.exp(-snowDragK * dt);
     }
     /* 静止に近いコインの微振動を消す。支えられていて速度が小さい時は
        強めに減衰させ、ごく小さい速度は0に吸着させる（プッシャーの上では

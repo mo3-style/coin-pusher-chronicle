@@ -686,7 +686,8 @@ ctx.ptm.ptmStartRun = function ptmStartRun() {
     rewarded: false, sleepHold: false, gimmick: null,
     stockSnap: [0, 0, 0, 0, 0], chargeSnap: [0, 0, 0, 0, 0],
     atkSnap: [0, 0, 0, 0, 0], // 個別ストック・ゲージ・力の泉は階を跨いで持ち越し（Ver.-56）
-    boxLane: 2, roomCollecting: false, pendingRoomClear: null
+    boxLane: 2, roomCollecting: false, pendingRoomClear: null,
+    idleSec: 0, idleWarn1: false, idleWarn2: false, idlePausedAi: false
   };
   /* PTMチュートリアル（Ver.-54）：「準備する」で自由操作してからでも、
      直接出撃でも、出撃が確定したここでフェーズ3待ちへ繋ぐ。
@@ -694,6 +695,7 @@ ctx.ptm.ptmStartRun = function ptmStartRun() {
   if (typeof ctx.ui.ptmTutorialOnSortieStart === "function") {
     ctx.ui.ptmTutorialOnSortieStart();
   }
+  ctx.ptm.ptmRestoreTimeUpText();
   ctx.ptm.ptmGenFloor(1);
   ctx.ptm.ptmStartSortie(); // 出撃演出（4隊カットイン→12マス波打ち＋READY GO）
 };
@@ -1164,6 +1166,84 @@ ctx.ptm.ptmSupportToast = function ptmSupportToast(text) {
   ctx.state.ptmToastTimer = setTimeout(function () { el.classList.remove("show"); }, 2400);
 };
 
+/* ===== Ver.-135 放置対策 ===== */
+ctx.ptm.ptmRestoreTimeUpText = function ptmRestoreTimeUpText() {
+  var el = document.getElementById("ptmTimeUp");
+  if (el) el.innerHTML = '<div class="tu-txt">TIME UP!!</div>';
+};
+ctx.ptm.ptmResetIdle = function ptmResetIdle() {
+  var run = ctx.state.ptmRun;
+  if (!run || run.finished || run.finale) return;
+  run.idleSec = 0; run.idleWarn1 = false; run.idleWarn2 = false;
+  run.idlePausedAi = false;
+};
+ctx.ptm.ptmIdlePaused = function ptmIdlePaused() {
+  var run = ctx.state.ptmRun;
+  if (!run || run.finished || run.finale || run.test60 || run.sortie ||
+      run.sleepHold || run.roomCollecting || run.transitioning) return true;
+  if (ctx.state.ptmTutorialPause || ctx.state.ptmTutorialReplay ||
+      (ctx.state.ptmTutorial && ctx.state.ptmTutorial.replay)) return true;
+  if (document.hidden || ctx.ptm.ptmModalOpen() ||
+      document.getElementById("loadingScreen").classList.contains("show")) return true;
+  if (!(run.inBattle || ctx.state.screen === "ptmMap")) return true;
+  if (ctx.state.cutinActive || ctx.state.enemyCutinActive ||
+      ctx.state.warnSeqActive || ctx.state.waveTransition ||
+      ctx.state.finishPhase > 0 || ctx.state.openingActive ||
+      ctx.state.overlayScreenOpen || ctx.state.sleepPaused ||
+      ctx.state.battleOver) return true;
+  if (run.inBattle && typeof ctx.battle.enemyAttackLockActive === "function" &&
+      ctx.battle.enemyAttackLockActive()) return true;
+  return false;
+};
+ctx.ptm.ptmAfkForfeit = function ptmAfkForfeit() {
+  var run = ctx.state.ptmRun;
+  if (!run || run.finished || run.finale) return;
+  run.finale = true; run.transitioning = true; run.idlePausedAi = true;
+  document.body.classList.remove("ptm-hurry");
+  document.body.classList.add("ptm-finale");
+  if (run.inBattle) {
+    ctx.state.battleOver = true;
+    ctx.battle.cancelAllEnemyAttacks();
+    ctx.battle.hideBattleBanner();
+  }
+  var el = document.getElementById("ptmTimeUp");
+  el.innerHTML = '<div class="tu-txt">コレット先生 激怒！！</div>' +
+    '<div style="max-width:88vw;text-align:center;color:#fff;font-weight:900;' +
+    'font-size:clamp(17px,5vw,26px);line-height:1.45;text-shadow:0 2px 8px #000">' +
+    'サボりすぎやで！ 今回のお宝はぜんぶ没収！ やり直し！</div>';
+  el.classList.add("show");
+  if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
+  setTimeout(function () {
+    el.classList.remove("show");
+    ctx.ptm.ptmRestoreTimeUpText();
+    if (!ctx.state.ptmRun || ctx.state.ptmRun !== run || run.finished) return;
+    ctx.ptm.ptmFinishRun("afk_forfeit");
+  }, 1800);
+};
+ctx.ptm.ptmUpdateIdle = function ptmUpdateIdle(dt) {
+  var run = ctx.state.ptmRun;
+  if (!run || ctx.ptm.ptmIdlePaused()) return false;
+  run.idleSec = (run.idleSec || 0) + dt;
+  if (run.idleSec >= 45) { ctx.ptm.ptmAfkForfeit(); return true; }
+  if (run.idleSec >= 35 && !run.idleWarn2) {
+    run.idleWarn2 = true; run.idlePausedAi = true;
+    var msg2 = "ほんまに怒るで！？ あと10秒動かんかったらお宝ぜんぶ没収やからね！！";
+    if (run.inBattle) {
+      ctx.battle.showBattleBanner("コレット先生 最終警告！", msg2, false, "bb-final");
+      setTimeout(function () {
+        if (ctx.state.ptmRun === run && !run.finished && !run.finale &&
+            ctx.state.finishPhase === 0) ctx.battle.hideBattleBanner();
+      }, 2600);
+    } else ctx.ptm.ptmSupportToast(msg2);
+    if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
+  } else if (run.idleSec >= 20 && !run.idleWarn1) {
+    run.idleWarn1 = true; run.idlePausedAi = true;
+    ctx.ptm.ptmSupportToast("ちょっと！ サボらんとコイン投げてや〜！（仲間も待機中）");
+    if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
+  }
+  return false;
+};
+
 /* ===== AI仲間の裏進行 ===== */
 ctx.ptm.ptmAiDuration = function ptmAiDuration(team) {
   var run = ctx.state.ptmRun;
@@ -1370,7 +1450,7 @@ ctx.ptm.ptmConfirmStairs = function ptmConfirmStairs() {
   if (specials) warn += "<br>※未使用の特殊マスが" + specials + "個あります！";
   ctx.ptm.openPtmConfirm("上り階段",
     (run.floor + 1) + "Fへ登りますか？<br>（前のフロアへは戻れません）" + warn,
-    "登る", function () { ctx.ptm.ptmDescend(); });
+    "登る", function () { ctx.ptm.ptmResetIdle(); ctx.ptm.ptmDescend(); });
 };
 
 ctx.ptm.ptmDescend = function ptmDescend() {
@@ -1451,8 +1531,13 @@ ctx.ptm.ptmBuildWaves = function ptmBuildWaves(cell) {
   }
   var waves;
   if (cell.type === "boss") {
-    var ssrChance = Math.min(0.6, 0.15 + floor * 0.05);
-    var bossRarity = Math.random() < ssrChance ? "SSR" : "SR";
+    /* Ver.-135 門番レア度段階化：序盤にSSRを出さず階層で解禁 */
+    var bossRoll = Math.random(), bossRarity;
+    if (floor <= 2) bossRarity = "R";
+    else if (floor <= 4) bossRarity = bossRoll < 0.50 ? "R" : "SR";
+    else if (floor <= 6) bossRarity = "SR";
+    else if (floor <= 9) bossRarity = bossRoll < 0.25 ? "SSR" : "SR";
+    else bossRarity = bossRoll < 0.55 ? "SSR" : "SR";
     /* 門番HPは現行基準の1.4倍。AI先制削り割合・途中合流の残りHPは
        この1.4倍後の最大HPを基準に bossFrac で計算される */
     var wave = [entry(1, ctx.ptm.ptmRandomMonster(bossRarity), 1850 * 1.4, 295, true)];
@@ -1978,6 +2063,7 @@ ctx.ptm.ptmCleanupBattle = function ptmCleanupBattle() {
     run.pendingRoomClear = null;
     run.currentRoom = -1;
     run.joinBossPct = null;
+    run.idleSec = 0; run.idleWarn1 = false; run.idleWarn2 = false; run.idlePausedAi = false;
     run.crystalLayout = null; // 盤面結晶は部屋を出たら消滅（未回収分はロスト）
   }
   ctx.ptm.ptmSetCollectSkipVisible(false);
@@ -2083,6 +2169,7 @@ ctx.ptm.ptmReturnToMap = function ptmReturnToMap() {
 ctx.ptm.ptmTimeUp = function ptmTimeUp() {
   if (!ctx.state.ptmRun || ctx.state.ptmRun.finished || ctx.state.ptmRun.finale) return;
   var run = ctx.state.ptmRun;
+  ctx.ptm.ptmRestoreTimeUpText();
   if (run.roomCollecting) {
     /* 回収中タイムアップ（Ver.-56）：その時点までに手前回収済みの
        コイン・結晶と部屋クリア報酬を保持し、未回収分は放棄して
@@ -2187,6 +2274,26 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
   document.body.classList.remove("ptm-hurry");
   ctx.state.finishPhase = 0; ctx.state.isStageClearing = false; ctx.state.finishMode = null;
   if (run.inBattle) ctx.ptm.ptmCleanupBattle();
+  if (reason === "afk_forfeit") {
+    /* Ver.-135 没収：報酬・記録・初回到達・ランキングを一切確定せずロビーへ */
+    run.rewarded = true; run.coins = 0; run.crystals = 0;
+    run.newFloorRewards = []; run.newRainbowRewards = { floors: [], coins: 0 };
+    run.idleSec = 0; run.idleWarn1 = false; run.idleWarn2 = false; run.idlePausedAi = false;
+    ctx.ptm.ptmRestoreTimeUpText();
+    document.body.classList.remove("ptm-finale", "ptm-battle", "ptm-hurry");
+    ctx.state.ptmRun = null;
+    ctx.state.screen = "ptmLobby";
+    ctx.state.openingActive = true;
+    ctx.ptm.ptmHideScreens();
+    document.getElementById("ptmLobbyScreen").classList.add("show");
+    ctx.ui.setBottomNav(true, "ptm");
+    ctx.audio.enterMenuBgm();
+    ctx.ptm.renderPtmLobby();
+    ctx.battle.syncBattleLoop();
+    ctx.ptm.ptmSupportToast("今回のお宝はぜんぶ没収！ 次はちゃんと動いてや〜！");
+    ctx.ui.renderHome();
+    return;
+  }
   var prevBest = ctx.ptm.ptmBestFloor();
   var newRecord = !run.test60 && run.maxFloor > prevBest; // 60秒テストはベスト対象外
   var rankBadge = document.getElementById("ptmRankBadge");
@@ -2242,7 +2349,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
         coins: Math.max(0, Math.floor(run.coins || 0)),
         rooms: Math.max(0, Math.floor(run.rooms || 0)),
         party: partyPayload,
-        app_version: "2026-12-31-134"
+        app_version: "2026-12-31-135"
       };
       ctx.ui.apiFetch("/api/tower/score", {
         method: "POST",
@@ -2334,8 +2441,9 @@ ctx.ptm.ptmTick = function ptmTick() {
   if (document.getElementById("loadingScreen").classList.contains("show")) return;
   var run = ctx.state.ptmRun;
   if (run.finale) return; // フィナーレ演出中はタイマー・AIとも停止
-  /* AI仲間（マップ中もバトル中も進行） */
-  run.teams.forEach(function (team, i) {
+  if (ctx.ptm.ptmUpdateIdle(dt)) return; // 45秒激怒没収
+  /* AI仲間（マップ中もバトル中も進行。20秒放置警告後は手動操作まで停止） */
+  if (!run.idlePausedAi) run.teams.forEach(function (team, i) {
     if (i === 0) return;
     if (team.state === "explore") {
       team.remain -= dt;
@@ -2668,6 +2776,7 @@ ctx.ptm.ptmActivateCell = function ptmActivateCell(idx) {
       ctx.state.ptmTutorialPause) return; // フェーズ3案内中は誤操作防止
   var cell = ctx.state.ptmRun.cells[idx];
   if (!cell) return;
+  ctx.ptm.ptmResetIdle(); // 部屋選択・入場・宝箱・特殊・階段の手動操作
   ctx.audio.ensureAudio(true);
   if (cell.state === "unknown" || cell.state === "bossFound") {
     ctx.ptm.ptmStartBattle(idx);
