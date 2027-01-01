@@ -173,6 +173,7 @@ ctx.ui.syncMenuState = function syncMenuState() {
       ctx.save.devToggleBlocked());
   [["devUnlockBtn", ctx.state.devUnlockAll],
    ["devAwakenBtn", ctx.state.devAwakenAll],
+   ["devAllStagesBtn", ctx.state.devAllStages],
    ["devRank10Btn", ctx.state.devRank10]].forEach(function (pair) {
     var b = document.getElementById(pair[0]);
     if (!b) return;
@@ -190,11 +191,11 @@ ctx.ui.syncMenuState = function syncMenuState() {
   var devNote = document.getElementById("devTestNote");
   if (devNote) {
     devNote.textContent = devBlocked && D.ENABLE_DEV_TAB
-      ? "バトル／古龍の塔ラン／リザルト中は仮解放・仮覚醒・仮RANK 10を切り替えられません"
+      ? "バトル／古龍の塔ラン／リザルト中は仮解放・仮覚醒・全ステージ仮解放・仮RANK 10を切り替えられません"
       : ctx.state.devRank10
         ? "仮RANK 10（テスト中・セーブ停止中）：本セーブ・古龍の塔到達報酬は書き換わりません。OFFで元のRANK・視聴状態へ復元し、再度ONで何度でも再テストできます"
-        : (ctx.state.devUnlockAll || ctx.state.devAwakenAll)
-          ? "DEV仮解放中：セーブ・スリープ保存を停止中。すべてOFFで元の所持・覚醒・編成へ復元します"
+        : (ctx.state.devUnlockAll || ctx.state.devAwakenAll || ctx.state.devAllStages)
+          ? "DEV仮解放中：セーブ・スリープ保存を停止中。すべてOFFで元の所持・覚醒・編成・ステージ進捗へ復元します"
           : "いずれかONの間はセーブ・スリープ保存を停止し、すべてOFFで元の所持・覚醒・編成・RANKへ復元します";
   }
   var skillMaxBtn = document.getElementById("devSkillMaxBtn");
@@ -547,7 +548,7 @@ ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
         free_gacha_done: freeGachaDone,
         tower_best_floor: towerBestFloor,
         emergency_reached: emergencyReached,
-        app_version: "2026-12-31-129"
+        app_version: "2026-12-31-130"
       }
     }).catch(function () { return null; });
   } catch (e) {
@@ -3949,7 +3950,8 @@ ctx.ui.awakenSortedOwnedIds = function awakenSortedOwnedIds() {
   var rarityOrder = { SSR: 0, SR: 1, R: 2, N: 3 };
   var elementOrder = { fire: 0, water: 1, wood: 2, light: 3, dark: 4 };
   function group(id) {
-    return ctx.save.isAwakened(id) ? 2 : ctx.save.canAwaken(ctx.save.MONSTERS[id]) ? 0 : 1;
+    return ctx.save.isAwakened(id) ? 2
+      : (ctx.save.canAwaken(ctx.save.MONSTERS[id]) || ctx.save.canAwakenByDupe(id)) ? 0 : 1;
   }
   return Object.keys(ctx.save.MONSTERS).filter(ctx.save.isOwned).sort(function (a, b) {
     var ma = ctx.save.MONSTERS[a], mb = ctx.save.MONSTERS[b];
@@ -3976,6 +3978,11 @@ ctx.ui.renderAwakenScreen = function renderAwakenScreen() {
   var done = ctx.save.isAwakened(mon.id);
   var cost = ctx.save.awakenCostOf(mon);
   var ready = ctx.save.canAwaken(mon);
+  var devActive = typeof ctx.save.devTestActive === "function" &&
+    ctx.save.devTestActive();
+  var realCount = ctx.save.realOwnedCount(mon.id);
+  var hasDupe = !done && realCount >= 2;
+  var dupeReady = ctx.save.canAwakenByDupe(mon.id);
   var lackCrystal = ctx.save.ownedCrystals() < cost.crystals;
   var lackCoin = ctx.save.profile.coins < cost.coins;
   function flow(before, after) {
@@ -3990,6 +3997,18 @@ ctx.ui.renderAwakenScreen = function renderAwakenScreen() {
     : '<div class="awk-skill"><b>' + mon.skillName + '</b>：' +
       ctx.save.skillDescEff(mon, false) + '<br><span class="awk-skill-after">＋覚醒後：' +
       ctx.save.skillDescEff(mon, true) + '</span></div>';
+  var dupeBtnHtml = "";
+  if (hasDupe) {
+    var dupeLabel = devActive
+      ? '検証中は実行不可（被り消費・結晶0）<span class="awk-dupe-sub">所持' + realCount + '体 → ' + (realCount - 1) + '体</span>'
+      : dupeReady
+        ? '被り1体で覚醒！（結晶0・🪙' + ctx.battle.fmtNum(cost.coins) +
+          '）<span class="awk-dupe-sub">所持' + realCount + '体 → ' + (realCount - 1) + '体</span>'
+        : '銀コイン不足（被り消費・結晶0）<span class="awk-dupe-sub">所持' + realCount +
+          '体 → ' + (realCount - 1) + '体／必要🪙' + ctx.battle.fmtNum(cost.coins) + '</span>';
+    dupeBtnHtml = '<button id="awakenDupeBtn" type="button"' +
+      (dupeReady ? "" : " disabled") + '>' + dupeLabel + '</button>';
+  }
   document.getElementById("awakenDetail").innerHTML =
     '<div class="awk-card-wrap">' + ctx.ui.monCardHtml(mon, ctx.ui.monFootHtml(mon)) + '</div>' +
     '<div class="awk-main">' +
@@ -4007,29 +4026,47 @@ ctx.ui.renderAwakenScreen = function renderAwakenScreen() {
     '</div>' + skillHtml +
     (done
       ? '<div class="awk-cost">✨ ＋覚醒済み（ホログラム枠）</div>' +
-        '<button id="awakenDoBtn" class="done" type="button" disabled>覚醒済み</button>'
+        '<div class="awk-actions"><button id="awakenDoBtn" class="done" type="button" disabled>覚醒済み</button></div>'
       : '<div class="awk-cost">コスト：💎 <span' +
         (lackCrystal ? ' class="lack"' : "") + '>所持' + ctx.battle.fmtNum(ctx.save.ownedCrystals()) +
         "／必要" + cost.crystals + '</span>　🪙 <span' +
         (lackCoin ? ' class="lack"' : "") + '>所持' + ctx.battle.fmtNum(ctx.save.profile.coins) +
         "／必要" + ctx.battle.fmtNum(cost.coins) + '</span></div>' +
+        '<div class="awk-actions">' +
         '<button id="awakenDoBtn" type="button"' + (ready ? "" : " disabled") +
-        '>' + (ready ? "覚醒する！" : "素材が足りない") + '</button>') +
+        '>' + (ready ? "覚醒する！" : "素材が足りない") + '</button>' +
+        dupeBtnHtml + '</div>') +
     '</div>';
   var doBtn = document.getElementById("awakenDoBtn");
-  if (doBtn && ready) doBtn.addEventListener("click", ctx.ui.openAwakenConfirm);
+  if (doBtn && ready) {
+    doBtn.addEventListener("click", function () {
+      ctx.ui.openAwakenConfirm(mon.id, "crystal");
+    });
+  }
+  var dupeBtn = document.getElementById("awakenDupeBtn");
+  if (dupeBtn && dupeReady) {
+    dupeBtn.addEventListener("click", function () {
+      ctx.ui.openAwakenConfirm(mon.id, "dupe");
+    });
+  }
   document.getElementById("awakenGrid").innerHTML = ids.map(function (id) {
     var m = ctx.save.MONSTERS[id];
-    var badge = ctx.save.isAwakened(id)
+    var isDone = ctx.save.isAwakened(id);
+    var isCrystalReady = !isDone && ctx.save.canAwaken(m);
+    var isDupeReady = !isDone && !isCrystalReady && ctx.save.canAwakenByDupe(id);
+    var badge = isDone
       ? '<span class="awk-badge done">覚醒済み</span>'
-      : ctx.save.canAwaken(m)
+      : isCrystalReady
         ? '<span class="awk-badge ready">覚醒可能！</span>'
-        : '<span class="awk-badge">💎' + ctx.save.awakenCostOf(m).crystals + '</span>';
+        : isDupeReady
+          ? '<span class="awk-badge dupe-ready">被り覚醒可！</span>'
+          : '<span class="awk-badge">💎' + ctx.save.awakenCostOf(m).crystals + '</span>';
     return '<button type="button" class="awk-cell' +
       (id === ctx.state.awakenSelectedId ? " selected" : "") +
       '" data-awaken-monster="' + id + '" aria-label="' + m.name + "（" +
-      ctx.save.rarityLabel(m) + "）" + (ctx.save.isAwakened(id) ? "覚醒済み"
-        : ctx.save.canAwaken(m) ? "覚醒可能" : "未覚醒") + '">' +
+      ctx.save.rarityLabel(m) + "）" + (isDone ? "覚醒済み"
+        : isCrystalReady ? "覚醒可能"
+        : isDupeReady ? "被り覚醒可能" : "未覚醒") + '">' +
       ctx.ui.monCardHtml(m, ctx.ui.monCompactFootHtml(m), true) + badge + '</button>';
   }).join("");
 };
@@ -4083,21 +4120,39 @@ ctx.ui.awakenBack = function awakenBack() {
   }
 };
 
-ctx.ui.openAwakenConfirm = function openAwakenConfirm() {
-  var mon = ctx.save.MONSTERS[ctx.state.awakenSelectedId];
-  if (!ctx.save.canAwaken(mon)) return;
+ctx.ui.openAwakenConfirm = function openAwakenConfirm(id, mode) {
+  var targetId = (typeof id === "string" && id) ? id : ctx.state.awakenSelectedId;
+  var awakenMode = mode === "dupe" ? "dupe" : "crystal";
+  var mon = ctx.save.MONSTERS[targetId];
+  if (!mon) return;
+  if (awakenMode === "dupe") {
+    if (!ctx.save.canAwakenByDupe(targetId)) return;
+  } else {
+    if (!ctx.save.canAwaken(mon)) return;
+  }
+  ctx.state.awakenSelectedId = targetId;
+  ctx.state.awakenConfirmMode = awakenMode;
   ctx.audio.ensureAudio(true);
   var cost = ctx.save.awakenCostOf(mon);
-  document.getElementById("awakenConfirmTitle").textContent =
-    mon.name + "を＋覚醒しますか？";
-  document.getElementById("awakenConfirmText").innerHTML =
-    mon.rarity + " → <b>" + mon.rarity + "+</b>／HP " +
+  var statFlow = mon.rarity + " → <b>" + mon.rarity + "+</b>／HP " +
     ctx.battle.fmtNum(ctx.save.effHp(mon, false)) + " → " + ctx.battle.fmtNum(ctx.save.effHp(mon, true)) +
     "／ATK " + ctx.battle.fmtNum(ctx.save.effAtk(mon, false)) + " → " +
-    ctx.battle.fmtNum(ctx.save.effAtk(mon, true)) + "<br>コスト：💎覚醒の結晶 " +
-    cost.crystals + "個＋🪙銀コイン " + ctx.battle.fmtNum(cost.coins) +
-    "（所持 💎" + ctx.battle.fmtNum(ctx.save.ownedCrystals()) + "／🪙" +
-    ctx.battle.fmtNum(ctx.save.profile.coins) + "）";
+    ctx.battle.fmtNum(ctx.save.effAtk(mon, true));
+  document.getElementById("awakenConfirmTitle").textContent =
+    mon.name + (awakenMode === "dupe" ? "を被り1体で＋覚醒しますか？" : "を＋覚醒しますか？");
+  if (awakenMode === "dupe") {
+    var curCnt = ctx.save.realOwnedCount(targetId);
+    document.getElementById("awakenConfirmText").innerHTML =
+      statFlow + "<br>消費：<b>同キャラ被り 1 体（所持 " + curCnt + " → " + (curCnt - 1) +
+      " 体）＋ 銀コイン " + ctx.battle.fmtNum(cost.coins) + " 枚（覚醒結晶 0）</b>" +
+      "<br><small>※所持数が1減るため、緊急ミッション仲間3隊へ貸出中の場合は枠が自動調整されます</small>";
+  } else {
+    document.getElementById("awakenConfirmText").innerHTML =
+      statFlow + "<br>コスト：💎覚醒の結晶 " +
+      cost.crystals + "個＋🪙銀コイン " + ctx.battle.fmtNum(cost.coins) +
+      "（所持 💎" + ctx.battle.fmtNum(ctx.save.ownedCrystals()) + "／🪙" +
+      ctx.battle.fmtNum(ctx.save.profile.coins) + "）";
+  }
   document.getElementById("awakenConfirmModal").classList.add("open");
 };
 
@@ -4105,21 +4160,62 @@ ctx.ui.closeAwakenConfirm = function closeAwakenConfirm() {
   document.getElementById("awakenConfirmModal").classList.remove("open");
 };
 
-ctx.ui.executeAwaken = function executeAwaken() {
-  var mon = ctx.save.MONSTERS[ctx.state.awakenSelectedId];
+ctx.ui.executeAwaken = function executeAwaken(id, mode) {
+  var targetId = (typeof id === "string" && id) ? id : ctx.state.awakenSelectedId;
+  var awakenMode = (mode === "dupe" || (!mode && ctx.state.awakenConfirmMode === "dupe"))
+    ? "dupe" : "crystal";
+  var mon = ctx.save.MONSTERS[targetId];
   ctx.ui.closeAwakenConfirm();
-  if (!ctx.save.canAwaken(mon)) { ctx.ui.renderAwakenScreen(); return; }
+  ctx.state.awakenConfirmMode = "crystal";
+  if (!mon || (typeof ctx.save.devTestActive === "function" && ctx.save.devTestActive())) {
+    ctx.ui.renderAwakenScreen();
+    return false;
+  }
   var cost = ctx.save.awakenCostOf(mon);
-  ctx.save.saveData.awakeningCrystals = ctx.save.ownedCrystals() - cost.crystals;
-  ctx.save.saveData.awakeningMaterials = ctx.save.saveData.awakeningCrystals;
-  ctx.save.profile.coins -= cost.coins;
-  if (!ctx.save.saveData.awakened) ctx.save.saveData.awakened = {};
-  ctx.save.saveData.awakened[mon.id] = true;
+  if (awakenMode === "dupe") {
+    if (!ctx.save.canAwakenByDupe(targetId)) {
+      ctx.ui.renderAwakenScreen();
+      return false;
+    }
+    var invEntry = ctx.save.saveData.inventory && ctx.save.saveData.inventory[targetId];
+    if (!invEntry || !invEntry.owned) {
+      ctx.ui.renderAwakenScreen();
+      return false;
+    }
+    invEntry.count = Math.max(1, ctx.save.realOwnedCount(targetId) - 1);
+    ctx.save.profile.coins -= cost.coins;
+    if (!ctx.save.saveData.awakened) ctx.save.saveData.awakened = {};
+    ctx.save.saveData.awakened[mon.id] = true;
+    if (typeof ctx.ui.reconcileEmergencyAssignments === "function") {
+      ctx.ui.reconcileEmergencyAssignments();
+    }
+  } else {
+    if (!ctx.save.canAwaken(mon)) {
+      ctx.ui.renderAwakenScreen();
+      return false;
+    }
+    ctx.save.saveData.awakeningCrystals = ctx.save.ownedCrystals() - cost.crystals;
+    ctx.save.saveData.awakeningMaterials = ctx.save.saveData.awakeningCrystals;
+    ctx.save.profile.coins -= cost.coins;
+    if (!ctx.save.saveData.awakened) ctx.save.saveData.awakened = {};
+    ctx.save.saveData.awakened[mon.id] = true;
+  }
   ctx.save.persistSave();
   ctx.save.applyParty(ctx.save.PARTY_IDS); // 総HP・バトル下部カード（+表記・ホログラム）へ即反映
   ctx.ui.updateMenuActionButtons(); // ホームの結晶・コイン・編成合計へ反映
+  if (document.getElementById("partyScreen") &&
+      document.getElementById("partyScreen").classList.contains("show") &&
+      typeof ctx.ui.renderPartyScreen === "function") {
+    ctx.ui.renderPartyScreen();
+  }
+  if (document.getElementById("homeScreen") &&
+      document.getElementById("homeScreen").classList.contains("show") &&
+      typeof ctx.ui.renderHome === "function") {
+    ctx.ui.renderHome();
+  }
   ctx.ui.renderAwakenScreen();
   ctx.ui.playAwakenFx(mon);
+  return true;
 };
 
 ctx.ui.playAwakenFx = function playAwakenFx(mon) {
@@ -9274,7 +9370,12 @@ document.getElementById("awakenGrid").addEventListener("click", function (e) {
 });
 
 document.getElementById("awakenConfirmOk")
-  .addEventListener("click", ctx.ui.executeAwaken);
+  .addEventListener("click", function () {
+    ctx.ui.executeAwaken(
+      ctx.state.awakenSelectedId,
+      ctx.state.awakenConfirmMode || "crystal"
+    );
+  });
 
 document.getElementById("awakenConfirmCancel")
   .addEventListener("click", ctx.ui.closeAwakenConfirm);
@@ -9794,7 +9895,8 @@ ctx.ui.refreshAfterDevToggle = function refreshAfterDevToggle() {
   }
 };
 [["devUnlockBtn", "unlock", "devUnlockAll"],
- ["devAwakenBtn", "awaken", "devAwakenAll"]].forEach(function (t) {
+ ["devAwakenBtn", "awaken", "devAwakenAll"],
+ ["devAllStagesBtn", "allStages", "devAllStages"]].forEach(function (t) {
   document.getElementById(t[0]).addEventListener("click", function () {
     if (!D.ENABLE_DEV_TAB) return;
     ctx.audio.ensureAudio(true);

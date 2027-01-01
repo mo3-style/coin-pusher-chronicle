@@ -108,7 +108,7 @@
 <link rel="preload" as="image" href="assets/home/bg_home.webp">
 <link rel="preload" as="image" href="assets/home/ui_silver_coin_emblem.webp">
 <link rel="preload" as="image" href="assets/title/guide_sensei.webp">
-<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-129" />
+<link rel="stylesheet" href="assets/css/style.css?v=2026-12-31-130" />
 </head>
 <body>
 <div id="app">
@@ -804,7 +804,7 @@
       <div class="inv-panel awk-grid-wrap">
         <div class="inv-head">
           <span class="dex-panel-title">所持モンスター</span>
-          <span class="inv-count">結晶は古龍の塔専用素材</span>
+          <span class="inv-count">結晶は古龍の塔専用素材／同キャラ2体以上なら被り1体＋銀コインで結晶なし覚醒可</span>
         </div>
         <div class="awk-grid" id="awakenGrid"></div>
       </div>
@@ -998,11 +998,11 @@
     </div>
     <div class="ts-logo-wrap">
       <img draggable="false" class="ts-logo" id="titleLogo"
-        src="assets/title/logo_title.webp?v=2026-12-31-129"
+        src="assets/title/logo_title.webp?v=2026-12-31-130"
         alt="COIN PUSHER CHRONICLE" decoding="async">
     </div>
     <div class="ts-start">START!!</div>
-    <div class="ts-credit"><span id="titleVersion">Ver.1.3（2026-12-31-129）</span><span>OFFLINE EDITION</span></div>
+    <div class="ts-credit"><span id="titleVersion">Ver.1.3（2026-12-31-130）</span><span>OFFLINE EDITION</span></div>
   </section>
 
   <!-- ロード画面（案内役TIPS。タップで即スキップ） -->
@@ -1644,6 +1644,11 @@
             <small>倍率・ゲージ10/14/21/27・強化・ホログラム反映。実セーブは書き換えません</small></span>
           <button id="devAwakenBtn" class="opt-toggle" type="button" aria-pressed="false" aria-label="全キャラ一時覚醒のオン・オフ">OFF</button>
         </div>
+        <div class="opt-row">
+          <span class="opt-label">全ステージ一時仮解放（極上級含む）
+            <small>通常24ステージを仮クリア状態にし、エリア6〜8およびエリア2〜4極上級を即テスト可（極上級自体は未クリア維持・実セーブ非保存）</small></span>
+          <button id="devAllStagesBtn" class="opt-toggle" type="button" aria-pressed="false" aria-label="全ステージ一時仮解放（極上級含む）のオン・オフ">OFF</button>
+        </div>
         <p id="devTestNote" class="menu-note" aria-live="polite">いずれかONの間はセーブ・スリープ保存を停止し、すべてOFFで元の所持・覚醒・編成・RANKへ復元します（バトル／古龍の塔ラン／リザルト中は切替不可）</p>
         <button id="devSkillMaxBtn" class="menu-wide-btn" type="button" disabled>全員スキルゲージMAX（バトル中のみ）</button>
         <p id="devSkillStatus" class="menu-note" aria-live="polite"></p>
@@ -2120,12 +2125,12 @@ window.addEventListener("error", function (e) {
 window.addEventListener("unhandledrejection", function (e) { window.showErr(e && e.reason); });
 </script>
 <script src="assets/three.min.js" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/data.js?v=2026-12-31-129" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/audio.js?v=2026-12-31-129" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/physics.js?v=2026-12-31-129" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/battle.js?v=2026-12-31-129" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ptm.js?v=2026-12-31-129" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
-<script src="assets/js/ui.js?v=2026-12-31-129" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/data.js?v=2026-12-31-130" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/audio.js?v=2026-12-31-130" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/physics.js?v=2026-12-31-130" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/battle.js?v=2026-12-31-130" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ptm.js?v=2026-12-31-130" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
+<script src="assets/js/ui.js?v=2026-12-31-130" onerror="showErr('LOAD FAIL: ' + this.src)"></script>
 <script>
 (function () {
 "use strict";
@@ -2425,7 +2430,8 @@ ctx.save.updateEcoTestBadge = function updateEcoTestBadge() {
   if (devOn && ctx.state.devRank10) {
     parts.push("仮RANK10（テスト中・セーブ停止中）");
   }
-  if (devOn && (ctx.state.devUnlockAll || ctx.state.devAwakenAll)) {
+  if (devOn && (ctx.state.devUnlockAll || ctx.state.devAwakenAll ||
+      ctx.state.devAllStages)) {
     parts.push("DEV仮解放中・セーブ停止");
   }
   if (devOn && ctx.state.pvStudio) {
@@ -2446,7 +2452,8 @@ ctx.save.updateEcoTestBadge = function updateEcoTestBadge() {
   el.classList.toggle("test",
     !!(devOn && ((window.CPC_DEV_AUTH && window.CPC_DEV_AUTH.devSession) ||
       ctx.state.devUnlockAll || ctx.state.devAwakenAll ||
-      ctx.state.devRank10 || ctx.state.ballForceColor || ctx.state.pvStudio ||
+      ctx.state.devAllStages || ctx.state.devRank10 ||
+      ctx.state.ballForceColor || ctx.state.pvStudio ||
       (inPtmContext && (ctx.state.ptmTest60 || ctx.state.ptmForceGimmick)))));
 };
 
@@ -3243,16 +3250,16 @@ ctx.save.devTestActive = function devTestActive() {
   return !!(ctx.save.devAuthGuard() ||
     (D.ENABLE_DEV_TAB &&
      (ctx.state.devUnlockAll || ctx.state.devAwakenAll ||
-      ctx.state.devRank10 || ctx.state.pvStudio)));
+      ctx.state.devAllStages || ctx.state.devRank10 || ctx.state.pvStudio)));
 };
 
-/* 仮解放／仮覚醒／仮RANK10／PVのサブフラグだけの判定。退避／復元は
+/* 仮解放／仮覚醒／全ステージ仮解放／仮RANK10／PVのサブフラグだけの判定。退避／復元は
    こちらで決める（合言葉セッション常時ONでも従来のON→退避・
    全OFF→復元を壊さないため。書込遮断は devTestActive 側） */
 ctx.save.devSubTestActive = function devSubTestActive() {
   return !!(D.ENABLE_DEV_TAB &&
     (ctx.state.devUnlockAll || ctx.state.devAwakenAll ||
-     ctx.state.devRank10 || ctx.state.pvStudio));
+     ctx.state.devAllStages || ctx.state.devRank10 || ctx.state.pvStudio));
 };
 
 ctx.save.devToggleBlocked = function devToggleBlocked() {
@@ -3350,6 +3357,7 @@ ctx.save.devRestoreSaveState = function devRestoreSaveState() {
 ctx.save.setDevTestFlag = function setDevTestFlag(kind, on) {
   if (ctx.save.devToggleBlocked()) return false;
   var key = kind === "awaken" ? "devAwakenAll"
+    : kind === "allStages" ? "devAllStages"
     : kind === "rank10" ? "devRank10"
     : kind === "pv" ? "pvStudio" : "devUnlockAll";
   on = !!on;
@@ -3375,6 +3383,15 @@ ctx.save.setDevTestFlag = function setDevTestFlag(kind, on) {
     }
     ctx.save.saveData.ptmTutorialDone = false; // メモリ上のみ未視聴
   }
+  if (on && kind === "allStages" && Array.isArray(ctx.save.MISSIONS)) {
+    /* 通常24ステージ（castle_upper含む）のみメモリ上で仮クリア化し、
+       極上級3ステージ自体は未クリアのまま維持する */
+    ctx.save.MISSIONS.forEach(function (m) {
+      if (m && !/_extreme$/.test(String(m.difficulty || ""))) {
+        m.cleared = true;
+      }
+    });
+  }
   ctx.state[key] = on;
   if (!on && kind === "rank10" && ctx.save.devSubTestActive() &&
       ctx.state.devRank10Backup) {
@@ -3384,6 +3401,22 @@ ctx.save.setDevTestFlag = function setDevTestFlag(kind, on) {
     ctx.save.saveData.ptmTutorialDone =
       ctx.state.devRank10Backup.ptmTutorialDone;
     ctx.state.devRank10Backup = null;
+  }
+  if (!on && kind === "allStages" && ctx.save.devSubTestActive() &&
+      ctx.state.devSaveBackup && Array.isArray(ctx.state.devSaveBackup.missions) &&
+      Array.isArray(ctx.save.MISSIONS)) {
+    /* 他DEV併用中：退避スナップショットから MISSIONS の cleared 状態を復元 */
+    var bakMissions = ctx.state.devSaveBackup.missions;
+    ctx.save.MISSIONS.forEach(function (m, idx) {
+      if (!m) return;
+      var bm = bakMissions[idx];
+      if (!bm || (m.difficulty && bm.difficulty && bm.difficulty !== m.difficulty)) {
+        bm = bakMissions.find(function (x) {
+          return x && x.difficulty === m.difficulty;
+        });
+      }
+      if (bm) m.cleared = !!bm.cleared;
+    });
   }
   if (!ctx.save.devSubTestActive()) {
     ctx.state.devRank10Backup = null;
@@ -3696,6 +3729,30 @@ ctx.save.canAwaken = function canAwaken(mon) {
   return ctx.save.ownedCrystals() >= cost.crystals &&
     (typeof ctx.save.profile !== "undefined" && ctx.save.profile ? ctx.save.profile.coins : 0) >= cost.coins;
 };
+
+/* 被りモンスター1体消費による結晶なし＋覚醒（Ver.2026-12-31-130）：
+   最低1体保護（realOwnedCount >= 2）かつ未覚醒のみ。DEV仮モード中は
+   実inventory.count消費事故を防ぐため必ず false */
+ctx.save.hasDupeForAwaken = function hasDupeForAwaken(monOrId) {
+  var id = (monOrId && typeof monOrId === "object") ? monOrId.id : monOrId;
+  if (!id || !ctx.save.MONSTERS[id]) return false;
+  return !ctx.save.isAwakened(id) && ctx.save.realOwnedCount(id) >= 2;
+};
+
+ctx.save.canAwakenByDupe = function canAwakenByDupe(monOrId) {
+  if (ctx.save.devTestActive()) return false;
+  var id = (monOrId && typeof monOrId === "object") ? monOrId.id : monOrId;
+  var mon = id ? ctx.save.MONSTERS[id] : null;
+  if (!mon || !ctx.save.hasDupeForAwaken(id)) return false;
+  var cost = ctx.save.awakenCostOf(mon);
+  if (!cost) return false;
+  var curCoins = (typeof ctx.save.profile !== "undefined" && ctx.save.profile &&
+    typeof ctx.save.profile.coins === "number")
+    ? ctx.save.profile.coins : 0;
+  return curCoins >= cost.coins;
+};
+window.CPC.hasDupeForAwaken = ctx.save.hasDupeForAwaken;
+window.CPC.canAwakenByDupe = ctx.save.canAwakenByDupe;
 
 /* モンスター入手：新規は owned 登録、被りは count+1（合成素材用。被り自動変換なし） */
 ctx.save.grantMonster = function grantMonster(id) {
@@ -4044,6 +4101,7 @@ ctx.state.ballForceColor = "";
    localStorageへ保存せず、再読み込み時は必ずOFFへ戻る */
 ctx.state.devUnlockAll = false;
 ctx.state.devAwakenAll = false;
+ctx.state.devAllStages = false; // 全ステージ一時仮解放（極上級含む）もメモリのみ
 ctx.state.devRank10 = false; // 仮RANK 10（古龍の塔解放テスト）もメモリのみ
 ctx.state.devRank10Backup = null;
 ctx.state.devSaveBackup = null;
@@ -4100,6 +4158,7 @@ if (!D.ENABLE_DEV_TAB) {
   ctx.state.ballForceColor = "";
   ctx.state.devUnlockAll = false;
   ctx.state.devAwakenAll = false;
+  ctx.state.devAllStages = false;
   ctx.state.devRank10 = false;
   ctx.state.devRank10Backup = null;
   ctx.state.devSaveBackup = null;
@@ -4485,7 +4544,7 @@ ctx.ui.syncEcoTestUI();
    （所持・編成）は従来どおり localStorage のまま。 */
 (function () {
   "use strict";
-  var VERSION = "2026-12-31-129";
+  var VERSION = "2026-12-31-130";
   /* キャッシュは assets/sw.js 側で2層分離（本体 koin-pwa-<VERSION>／
      静的メディア koin-media-<MEDIA_VERSION>）。版上げでメディアを
      消さないため、ページ側では旧キャッシュを削除しない（移行と削除は
