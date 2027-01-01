@@ -5709,7 +5709,9 @@ function emergencyRaidIntroSequence() {
         teamIdx, result.applied, result.filled,
         { done: true, broken: result.broken });
       ctx.battle.pvShake(result.broken.length ? 0.14 : 0.08, 460);
-      ctx.audio.enemyDownSound();
+      if (typeof ctx.audio.allyVanguardDamageSound === "function") {
+        ctx.audio.allyVanguardDamageSound(teamIdx);
+      }
       return result;
     };
     /* タップ早送り：突撃中なら即適用して結果表示、結果表示中／

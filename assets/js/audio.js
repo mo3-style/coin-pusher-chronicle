@@ -2043,25 +2043,66 @@ function playTitleStartSound(attempt) {
   });
   partial(4186, ct + 0.05, 0.38, 0.020, "sine", 0.7, 1); // 高音の余韻
 }
-/* PTM出撃・4人集合SE（2026-12-25-15刷新・Web Audio合成のみ）：
-   各隊の登場は低域80〜140Hzの打撃「ドッ／ズンッ」＋短いノイズと
-   高域金属アタック「シャキン！」の重厚な決定音。1P→4Pで基音と
-   エネルギーをわずかに上げて高揚感を出す。全員集合は厚いブラス
+/* PTM出撃・4人集合SE（Ver.2026-12-31-131刷新・Web Audio合成のみ）：
+   各隊の登場は高速スイッシュ＋空気の壁（金属音なし、左右振り分け、
+   1P→4Pで速度・エネルギー微増）。全員集合は厚いブラス
    和音＋サブベース＋シンバル風きらめきの「ジャーン！！」。
    ゲインは合算ピークがリミッターで潰れない範囲に抑える */
 function sortieTeamSound(idx) {
-  if (!soundOn || !audioReady()) return;
+  if (!soundOn || !audioReady() || !noiseBuf) return;
   var i = Math.max(0, Math.min(3, idx | 0));
-  var base = [88, 98, 110, 124][i]; // 80〜140Hz帯を段階的に上げる
-  var energy = 0.88 + i * 0.11; // 1P→4Pでエネルギー微増
   var t = audioCtx.currentTime;
-  sweepOsc(base * 1.35, base * 0.72, t, 0.24, 0.30 * energy, "sine");
-  partial(base * 2, t, 0.18, 0.13 * energy, "triangle", 0.22);
-  noiseHit(t, 0.07, 0.10 * energy, 420, 0.8, 140); // 打撃の胴鳴り
-  hpNoise(t, 0.045, 0.065 * energy, 4600); // シャキン！のアタック
-  var mf = 3050 * Math.pow(1.06, i);
-  partial(mf, t, 0.10, 0.055 * energy, "sine", 0.25);
-  partial(mf * 1.51, t, 0.07, 0.034 * energy, "sine", 0.25);
+  var speed = 1 + i * 0.07;              // 1P→4Pでわずかに速く
+  var energy = 0.92 + i * 0.08;
+  var pan = [-0.55, -0.18, 0.18, 0.55][i];
+  /* 高速スイッシュ＋空気の壁（金属音なし）：帯域ノイズを
+     低→高へ一気に掃き上げ、最後に低域の風圧を残す */
+  [[620, 3400, 0.20, 0.34, 0.9], [240, 980, 0.26, 0.22, 0.7]].forEach(function (spec) {
+    var dur = spec[2] / speed;
+    var voice = acquireVoice(dur + 0.08, 1);
+    if (!voice) return;
+    var src = audioCtx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    src.playbackRate.value = speed;
+    var bp = audioCtx.createBiquadFilter(); bp.type = "bandpass";
+    bp.frequency.setValueAtTime(spec[0] * speed, t);
+    bp.frequency.exponentialRampToValueAtTime(spec[1] * speed, t + dur * 0.72);
+    bp.frequency.exponentialRampToValueAtTime(spec[1] * 0.55 * speed, t + dur);
+    bp.Q.value = spec[4];
+    var g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(spec[3] * energy, t + dur * 0.38);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    src.connect(bp); bp.connect(g);
+    if (audioCtx.createStereoPanner) {
+      var panner = audioCtx.createStereoPanner(); panner.pan.value = pan;
+      g.connect(panner); panner.connect(seBus || masterGain);
+    } else {
+      g.connect(seBus || masterGain);
+    }
+    bindVoiceSource(voice, src);
+    try { src.start(t); src.stop(t + dur + 0.05); }
+    catch (e) { releaseVoice(voice, false); }
+  });
+}
+/* 緊急ミッション前哨・仲間ダメージSE（Ver.2026-12-31-131）：
+   和太鼓＋鈴＋浅いリバーブのコード合成（音源ファイルなし）。
+   コレット基準／アレス少し低く強く／ミラ少し高く軽やかに。
+   seBusリミッター・ボイス上限40の既存保護を通る */
+function allyVanguardDamageSound(teamIdx) {
+  if (!soundOn || !audioReady()) return;
+  var i = Math.max(0, Math.min(2, teamIdx | 0));
+  var pitch = [1.00, 0.94, 1.06][i];
+  var energy = [1.00, 1.08, 0.95][i];
+  var t = audioCtx.currentTime;
+  sweepOsc(158 * pitch, 72 * pitch, t, 0.42, 0.34 * energy, "sine");
+  partial(196 * pitch, t, 0.30, 0.14 * energy, "triangle", 0.35, 1);
+  partial(294 * pitch, t, 0.18, 0.07 * energy, "sine", 0.35, 1);
+  noiseHit(t, 0.09, 0.12 * energy, 520 * pitch, 0.8, 180 * pitch, 1);
+  [5230, 7840, 10460].forEach(function (f, k) {
+    partial(f * pitch, t + k * 0.018, 0.34 - k * 0.07,
+      (0.045 - k * 0.011) * energy, "sine", 0.55, 1);
+  });
+  hpNoise(t, 0.16, 0.028 * energy, 6800, 1);
 }
 function sortieFanfareSound() {
   if (!soundOn || !audioReady()) return;
@@ -2763,6 +2804,7 @@ return {
     playOpeningLandSound: playOpeningLandSound,
     playOpeningCatchup: playOpeningCatchup,
     sortieTeamSound: sortieTeamSound,
+    allyVanguardDamageSound: allyVanguardDamageSound,
     sortieFanfareSound: sortieFanfareSound,
     coinSeScale: coinSeScale,
     fallSeGate: fallSeGate,
