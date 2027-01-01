@@ -408,6 +408,7 @@ ctx.ptm.openPtmLobby = function openPtmLobby() {
   ctx.audio.ensureAudio(true);
   ctx.audio.enterMenuBgm(); // ロビーはメニュー曲を継続
   ctx.ptm.preloadPtmBg();
+  ctx.ptm.ptmPreloadAngryColette();
   ctx.ptm.ptmNormalizeSubParties();
   ctx.ui.closePartyGachaScreens();
   document.getElementById("homeScreen").classList.remove("show");
@@ -661,6 +662,7 @@ ctx.ptm.ptmStartRun = function ptmStartRun() {
     }
   }
   ctx.ptm.preloadPtmBg();
+  ctx.ptm.ptmPreloadAngryColette();
   var teams = [0, 1, 2, 3].map(function (i) {
     var ids = ctx.ptm.ptmTeamIds(i);
     return { idx: i, name: ctx.ptm.ptmTeamName(i), ids: ids,
@@ -1167,18 +1169,37 @@ ctx.ptm.ptmSupportToast = function ptmSupportToast(text) {
 };
 
 /* ===== Ver.-135 放置対策 ===== */
+ctx.ptm.ptmAngryColetteSrc = function ptmAngryColetteSrc() {
+  return ctx.state.ptmAngryColetteFailed
+    ? "assets/img/colette_sensei.webp" : "assets/img/colette_angry.WEBP";
+};
+ctx.ptm.ptmPreloadAngryColette = function ptmPreloadAngryColette() {
+  if (ctx.state.ptmAngryColettePreloaded) return;
+  ctx.state.ptmAngryColettePreloaded = true;
+  var img = new Image();
+  img.onerror = function () { ctx.state.ptmAngryColetteFailed = true; };
+  img.src = "assets/img/colette_angry.WEBP";
+  if (img.decode) img.decode().catch(function () {
+    ctx.state.ptmAngryColetteFailed = true;
+  });
+};
 ctx.ptm.ptmHideIdleWarn = function ptmHideIdleWarn() {
   clearTimeout(ctx.state.ptmIdleWarnTimer);
   var el = document.getElementById("ptmIdleWarn");
   if (el) { el.hidden = true; el.classList.remove("is-final", "in-battle"); }
 };
-ctx.ptm.ptmShowIdleWarn = function ptmShowIdleWarn(text, final, inBattle, autoHideMs) {
+ctx.ptm.ptmShowIdleWarn = function ptmShowIdleWarn(text, final, inBattle, autoHideMs, angry) {
   var el = document.getElementById("ptmIdleWarn");
   if (!el) return;
   clearTimeout(ctx.state.ptmIdleWarnTimer);
   document.getElementById("ptmIdleWarnName").textContent =
     final ? "コレット先生 💢" : "コレット先生";
   document.getElementById("ptmIdleWarnText").textContent = text;
+  var face = el.querySelector(".piw-face");
+  if (face) {
+    face.onerror = function () { this.onerror = null; this.src = "assets/img/colette_sensei.webp"; };
+    face.src = angry ? ctx.ptm.ptmAngryColetteSrc() : "assets/img/colette_sensei.webp";
+  }
   el.classList.toggle("is-final", !!final);
   el.classList.toggle("in-battle", !!inBattle);
   el.hidden = false;
@@ -1241,7 +1262,7 @@ ctx.ptm.ptmAfkForfeit = function ptmAfkForfeit() {
   var el = document.getElementById("ptmTimeUp");
   el.innerHTML = '<div class="afk-wrap">' +
     '<div class="afk-title">💢 コレット先生 激怒！！ 💢</div>' +
-    '<img draggable="false" class="afk-colette" src="assets/img/colette_sensei.webp" alt="" decoding="async">' +
+    '<img draggable="false" class="afk-colette" src="' + ctx.ptm.ptmAngryColetteSrc() + '" onerror="this.onerror=null;this.src=\'assets/img/colette_sensei.webp\'" alt="" decoding="async">' +
     '<div class="afk-bubble">サボりすぎやで！ 今回のお宝はぜんぶ没収！ ロビーからやり直しや！！' +
     '<div class="afk-sub">（獲得コイン・結晶・記録はすべて破棄されました）</div></div></div>';
   el.classList.add("is-afk-forfeit", "show");
@@ -1261,7 +1282,7 @@ ctx.ptm.ptmUpdateIdle = function ptmUpdateIdle(dt) {
   if (run.idleSec >= 35 && !run.idleWarn2) {
     run.idleWarn2 = true; run.idlePausedAi = true;
     var msg2 = "ほんまに怒るで！？ あと10秒動かんかったら、お宝ぜんぶ没収やからね！！";
-    ctx.ptm.ptmShowIdleWarn(msg2, true, run.inBattle);
+    ctx.ptm.ptmShowIdleWarn(msg2, true, run.inBattle, 0, true);
     if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
   } else if (run.idleSec >= 20 && !run.idleWarn1) {
     run.idleWarn1 = true; run.idlePausedAi = true;
@@ -1621,6 +1642,7 @@ ctx.ptm.ptmStartBattle = function ptmStartBattle(cellIdx) {
   run.crystalLayout = ctx.ptm.ptmRollCrystalLayout(cell); // 盤面結晶を開幕配置
   cell.state = "player"; // AIが同じ部屋を拾わない（クリア/立て直しで上書き）
   ctx.ptm.preloadPtmBg();
+  ctx.ptm.ptmPreloadAngryColette();
   ctx.state.ptmMissionDef = { name: "古龍の塔 " + run.floor + "F " + (cellIdx + 1) + "番",
                     level: "古龍の塔", difficulty: "ptm", area: 0, exp: 0,
                     cleared: false, recordCoins: 0, recordTimeMs: 0,
@@ -1757,6 +1779,7 @@ ctx.ptm.ptmAfterResetBattle = function ptmAfterResetBattle() {
   document.body.classList.remove("area2", "area3", "area4",
     "area5", "area6", "area7", "area8");
   ctx.ptm.preloadPtmBg();
+  ctx.ptm.ptmPreloadAngryColette();
   ctx.phys.applyAreaBoardTheme("ptm"); // 古龍の塔専用テーマで統一
 };
 
@@ -2377,7 +2400,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
         coins: Math.max(0, Math.floor(run.coins || 0)),
         rooms: Math.max(0, Math.floor(run.rooms || 0)),
         party: partyPayload,
-        app_version: "2026-12-31-137"
+        app_version: "2026-12-31-138"
       };
       ctx.ui.apiFetch("/api/tower/score", {
         method: "POST",
@@ -2402,6 +2425,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
   ctx.ui.setBottomNav(false);
   ctx.audio.setBgm("clear"); // リザルトはクリア曲
   ctx.ptm.preloadPtmBg();
+  ctx.ptm.ptmPreloadAngryColette();
   document.getElementById("ptmResultBest").textContent =
     ctx.ptm.ptmBestFloor() + "F";
   document.getElementById("ptmResultFloor").innerHTML =

@@ -6596,6 +6596,7 @@
   #ptmIdleWarn .piw-text { font-size:14.5px; font-weight:900; line-height:1.45;
     white-space:normal; overflow-wrap:anywhere; }
   #ptmIdleWarn.is-final .piw-face, #ptmIdleWarn.is-final .piw-bubble { border-color:#e53935; }
+  #ptmIdleWarn.is-final .piw-face { object-position:50% 6%; }
   #ptmIdleWarn.is-final .piw-name { background:#8a1212; }
   #ptmIdleWarn.is-final .piw-row { animation:ptmIdleShake .28s ease-in-out infinite alternate; }
   @keyframes ptmIdleShake { from { transform:translateX(-1.5px) rotate(-.4deg); }
