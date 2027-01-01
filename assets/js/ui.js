@@ -120,18 +120,19 @@ ctx.ui.syncMenuState = function syncMenuState() {
   if (introActions) introActions.hidden = inBattle;
   var menuName = document.getElementById("menuPlayerName");
   if (menuName) menuName.textContent = ctx.ui.playerDisplayName();
-  /* PTM遊び方再体験（Ver.-54）：RANK 10以上で有効。PTMラン中・
+  /* PTM遊び方再体験（Ver.-54）：古龍の塔解放後に有効。PTMラン中・
      通常チュートリアル／導線中は進行を壊さないよう無効化する */
   var ptmReplayBtn = document.getElementById("menuPtmTutorialReplayBtn");
   if (ptmReplayBtn) {
-    var ptmReplayOk = ctx.save.profile && ctx.save.profile.rank >= 10 &&
+    var ptmUnlockedNow = !!(ctx.ptm && typeof ctx.ptm.ptmUnlocked === "function" && ctx.ptm.ptmUnlocked());
+    var ptmReplayOk = ptmUnlockedNow &&
       !(ctx.state.ptmRun && !ctx.state.ptmRun.finished) &&
       !ctx.state.tutorial && !ctx.state.prologue &&
       !ctx.state.postGachaGuide && !ctx.state.emTutorial &&
       !ctx.state.emergencySpawnFxActive;
     ptmReplayBtn.disabled = !ptmReplayOk;
-    ptmReplayBtn.title = (ctx.save.profile && ctx.save.profile.rank >= 10)
-      ? "" : "RANK 10で解放";
+    ptmReplayBtn.title = ptmUnlockedNow
+      ? "" : "エリア4初級クリアで解放";
   }
   var emReplayBtn = document.getElementById("menuEmergencyTutorialReplayBtn");
   if (emReplayBtn) {
@@ -244,17 +245,17 @@ ctx.ui.syncMenuState = function syncMenuState() {
       var b = document.getElementById(id);
       if (b) b.disabled = replayBlocked;
     });
+  var devPtmUnlocked = !!(ctx.ptm && typeof ctx.ptm.ptmUnlocked === "function" && ctx.ptm.ptmUnlocked());
   var replayPtmBtn = document.getElementById("devReplayPtmBtn");
   if (replayPtmBtn) {
-    replayPtmBtn.disabled = replayBlocked ||
-      !(ctx.save.profile && ctx.save.profile.rank >= 10);
+    replayPtmBtn.disabled = replayBlocked || !devPtmUnlocked;
   }
   var replayStatus = document.getElementById("devReplayStatus");
   if (replayStatus) {
     replayStatus.textContent = replayBlocked
       ? "バトル／古龍の塔ラン／他ガイド中は再生できません。ホーム等へ戻ってから確認してください"
       : "再生専用です。既読フラグ・報酬・セーブは一切書き換えず、終了後はホームへ戻ります" +
-        ((ctx.save.profile && ctx.save.profile.rank >= 10)
+        (devPtmUnlocked
           ? "" : "（古龍の塔チュートリアルはRANK 10／仮RANK 10時のみ）");
   }
   /* 検証：Ver.1.2 Phase 1 基盤確認（表示専用）。相棒3隊の解決結果と
@@ -525,7 +526,7 @@ ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
         free_gacha_done: freeGachaDone,
         tower_best_floor: towerBestFloor,
         emergency_reached: emergencyReached,
-        app_version: "2026-12-31-123"
+        app_version: "2026-12-31-124"
       }
     }).catch(function () { return null; });
   } catch (e) {
@@ -600,7 +601,7 @@ ctx.ui.updateTowerRankFooterNote = function updateTowerRankFooterNote() {
   if (!note) return;
   var unlocked = !!(ctx.ptm && typeof ctx.ptm.ptmUnlocked === "function" && ctx.ptm.ptmUnlocked());
   if (ctx.state.towerRankLockedView || !unlocked) {
-    note.textContent = "RANK 10で挑戦＆自動参加できます";
+    note.textContent = "エリア4初級クリアで挑戦＆参加できます";
   } else if (ctx.save.saveData && ctx.save.saveData.rankingOptIn === false) {
     note.textContent = "ランキング参加：OFF（設定で変更可）";
   } else {
@@ -1199,17 +1200,17 @@ ctx.ui.renderHome = function renderHome() {
   document.getElementById("homeAwakenCount").textContent =
     ctx.battle.fmtNum(typeof ctx.ptm.ptmCrystals === "function" ? ctx.ptm.ptmCrystals()
       : (ctx.save.saveData.awakeningMaterials || 0));
-  var ptmLocked = ctx.save.profile.rank < 10;
+  var ptmLocked = !(ctx.ptm && typeof ctx.ptm.ptmUnlocked === "function" && ctx.ptm.ptmUnlocked());
   var ptmSub = document.getElementById("homePtmSub");
   if (ptmSub) ptmSub.textContent = ptmLocked
-    ? "🔒 RANK 10で解放（現在 RANK " + ctx.save.profile.rank + "）"
+    ? "🔒 エリア4初級クリアで解放"
     : "制限時間3:00で12マス探索" +
       (ptmBest ? "／最高到達 " + ptmBest + "F" : "");
   var homePtmBtn = document.getElementById("homePtmBtn");
   if (homePtmBtn) {
     homePtmBtn.classList.toggle("locked", ptmLocked);
     homePtmBtn.setAttribute("aria-label", ptmLocked
-      ? "古龍の塔。RANK 10で解放"
+      ? "古龍の塔。エリア4初級クリアで解放"
       : "古龍の塔");
   }
   document.querySelectorAll('#bottomNav button[data-nav="ptm"]')
@@ -2740,7 +2741,7 @@ ctx.ui.postGachaResultExitToParty = function postGachaResultExitToParty() {
 ctx.state.ptmTutorial = null; // {step, replay, prepared, suspended, awaitingMap, mapPending}
 ctx.ui.PTM_TUTORIAL_STEPS = {
   1: { targets: ["#homePtmBtn"], nextLabel: "ロビーへ ›",
-       text: "ちょっと{name}、すごいやん！ RANK 10 到達おめでとう☆ これで4チーム協力の特別試練**『古龍の塔』**が解放されたわよ！ 光ってるバナーをタップして中を覗きなさい♪" },
+       text: "ちょっと{name}、すごいやん！ エリア4初級クリアおめでとう☆ これで4チーム協力の特別試練**『古龍の塔』**が解放されたわよ！ 光ってるバナーをタップして中を覗きなさい♪" },
   2: { targets: ["#ptmRules"], nextLabel: "つぎへ ›",
        text: "ここは制限時間**3分**で古龍の塔を登る特別モードやねん！ スタミナは使わへんし、仲間をさらに強くする**『覚醒の結晶』**がザクザク手に入るわよ☆" },
   3: { targets: ["#ptmLobbyRewards"], nextLabel: "つぎへ ›",
@@ -2763,7 +2764,7 @@ ctx.ui.ptmTutorialPending = function ptmTutorialPending() {
      導入フラグ未完了でも、導線そのものが進行中でなければ発火可。
      通常時は従来通りDEV中・導線進行中は発火しない */
   var devRank = !!(D.ENABLE_DEV_TAB && ctx.state.devRank10);
-  return !!(ctx.save.profile && ctx.save.profile.rank >= 10) &&
+  return !!(ctx.ptm && typeof ctx.ptm.ptmUnlocked === "function" && ctx.ptm.ptmUnlocked()) &&
     !ctx.save.saveData.ptmTutorialDone &&
     (devRank || (!!ctx.save.saveData.tutorialDone &&
       !!ctx.save.saveData.postGachaGuideDone)) &&
@@ -3018,7 +3019,7 @@ ctx.ui.ptmTutorialNext = function ptmTutorialNext() {
 };
 /* 設定からの再体験：セーブ非破壊でロビー（フェーズ2）から開始 */
 ctx.ui.startPtmTutorialReplay = function startPtmTutorialReplay() {
-  if (!ctx.save.profile || ctx.save.profile.rank < 10) return;
+  if (!(ctx.ptm && typeof ctx.ptm.ptmUnlocked === "function" && ctx.ptm.ptmUnlocked())) return;
   if (ctx.state.tutorial || ctx.state.prologue ||
       ctx.state.postGachaGuide) return;
   if (ctx.state.ptmRun && !ctx.state.ptmRun.finished) return;
@@ -8142,7 +8143,7 @@ document.getElementById("titleScreen").addEventListener("keydown", function (e) 
     "エリア3「灼熱の溶岩神殿」はエリア2上級クリアで解放！マグマ玉は熱いうちに落として解除しよう",
     "所持モンスターを編成して強敵に挑もう",
     "スタミナ無制限・オフラインでいつでも出撃できるよ",
-    "古龍の塔はRANK 10で解放！制限時間3:00で12マスを探索し、3F・6F・9F到達で仲間が増えるよ",
+    "古龍の塔はエリア4初級クリアで解放！制限時間3:00で12マスを探索し、3F・6F・9F到達で仲間が増えるよ",
     "＋覚醒は古龍の塔で💎覚醒の結晶を集めてモンスターをN+／R+／SR+／SSR+へ育てよう"
   ];
   var html = messages.map(function (m) {
@@ -9164,7 +9165,7 @@ document.getElementById("devRank10Btn").addEventListener("click", function () {
     ctx.save.updateEcoTestBadge();
   } else {
     /* 元RANKが10未満へ戻ったら案内中の吹き出しを畳む（詰まり防止） */
-    if (ctx.save.profile.rank < 10 && ctx.state.ptmTutorial) {
+    if (!(ctx.ptm && typeof ctx.ptm.ptmUnlocked === "function" && ctx.ptm.ptmUnlocked()) && ctx.state.ptmTutorial) {
       ctx.ui.cancelPtmTutorial();
     }
     ctx.ui.refreshAfterDevToggle();
