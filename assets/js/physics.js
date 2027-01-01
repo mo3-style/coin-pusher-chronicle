@@ -78,6 +78,7 @@ var state = {
   upperGuardReleased: false, // 上段初期コインの無操作慣性落下ガード解除済みか
   skyGaleActive: false, skyGaleDir: 1, skyGaleDrift: 0, // エリア7 天空の突風（落下中コインのみ横ドリフト）
   rootSurgeFx: { active: false, phase: 0, pulse: 0, relief: false }, // エリア5 大樹の根の突上げ立体3D FX
+  snowBankFx: { active: false, phase: 0, burst: 0 }, // エリア4 手前雪山3D FX（Ver.-133）
   quicksandFx: { active: false, phase: 0, pulse: 0 }, // エリア6 流砂の渦立体3D FX
   darkMagnetFx: { active: false, side: -1, blocked: false, phase: 0 } // エリア8 暗黒の引力2列床FX
 };
@@ -314,6 +315,11 @@ floorEnv.sloped = true; floorEnv.trap = true;
 // プッシャーが動くたびに手前へ滑り落ちて台上が50〜90枚で循環するよう、
 // スライダー初期値（摩擦1.10）はそのままに内部の伝わり方だけ少し滑らかにした
 floorEnv.muScale = 0.42; floorEnv.muScaleZ = 0.42; floorEnv.muScaleX = 0.24;
+/* エリア4 手前雪山ストッパー（Ver.-133）：手前エッジz=1.50直前、
+   高さ0.30（コイン厚み0.15の2.0倍）。単層はせき止め、2段山・強押しは
+   上を乗り越えられる低さ。通常時はdisabledで物理へ一切干渉しない */
+var snowBankEnv = envBox(0, 0.15, 1.38, 2.75, 0.15, 0.12, false, "z-");
+snowBankEnv.disabled = true; snowBankEnv.snowBank = true; snowBankEnv.muScale = 0.18;
 // 2段目兼プッシャー：上面（伸縮天板。コインが乗る）と前面（下の台の
 // コインを押す）が同じ台として一緒に前後する。通常の引っ込みでは上面が
 // 1.2枚分だけ台上に残り、手前へ大きく出ても天板が奥壁まで連続する。
@@ -1153,6 +1159,7 @@ function clearPusherSkills() {
   state.sweepState = null; // 盤面一掃制御も解除する
   state.skyGaleActive = false; state.skyGaleDir = 1; state.skyGaleDrift = 0;
   state.rootSurgeFx.active = false; state.rootSurgeFx.phase = 0; state.rootSurgeFx.pulse = 0; state.rootSurgeFx.relief = false;
+  state.snowBankFx.active = false; state.snowBankFx.phase = 0; state.snowBankFx.burst = 0; snowBankEnv.disabled = true;
   state.quicksandFx.active = false; state.quicksandFx.phase = 0; state.quicksandFx.pulse = 0;
   state.darkMagnetFx.active = false; state.darkMagnetFx.side = -1; state.darkMagnetFx.blocked = false; state.darkMagnetFx.phase = 0;
   clearDarkMagnetClamped();
@@ -1465,6 +1472,7 @@ function contactMu(a, b, env, ny, tx, ty, tz) {
      確定物理値 P.friction 自体は書き換えず乗算係数だけで滑らせ、
      凍結と重なっても下限0.28でクランプして物理を破綻させない。
      プッシャー上面だけはコイン供給が崩れないよう両方とも除外する */
+  if (env && env.snowBank) return state.simTime < state.slipUntil ? 0.08 : 0.18;
   var slipScale = state.simTime < state.slipUntil ? 0.60 : 1;
   /* 大海震の引き潮中だけの一時摩擦補正（確定摩擦1.10自体は不変）。
      プッシャー上面にも効かせ、上段も引き潮で滑り出せるようにする */
@@ -1778,6 +1786,13 @@ function ballEnvContact(a, e, envIdx) {
     if (pen > -0.015 && pen < 0.5) add(cx, cy, front, 0, 0, 1);
     return true;
   }
+  if (e.mode === "z-") { // 手前雪山：奥側の面でせき止める（珠は高さで乗り越え可）
+    if (Math.abs(cx - e.c[0]) > e.half[0] || Math.abs(cy - e.c[1]) > e.half[1]) return false;
+    var faceZ = e.c[2] - e.half[2];
+    pen = (cz + BALL_R) - faceZ;
+    if (pen > -0.015 && pen < 0.5) add(cx, cy, faceZ, 0, 0, -1);
+    return true;
+  }
   if (e.mode === "x+" || e.mode === "x-") { // 内壁・ガードフィン・ポケット両脇
     if (Math.abs(cy - e.c[1]) > e.half[1] || Math.abs(cz - e.c[2]) > e.half[2]) return false;
     if (e.mode === "x+") {
@@ -1885,6 +1900,7 @@ function generateContacts() {
         // 面の外側にある点は接触にならないので早く捨てる
         if (e.mode === "y" && wy >= e.c[1] + e.half[1]) continue;
         if (e.mode === "z+" && wz >= e.c[2] + e.half[2]) continue;
+        if (e.mode === "z-" && wz <= e.c[2] - e.half[2]) continue;
         if (e.mode === "x+" && wx >= e.c[0] + e.half[0]) continue;
         if (e.mode === "x-" && wx <= e.c[0] - e.half[0]) continue;
         var dx = wx-e.c[0], dy = wy-e.c[1], dz = wz-e.c[2];
@@ -1912,6 +1928,9 @@ function generateContacts() {
         } else if (e.mode === "z+") {
           pen = (e.c[2]+e.half[2]) - wz;
           if (Math.abs(dx) <= e.half[0] && Math.abs(dy) <= e.half[1] && pen > 0 && pen < 0.5) nz = 1; else pen = -1;
+        } else if (e.mode === "z-") {
+          pen = wz - (e.c[2]-e.half[2]);
+          if (Math.abs(dx) <= e.half[0] && Math.abs(dy) <= e.half[1] && pen > 0 && pen < 0.5) nz = -1; else pen = -1;
         } else if (e.mode === "x+") {
           pen = (e.c[0]+e.half[0]) - wx;
           if (Math.abs(dy) <= e.half[1] && Math.abs(dz) <= e.half[2] && pen > 0 && pen < 0.45) nx = 1; else pen = -1;
@@ -2832,6 +2851,10 @@ function stepPhysics(dt) {
     b.v[0]*=ld; b.v[1]*=ld; b.v[2]*=ld;
     b.w[0]*=ad; b.w[1]*=ad; b.w[2]*=ad;
   }
+  /* ツララコのスリップ中は雪山を低くし、押し越えやすくする */
+  if (state.snowBankFx.active && state.simTime < state.slipUntil) {
+    snowBankEnv.c[1] = 0.09; snowBankEnv.half[1] = 0.09;
+  } else { snowBankEnv.c[1] = 0.15; snowBankEnv.half[1] = 0.15; }
   generateContacts();
   solveContacts(dt);
   pinInitialUpper(); // ソルバの押し戻しでもガード中の上段初期コインは動かさない
@@ -4647,6 +4670,24 @@ function makeDarkMagnetGroup() {
   scene.add(g);
   return { group: g, strip: strip, edge: edge, stripMat: stripMat, edgeMat: edgeMat };
 }
+function makeSnowBankGroup() {
+  var g = new THREE.Group();
+  var snowMat = new THREE.MeshLambertMaterial({ color: 0xf4fbff, emissive: 0x2a4a66, transparent: true, opacity: 0.96 });
+  var blueMat = new THREE.MeshLambertMaterial({ color: 0xcfeaff, emissive: 0x1c3a55, transparent: true, opacity: 0.92 });
+  var mounds = [];
+  for (var i = 0; i < 13; i++) {
+    var x = -2.55 + i * 0.425;
+    var r = 0.30 + ((i * 37) % 5) * 0.035;
+    var m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), i % 2 ? blueMat : snowMat);
+    m.position.set(x, 0.02, 1.38 + ((i * 29) % 3 - 1) * 0.035);
+    m.scale.set(1.25, 0.52, 0.72);
+    m.castShadow = false; m.receiveShadow = false; m.renderOrder = 5;
+    g.add(m); mounds.push({ node: m, baseY: 0.52, phaseOff: i * 0.7 });
+  }
+  g.visible = false; scene.add(g);
+  return { group: g, mounds: mounds, snowMat: snowMat, blueMat: blueMat };
+}
+var snowBankGroup = makeSnowBankGroup();
 var rootSurgeGroup = makeRootSurgeGroup();
 var quicksandGroup = makeQuicksandGroup();
 var skyGaleGroup = makeSkyGaleGroup();
@@ -5754,6 +5795,23 @@ function syncMeshes(nowMs) {
       magnetFx.core.scale.setScalar(1 + Math.sin(state.simTime * 7.0) * 0.10);
     }
   }
+  if (snowBankGroup) {
+    var sf = state.snowBankFx;
+    var sfActive = !!(sf && (sf.active || sf.burst > 0));
+    snowBankGroup.group.visible = sfActive;
+    if (sfActive) {
+      var rise = sf.active ? Math.min(1, sf.phase / 0.35) : Math.max(0, sf.burst / 0.35);
+      var ease = rise * rise * (3 - 2 * rise);
+      for (var si = 0; si < snowBankGroup.mounds.length; si++) {
+        var sm = snowBankGroup.mounds[si];
+        var breathe = 1 + 0.04 * Math.sin(state.simTime * 3.0 + sm.phaseOff);
+        sm.node.scale.y = sm.baseY * ease * breathe;
+        sm.node.position.y = 0.02 + (sf.active ? 0 : (0.35 - sf.burst) * 0.35);
+      }
+      snowBankGroup.snowMat.opacity = 0.96 * ease;
+      snowBankGroup.blueMat.opacity = 0.92 * ease;
+    }
+  }
   if (rootSurgeGroup) {
     var rf = state.rootSurgeFx;
     var rfActive = !!(rf && rf.active);
@@ -6102,6 +6160,8 @@ return {
     phantomWallL: phantomWallL,
     phantomWallR: phantomWallR,
     rootSurgeGroup: rootSurgeGroup,
+    snowBankGroup: snowBankGroup,
+    snowBankEnv: snowBankEnv,
     quicksandGroup: quicksandGroup,
     skyGaleGroup: skyGaleGroup,
     darkMagnetGroup: darkMagnetGroup,

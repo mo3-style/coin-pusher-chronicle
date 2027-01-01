@@ -8567,3 +8567,15 @@
     .tr-face { width:25px; height:25px; }
   }
 
+
+  /* Ver.-133 覚醒画面UI根治（#awakenScreenスコープ限定） */
+  #awakenScreen .inv-head { display:flex; flex-direction:column; align-items:flex-start; gap:2px; }
+  #awakenScreen .inv-head .dex-panel-title { white-space:nowrap; flex-shrink:0; }
+  #awakenScreen .inv-head .inv-count { margin-left:0; white-space:normal; font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
+  #awakenScreen .awk-detail { padding:7px 8px; gap:7px; }
+  #awakenScreen .awk-actions.has-dupe { display:grid; grid-template-columns:1fr 1fr; gap:6px; align-items:stretch; }
+  #awakenScreen .awk-actions.has-dupe #awakenDoBtn,
+  #awakenScreen .awk-actions.has-dupe #awakenDupeBtn { width:100%; min-height:46px; white-space:normal; }
+  #awakenScreen .awk-dupe-sub { white-space:nowrap; }
+  #gimmickSign.freeze.urgent { background:linear-gradient(180deg, rgba(214,40,32,.96), rgba(140,14,10,.96));
+    border-color:#fff; animation:attackLockPulse .4s ease-in-out infinite alternate; }

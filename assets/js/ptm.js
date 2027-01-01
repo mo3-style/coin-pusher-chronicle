@@ -1989,13 +1989,14 @@ ctx.ptm.ptmCleanupBattle = function ptmCleanupBattle() {
   ctx.battle.hideBattleBanner();
   ctx.battle.hideWarningFx();
   ctx.battle.clearBallToastQueue();
-  if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs(); // ボム・マグマ玉・凍結を残さない
+  if (typeof ctx.battle.clearBombs === "function") ctx.battle.clearBombs(); // ボム・マグマ玉・雪山を残さない
+  if (typeof ctx.battle.clearSnowBank === "function") ctx.battle.clearSnowBank(false);
   document.body.classList.remove("ptm-battle", "swell-active", "tremor-warn", "pinch",
     "snow-gimmick", "freeze-active", "fullmoon", "avalanche-warn",
     "fever", "stop-active",
     "gale-active", "gale-dir-left", "gale-dir-right", "sand-quicksand",
     "magnet-left", "magnet-right", "magnet-guard");
-  ctx.phys.state.freezeMuScale = 1; // 凍結摩擦倍率をPTM終了後に残さない（確定物理へ復帰）
+  ctx.phys.state.freezeMuScale = 1; // PTM終了後に残さない（確定物理へ復帰）
   ctx.state.battleOver = false;
   ctx.state.waveTransition = false; ctx.state.isWaveTransitioning = false;
   ctx.state.warnSeqActive = false;
@@ -2241,7 +2242,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
         coins: Math.max(0, Math.floor(run.coins || 0)),
         rooms: Math.max(0, Math.floor(run.rooms || 0)),
         party: partyPayload,
-        app_version: "2026-12-31-132"
+        app_version: "2026-12-31-133"
       };
       ctx.ui.apiFetch("/api/tower/score", {
         method: "POST",

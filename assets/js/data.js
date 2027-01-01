@@ -82,7 +82,7 @@ var MONSTERS = {
   fire_sr:  { id:"fire_sr",  element:"fire",  rarity:"SR", name:"フレアインプ",   hp:780, atk:440, need:2, skillName:"台パン",             short:"台パン",   effect:"taipan",      skillDesc:"台をドンッと叩く一撃衝撃で、落ちかけのコイン・スキルBOX・ボム・マグマ玉を一気に手前へ跳ねさせる（1回）", battleSprite:"assets/monsters/fire_sr.webp" , artPos:"50% 34%", artScale:1.9 },
   water_n:  { id:"water_n",  element:"water", rarity:"N",  name:"ミズィ",         hp:400, atk:95,  need:1, skillName:"しずくヒール",       short:"ヒール",   effect:"heal",        healRate:0.25, skillDesc:"パーティ最大HPの25%を回復", battleSprite:"assets/monsters/water_n.webp" , artPos:"50% 38%", artScale:1.9 },
   water_r:  { id:"water_r",  element:"water", rarity:"R",  name:"アクアフィン",   hp:640, atk:290, need:2, skillName:"タイダルヒール",     short:"タイダル", effect:"healCoins",   healRate:0.45, coins:3, skillDesc:"パーティ最大HPの45%を回復＋盤面のランダム位置にコイン3枚落下", battleSprite:"assets/monsters/water_r.webp" , artPos:"52% 36%", artScale:1.9 },
-  water_sr: { id:"water_sr", element:"water", rarity:"SR", name:"アクアドラゴン", hp:920, atk:480, need:3, skillName:"時間凍結",       short:"時間凍結", effect:"stop",        skillDesc:"5秒間、敵の攻撃カウントを停止＋0.5秒長押しの自動連打解禁（プッシャーは通常通り。盤面ギミックの凍結とは別）", battleSprite:"assets/monsters/water_sr.webp" , artPos:"46% 40%", artScale:1.9 },
+  water_sr: { id:"water_sr", element:"water", rarity:"SR", name:"アクアドラゴン", hp:920, atk:480, need:3, skillName:"時間凍結",       short:"時間凍結", effect:"stop",        skillDesc:"5秒間、敵の攻撃カウントを停止＋0.5秒長押しの自動連打解禁（プッシャーは通常通り。盤面ギミックとは別）", battleSprite:"assets/monsters/water_sr.webp" , artPos:"46% 40%", artScale:1.9 },
   wood_n:   { id:"wood_n",   element:"wood",  rarity:"N",  name:"コノハ",         hp:420, atk:90,  need:1, skillName:"リーフバリア",       short:"バリア",   effect:"barrier",     skillDesc:"次に受ける敵の攻撃ダメージを50%軽減（1回発動で消費）", battleSprite:"assets/monsters/wood_n.webp" , artPos:"50% 42%", artScale:1.85 },
   wood_r:   { id:"wood_r",   element:"wood",  rarity:"R",  name:"リーフホーン",   hp:580, atk:130, need:2, skillName:"左壁", short:"左壁", effect:"leftWall", role:"wall-left", duration:9, awakenDuration:10.5, skillDesc:"9秒間、左側のみエネルギー壁を展開", battleSprite:"assets/monsters/wood_r.webp" , artPos:"50% 40%", artScale:1.9 },
   wood_sr:  { id:"wood_sr",  element:"wood",  rarity:"SR", name:"フォレストウルフ", hp:900, atk:230, need:1, skillName:"両壁",             short:"両壁",     effect:"wall",        role:"wall-both", duration:10.5, awakenDuration:12, skillDesc:"一定時間、左右にエネルギー壁を展開（10.5秒）", battleSprite:"assets/monsters/wood_sr.webp" , artPos:"54% 40%", artScale:1.9 },
@@ -131,12 +131,12 @@ var MONSTERS = {
      設計上の確定値（awakenHealRate等）で汎用計算を上書き。
      サイズ：N小ぶり／R標準／SR約1.3倍／SSR約1.52倍。
      攻撃：ユキダマ／ツララコ／スノウハンマー突進、他は射撃 */
-  yukidama:  { id:"yukidama",  element:"water",rarity:"N",  name:"ユキダマ",       hp:480, atk:95,  need:1, skillName:"スノーロール",       short:"スノー",     effect:"snowRoll",      role:"freeze-progress", coins:4, skillDesc:"盤面にコイン4枚落下＋凍結中は氷結クラッシュ進捗＋3枚（到達で即クラッシュ）", battleSprite:"assets/monsters/yukidama.webp", seaMonster:true, snowMonster:true, ballDrop:true, artPos:"48% 36%", artScale:2.3, battleScale:0.92, attackPattern:"rush" },
-  tsurarako: { id:"tsurarako", element:"water",rarity:"N",  name:"ツララコ",       hp:370, atk:105, need:1, skillName:"アイシクルスリップ",   short:"スリップ", effect:"slip", role:"slip", duration:6, awakenDuration:7.5, skillDesc:"6秒間、盤面の摩擦を下げてコインを滑りやすくする（凍結中はさらに滑りUP）", battleSprite:"assets/monsters/tsurarako.webp", seaMonster:true, snowMonster:true, ballDrop:true, artPos:"50% 38%", artScale:2.3, battleScale:0.95, attackPattern:"rush" },
-  snowhammer:{ id:"snowhammer",element:"water",rarity:"R",  name:"スノウハンマー", hp:600, atk:160, need:2, skillName:"フロストブレイク",   short:"ブレイク",   effect:"frostBreak", role:"taipan-slip", duration:3, awakenDuration:4.5, skillDesc:"盤面へ軽めの台パン衝撃＋凍結中は氷結クラッシュ即発動＆3秒間スリップ化", battleSprite:"assets/monsters/snowhammer.webp", seaMonster:true, snowMonster:true, artPos:"52% 36%", artScale:2.25, battleScale:1.0, attackPattern:"rush" },
+  yukidama:  { id:"yukidama",  element:"water",rarity:"N",  name:"ユキダマ",       hp:480, atk:95,  need:1, skillName:"スノーロール",       short:"スノー",     effect:"snowRoll",      role:"snowbank-shorten", coins:4, skillDesc:"盤面にコイン4枚落下＋雪山中は残り時間-4秒（0以下で即決壊）", battleSprite:"assets/monsters/yukidama.webp", seaMonster:true, snowMonster:true, ballDrop:true, artPos:"48% 36%", artScale:2.3, battleScale:0.92, attackPattern:"rush" },
+  tsurarako: { id:"tsurarako", element:"water",rarity:"N",  name:"ツララコ",       hp:370, atk:105, need:1, skillName:"アイシクルスリップ",   short:"スリップ", effect:"slip", role:"slip", duration:6, awakenDuration:7.5, skillDesc:"6秒間、盤面の摩擦を下げてコインを滑りやすくする（雪山中は押し越え力・滑りさらに強化）", battleSprite:"assets/monsters/tsurarako.webp", seaMonster:true, snowMonster:true, ballDrop:true, artPos:"50% 38%", artScale:2.3, battleScale:0.95, attackPattern:"rush" },
+  snowhammer:{ id:"snowhammer",element:"water",rarity:"R",  name:"スノウハンマー", hp:600, atk:160, need:2, skillName:"フロストブレイク",   short:"ブレイク",   effect:"frostBreak", role:"taipan-slip", duration:3, awakenDuration:4.5, skillDesc:"盤面へ軽めの台パン衝撃＋雪山中は即粉砕（敵全体へ氷雪クラッシュ大ダメージ）＆3秒間スリップ化", battleSprite:"assets/monsters/snowhammer.webp", seaMonster:true, snowMonster:true, artPos:"52% 36%", artScale:2.25, battleScale:1.0, attackPattern:"rush" },
   lunaowl:   { id:"lunaowl",   element:"light",rarity:"R",  name:"ルナオウル",     hp:740, atk:160, need:2, skillName:"ムーンベール",       short:"ムーン",     effect:"moonVeil",      healRate:0.12, awakenHealRate:0.15, skillDesc:"8.0秒間、受けるダメージを40%軽減＋味方HPを最大HPの12%回復", battleSprite:"assets/monsters/lunaowl.webp", seaMonster:true, snowMonster:true, artPos:"50% 40%", artScale:2.25, battleScale:1.02, attackPattern:"shot" },
-  frostia:   { id:"frostia",   element:"dark", rarity:"SR", name:"フロスティア",   hp:820, atk:310, need:3, skillName:"幻影壁", short:"幻影壁",   effect:"phantomWall", role:"wall-phantom", duration:7.5, awakenDuration:9, awakenCoins:3, skillDesc:"7.5秒間、左右に幻影壁を展開し横落ちしたコイン・珠・BOX・結晶を上段へワープ還元＋凍結解除", battleSprite:"assets/monsters/frostia.webp", seaMonster:true, snowMonster:true, artPos:"52% 40%", artScale:2.2, battleScale:1.30, attackPattern:"shot" },
-  lunafenrir:{ id:"lunafenrir",element:"light",rarity:"SSR",name:"ルナフェンリル", hp:1240,atk:620, need:3, skillName:"ムーンライト・ハウル", short:"ハウル",   effect:"moonlightHowl", role:"avalanche-delay-slip", duration:6, awakenDuration:7.5, skillDesc:"雪崩級の大押し出し＋敵全体の攻撃カウント＋3＋凍結即クラッシュ＆6.0秒間スリップ化", battleSprite:"assets/monsters/lunafenrir.webp", seaMonster:true, snowMonster:true, artPos:"50% 38%", artScale:2.3, battleScale:1.52, attackPattern:"shot" },
+  frostia:   { id:"frostia",   element:"dark", rarity:"SR", name:"フロスティア",   hp:820, atk:310, need:3, skillName:"幻影壁", short:"幻影壁",   effect:"phantomWall", role:"wall-phantom", duration:7.5, awakenDuration:9, awakenCoins:3, skillDesc:"7.5秒間、左右に幻影壁を展開し横落ちしたコイン・珠・BOX・結晶を上段へワープ還元＋雪山解除", battleSprite:"assets/monsters/frostia.webp", seaMonster:true, snowMonster:true, artPos:"52% 40%", artScale:2.2, battleScale:1.30, attackPattern:"shot" },
+  lunafenrir:{ id:"lunafenrir",element:"light",rarity:"SSR",name:"ルナフェンリル", hp:1240,atk:620, need:3, skillName:"ムーンライト・ハウル", short:"ハウル",   effect:"moonlightHowl", role:"avalanche-delay-slip", duration:6, awakenDuration:7.5, skillDesc:"雪崩級の大押し出し＋敵全体の攻撃カウント＋3＋雪山即粉砕（敵全体へ氷雪クラッシュ大ダメージ）＆6.0秒間スリップ化", battleSprite:"assets/monsters/lunafenrir.webp", seaMonster:true, snowMonster:true, artPos:"50% 38%", artScale:2.3, battleScale:1.52, attackPattern:"shot" },
   /* Phase2-A 珠専用N4体（全37体）。紅珠・金珠枠専用でガチャ対象外、
      スキルなし＝通常攻撃のみ（noSkill：ゲージ／ストック／BOXでも
      発動不可）。画像は他33体と同じ透過立ち絵 battleSprite
@@ -254,13 +254,13 @@ var INITIAL_MISSIONS = [
     gimmick: "推奨属性：水・光／ギミック：マグマ玉・噴火揺れ・ボス灼熱覚醒OVERHEAT!!（3ラウンド）" },
   { name: "月明かりの雪道", level: "初級", difficulty: "snow_beginner", area: 4, exp: 240,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：火・光／ギミック：凍結（6枚投入で氷結クラッシュ！）・満月（最終WAVE）" },
+    gimmick: "推奨属性：火・光／ギミック：雪崩→手前雪山" },
   { name: "オーロラの石柱群", level: "中級", difficulty: "snow_middle", area: 4, exp: 360,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：火・光／ギミック：凍結・満月・雪崩（3ラウンド）" },
+    gimmick: "推奨属性：火・光／ギミック：雪崩→手前雪山（3ラウンド）" },
   { name: "満月の狼王座", level: "上級", difficulty: "snow_upper", area: 4, exp: 500,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：火・光／ギミック：凍結・満月・雪崩・ボス永続満月（3ラウンド）" },
+    gimmick: "推奨属性：火・光／ギミック：雪崩→手前雪山・ボス永続満月（3ラウンド）" },
   { name: "木漏れ日の獣道", level: "初級", difficulty: "forest_beginner", area: 5, exp: 280,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
     gimmick: "推奨属性：火・光／ギミック：敵カウント0「大樹の根の突上げ」（リーダー先手撃破で封じよう！）" },
@@ -305,7 +305,7 @@ var INITIAL_MISSIONS = [
     gimmick: "推奨属性：水・光／ギミック：マグマ玉・噴火揺れ・ボス灼熱覚醒OVERHEAT!!（極上級・1WAVE決戦）" },
   { name: "銀嶺の極限覇王", level: "極上級", difficulty: "snow_extreme", area: 4, exp: 1000,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：火・光／ギミック：凍結・満月・雪崩・ボス永続満月（極上級・1WAVE決戦）" }
+    gimmick: "推奨属性：火・光／ギミック：雪崩→手前雪山・ボス永続満月（極上級・1WAVE決戦）" }
 ];
 /* 3色珠ドロップ（全12ステージ、Ver.2026-12-25-22）。
    枠の中身はすべてN。蒼枠＝そのエリアの既存N、紅枠・金枠＝箱専用N4体。
@@ -499,8 +499,7 @@ var STAGE_DIFFICULTY = {
   /* ===== エリア4「月夜の雪原」 =====
      設計上のHP/ATK/カウントを実数値で直接書く（hpScale／atkScale=1.0）。
      moonrage＝上級最終ボスの永続満月（HP50%以下でATK×1.5・
-     カウント14）。ギミック：凍結（全難易度）／満月（初級W3のみ・
-     中級上級全WAVE）／雪崩（中級上級のみ） */
+     カウント14）。ギミック：カウントダウン雪崩→手前雪山（全難易度） */
   snow_beginner: {
     label: "初級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.25,
     waves: [
@@ -775,8 +774,8 @@ var GUIDE_TIPS = [
   "<b>『？』珠</b>は各WAVE全滅で必ず出るよ！<b>蒼珠88%・紅珠10%・金珠2%</b>で、ステージの<b>蒼珠・紅珠・金珠</b>の枠が開くの。全枠開けると<b>コンプ報酬</b>がもらえるから図鑑埋めも楽しんでね！",
   "エリア3上級のボス・<b>ヴォルガドラ</b>はHP半分以下で<b>灼熱覚醒</b>するよ！エリア2の<b>水属性</b>モンスターを編成すると有利に戦えるのよ♪",
   "💎<b>覚醒の結晶</b>は古龍の塔専用の育成素材よ！盤面の結晶を<b>手前に落として回収</b>（横落ちはロスト！）したり、門番を倒すとフロア確定でもらえるの。集めたらホームの結晶プレートから<b>＋覚醒</b>してね♪",
-  "エリア4の<b>凍結</b>中は盤面がツルツル滑るよ！コインを<b>6枚投入</b>するか<b>台パン系スキル</b>で<b>氷結クラッシュ</b>、敵全体に固定ダメージよ♪",
-  "エリア4の<b>満月</b>中は敵の攻撃力が1.5倍で危険だけど、倒せば<b>撃破コイン1.3倍</b>！中級・上級の<b>雪崩</b>は予兆のあとに<b>両壁</b>を張ると大量回収できるのよ♪",
+  "エリア4では<b>雪崩カウントダウン</b>のあと手前に<b>雪山</b>ができてコインをせき止めるよ！時間で決壊するから、溜まったコインが一気に落ちる瞬間を狙ってね♪",
+  "雪山は<b>フロスティア</b>で即解除、<b>スノウハンマー／ルナフェンリル</b>で粉砕すると敵全体に大ダメージ！上級ボスの<b>永続満月</b>は敵攻撃力1.5倍で危険よ♪",
   "エリア5の<b>大樹の根の突上げ</b>中は中央からコインが外へ押し出されるよ！<b>モスリン</b>の<b>リーフヒール</b>で勢いを抑えられ、<b>トレントロード</b>なら即解除できるの。敵リーダーを先に倒せば発動も防げるよ♪",
   "エリア6の<b>流砂の渦</b>は中央のコインを奥へ戻しちゃうよ！同時に出る<b>黄金の宝玉</b>は爆発しない<b>当たり玉</b>だから、手前に落として<b>全体ダメージ＋銀コイン4枚＋全ゲージ+1</b>を狙おうね♪",
   "エリア7の<b>天空の突風</b>は<b>落下中のコイン</b>だけを左右へ流すよ！上の風向きを見て狙いをずらしてね。突風が終わった直後の<b>帯電タイム（5秒）</b>はスキルゲージが<b>2倍</b>溜まる大チャンスよ♪",
@@ -913,7 +912,7 @@ var PTM_GIMMICK_INFO = {
   bomb:  { label: "時限ボム", desc: "手前に落として解除！スキルストック+1＆敵全体ダメージ＋コイン5枚" },
   magma: { label: "マグマ玉＆噴火揺れ", desc: "熱いうちに手前へ落とそう！冷えると黒曜石化" },
   wave:  { label: "波のうねり＋時限ボム", desc: "コインが横へ流れる！ボムは手前に落として解除" },
-  snow:  { label: "凍結・満月・雪崩", desc: "凍結中は6枚投入で氷結クラッシュ！満月中は撃破コイン1.3倍" }
+  snow:  { label: "雪崩・手前雪山", desc: "雪崩のあと手前に雪山ができてコインをせき止める。時間で決壊！" }
 };
 var PTM_ICONS = {
   chest: '<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="26" width="48" height="30" rx="4" fill="#8a5a24" stroke="#f5d682" stroke-width="3"/><path d="M8 30a24 16 0 0 1 48 0z" fill="#a96f2e" stroke="#f5d682" stroke-width="3"/><rect x="27" y="24" width="10" height="16" rx="2" fill="#f2c94c" stroke="#8a6421" stroke-width="2"/><circle cx="32" cy="33" r="3" fill="#5a3a14"/></svg>',
