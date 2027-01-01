@@ -526,7 +526,7 @@ ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
         free_gacha_done: freeGachaDone,
         tower_best_floor: towerBestFloor,
         emergency_reached: emergencyReached,
-        app_version: "2026-12-31-125"
+        app_version: "2026-12-31-126"
       }
     }).catch(function () { return null; });
   } catch (e) {
@@ -6763,29 +6763,57 @@ ctx.ui.renderEmergencyPicker = function renderEmergencyPicker() {
   });
 };
 
-/* ===== 相棒2・3隊目カスタム（脱<input>） =====
-   コレット隊は固定で編集導線を出さない。名前はプリセット候補＋
-   画面内英数ソフトキーボード（devAuth と同方式・キー高44px）、
-   アイコンは実所持モンスターの既存 battleSprite から選ぶ。
-   保存は通常時 updateAllyProfile 経由、検証中はメモリ上のみ */
-ctx.ui.openAllyCustom = function openAllyCustom(id) {
+/* ===== 相棒2・3隊目カスタム（脱<input>・共通モーダル） =====
+   緊急ミッション作戦画面と古龍の塔ロビーの双方から開ける独立
+   モーダル（Ver.-126）。コレット隊（locked）と不明IDは入口で
+   拒否する（5.31）。名前はプリセット候補＋画面内英数ソフト
+   キーボード（devAuth と同方式・キー高44px）、アイコンは実所持
+   モンスターの既存 battleSprite から選ぶ。保存は通常時
+   updateAllyProfile 経由、検証中はメモリ上オーバーライドのみで
+   本セーブへ書かない（5.32）。保存・リセット・閉鎖時は呼出元
+   （opts.source）に応じて作戦画面／塔ロビーを再描画し、呼出元の
+   開閉状態・スクロール・overlayScreenOpen は壊さない */
+ctx.ui.refreshAllyCustomSource = function refreshAllyCustomSource(source) {
+  if (source === "ptm") {
+    if (ctx.ptm && typeof ctx.ptm.renderPtmLobby === "function") {
+      ctx.ptm.renderPtmLobby();
+    }
+  } else if (!document.getElementById("emergencyScreen").hidden) {
+    ctx.ui.renderEmergencyScreen();
+  }
+};
+ctx.ui.openAllyCustomModal = function openAllyCustomModal(id, opts) {
   var prof = ctx.ui.effectiveAllyProfile(id);
-  if (!prof || prof.locked) return;
+  if (!prof || prof.locked) return false; // colette／不明IDは拒否
+  var source = (opts && opts.source === "ptm") ? "ptm" : "emergency";
   ctx.state.allyCustomDraft = {
     id: id,
     name: prof.customName || prof.defaultName,
     iconId: prof.iconId || "",
-    shifted: false
+    shifted: false,
+    source: source
   };
-  document.getElementById("emergencyPicker").hidden = true;
-  ctx.state.emergencyPicker = null;
+  if (source === "emergency") {
+    document.getElementById("emergencyPicker").hidden = true;
+    ctx.state.emergencyPicker = null;
+  }
   document.getElementById("allyCustomTitle").textContent =
     prof.defaultTeamName + "の名前・アイコンカスタム";
   ctx.ui.buildAllyNameKeyboard();
   ctx.ui.renderAllyCustom();
-  var panel = document.getElementById("allyCustomPanel");
-  panel.hidden = false;
-  panel.scrollIntoView({ block: "nearest" });
+  document.getElementById("allyCustomPanel").hidden = false;
+  document.getElementById("allyCustomScroll").scrollTop = 0;
+  return true;
+};
+/* 旧入口互換：作戦画面側の既存呼び出しはそのまま通す */
+ctx.ui.openAllyCustom = function openAllyCustom(id) {
+  return ctx.ui.openAllyCustomModal(id, { source: "emergency" });
+};
+ctx.ui.closeAllyCustomModal = function closeAllyCustomModal() {
+  var draft = ctx.state.allyCustomDraft;
+  document.getElementById("allyCustomPanel").hidden = true;
+  ctx.state.allyCustomDraft = null;
+  if (draft) ctx.ui.refreshAllyCustomSource(draft.source);
 };
 ctx.ui.buildAllyNameKeyboard = function buildAllyNameKeyboard() {
   var root = document.getElementById("allyNameKeys");
@@ -6920,9 +6948,11 @@ ctx.ui.saveAllyCustom = function saveAllyCustom() {
       return;
     }
   }
+  var source = draft.source;
   document.getElementById("allyCustomPanel").hidden = true;
   ctx.state.allyCustomDraft = null;
-  ctx.ui.renderEmergencyScreen();
+  /* 呼出元（作戦画面／塔ロビー）を再描画して即時一致させる */
+  ctx.ui.refreshAllyCustomSource(source);
   ctx.ui.showPartyToast("相棒の名前・アイコンを保存しました", 2600);
 };
 
@@ -7818,8 +7848,7 @@ ctx.ui.bindEmergencyUi = function bindEmergencyUi() {
     });
   document.getElementById("allyCustomCloseBtn")
     .addEventListener("click", function () {
-      document.getElementById("allyCustomPanel").hidden = true;
-      ctx.state.allyCustomDraft = null;
+      ctx.ui.closeAllyCustomModal();
     });
   document.getElementById("allyNameResetBtn")
     .addEventListener("click", function () {
@@ -7827,6 +7856,7 @@ ctx.ui.bindEmergencyUi = function bindEmergencyUi() {
       if (!draft) return;
       draft.name = ctx.ui.effectiveAllyProfile(draft.id).defaultName;
       ctx.ui.renderAllyCustom();
+      ctx.ui.refreshAllyCustomSource(draft.source);
     });
   document.getElementById("allyNameClearBtn")
     .addEventListener("click", function () {
@@ -7834,6 +7864,7 @@ ctx.ui.bindEmergencyUi = function bindEmergencyUi() {
       if (!draft) return;
       draft.name = "";
       ctx.ui.renderAllyCustom();
+      ctx.ui.refreshAllyCustomSource(draft.source);
     });
   document.getElementById("allyCustomSaveBtn")
     .addEventListener("click", function () {

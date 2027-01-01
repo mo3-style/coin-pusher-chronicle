@@ -7625,10 +7625,51 @@
     background:rgba(8,5,3,.5); color:#f5d682; }
   .em-assign-slot-plus { font-size:22px; font-weight:900; line-height:1; }
   .em-assign-slot-empty-label { font-size:10.5px; font-weight:800; }
-  .em-picker, .em-custom { margin-top:12px; padding:11px 10px 12px;
+  .em-picker { margin-top:12px; padding:11px 10px 12px;
     border-radius:14px; background:rgba(20,32,60,.92);
     border:2px solid #7cc4ff; }
-  .em-picker[hidden], .em-custom[hidden] { display:none; }
+  .em-picker[hidden] { display:none; }
+  /* 共通相棒カスタムモーダル（Ver.-126）：作戦画面(z42)・塔ロビー
+     (z37)・下部ナビ(z39)より前面、#err(z60)より背面の z44。
+     背高オーバーレイは中央寄せ単一スクロールにせず flex＋
+     safe-area でヘッダー／フッター固定・中央のみスクロール
+     （5.32）。ソフトキー44px・脱<input>（5.18）、アイコンは
+     .mon-card 流用で .m-slot 不使用（5.29） */
+  #allyCustomPanel { position:fixed; inset:0; z-index:44;
+    display:flex; justify-content:center; align-items:stretch;
+    box-sizing:border-box; background:rgba(8,5,3,.72);
+    backdrop-filter:blur(3px);
+    padding:max(10px, env(safe-area-inset-top, 0px)) 10px
+      max(10px, env(safe-area-inset-bottom, 0px),
+        var(--bottom-padding, 0px)); }
+  #allyCustomPanel[hidden] { display:none; }
+  .ally-custom-card { display:flex; flex-direction:column;
+    width:min(520px, 100%); max-height:100%; min-height:0;
+    overflow:hidden; box-sizing:border-box; border-radius:18px;
+    color:#f3e5c3;
+    background:linear-gradient(180deg,#16294d,#101c36 40%,#0a1226);
+    border:3px solid #7cc4ff;
+    box-shadow:0 22px 60px rgba(0,0,0,.7),
+      inset 0 1px 0 rgba(255,255,255,.35); }
+  .ally-custom-head { flex:none; display:flex; align-items:center;
+    gap:8px; padding:14px 12px 10px; }
+  .ally-custom-head h3 { flex:1; margin:0; min-width:0;
+    font-size:16.5px; font-weight:900; color:#bfe9ff;
+    overflow-wrap:break-word; }
+  .ally-custom-scroll { flex:1 1 auto; min-height:0;
+    overflow-y:auto; overflow-x:hidden; padding:0 12px 12px;
+    box-sizing:border-box; scrollbar-width:none;
+    -webkit-overflow-scrolling:touch; }
+  .ally-custom-scroll::-webkit-scrollbar { display:none; }
+  .ally-custom-foot { flex:none; padding:10px 12px 14px;
+    border-top:1.5px solid rgba(124,196,255,.45);
+    background:rgba(8,12,30,.4); }
+  .ally-custom-foot .em-custom-save { display:block; width:100%;
+    min-height:52px; cursor:pointer; font-family:inherit;
+    font-size:15.5px; font-weight:900; border-radius:13px;
+    touch-action:manipulation; }
+  .ally-custom-foot .em-custom-save:active { transform:scale(.98);
+    filter:brightness(1.12); }
   .em-picker-head { display:flex; align-items:center; gap:8px; }
   .em-picker-head h3 { flex:1; margin:0; font-size:15.5px;
     font-weight:900; color:#bfe9ff; overflow-wrap:break-word; }
@@ -7690,7 +7731,7 @@
     cursor:pointer; font-family:inherit; touch-action:manipulation; }
   .em-icon-pick.current .em-mon-card { border-color:#ffe95e;
     box-shadow:0 0 0 2.5px #fff3d0, 0 0 14px rgba(255,215,94,.9); }
-  .em-custom-save-row .em-custom-save { color:#6b4703;
+  .ally-custom-foot .em-custom-save { color:#6b4703;
     border-color:#fff;
     background:linear-gradient(180deg,#fff3b0,#f2c94c 55%,#e0a81c); }
   .em-sortie { display:block; width:100%; min-height:54px;

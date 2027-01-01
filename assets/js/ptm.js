@@ -263,31 +263,61 @@ ctx.ptm.ptmTeamIds = function ptmTeamIds(teamIdx) { // 0=1P / 1〜3=2P〜4P
   return ctx.ptm.PTM_NPC_TEAMS[teamIdx - 1].ids.slice();
 };
 
+/* 共通相棒プロフィール（Ver.-126）：塔2P/3P/4Pは
+   ALLY_TEAM_PROFILES[0/1/2]＝colette／ares／mira に対応。
+   取得口は検証オーバーライド対応の effectiveAllyProfile に
+   一本化し、未定義時は resolveAllyProfile へフォールバック */
+ctx.ptm.ptmAllyProfile = function ptmAllyProfile(teamIdx) {
+  var def = (D.ALLY_TEAM_PROFILES || [])[teamIdx - 1];
+  if (!def) return null;
+  if (ctx.ui && typeof ctx.ui.effectiveAllyProfile === "function") {
+    return ctx.ui.effectiveAllyProfile(def.id);
+  }
+  return ctx.save.resolveAllyProfile(def.id);
+};
+
 ctx.ptm.ptmTeamName = function ptmTeamName(teamIdx) {
   if (teamIdx === 0) return ctx.save.profile.name + "隊";
   var sub = ctx.ptm.ptmSubParties()[teamIdx - 1];
-  if (sub.name) return sub.name; // ロビーで変更した仲間チーム名（セーブ保存）
-  return sub.mode === "sub" ? "控え" + (teamIdx + 1) + "P隊"
-    : ctx.ptm.PTM_NPC_TEAMS[teamIdx - 1].name;
+  if (sub.mode !== "sub") {
+    /* NPC相棒モード：共通プロフィールの teamName が正
+       （旧 ptmSubParties.name より優先。移行済みセーブ救済は
+       sanitizeSaveData 側。Ver.-126） */
+    var prof = ctx.ptm.ptmAllyProfile(teamIdx);
+    if (prof) return prof.teamName;
+    return ctx.ptm.PTM_NPC_TEAMS[teamIdx - 1].name;
+  }
+  /* 控え編成モードは現行維持：保存名→「控えNP隊」 */
+  if (sub.name) return sub.name;
+  return "控え" + (teamIdx + 1) + "P隊";
 };
 
 ctx.ptm.ptmDefaultTeamName = function ptmDefaultTeamName(teamIdx) {
   var sub = ctx.ptm.ptmSubParties()[teamIdx - 1];
-  return sub.mode === "sub" ? "控え" + (teamIdx + 1) + "P隊"
+  if (sub.mode === "sub") return "控え" + (teamIdx + 1) + "P隊";
+  var prof = ctx.ptm.ptmAllyProfile(teamIdx);
+  return prof ? prof.defaultTeamName
     : ctx.ptm.PTM_NPC_TEAMS[teamIdx - 1].name;
 };
 
-/* チームのリーダー顔アイコン（金縁丸枠）。1P=メイン編成リーダー、
-   控え編成=そのリーダー、NPC=コレット隊はコレット先生、
-   アレス隊・ミラ隊は各NPC編成のリーダーモンスター */
+/* チームのリーダー顔アイコン（金縁丸枠 .ptm-face 維持・
+   .m-slot 不使用 5.29）。1P=メイン編成リーダー、控え編成=
+   その編成1枠目、NPC相棒=共通プロフィールの faceImage／
+   facePos／faceScale（2Pコレット隊は colette_sensei.webp へ
+   統一、3P/4Pはカスタムアイコン自動反映。Ver.-126） */
 ctx.ptm.ptmTeamFaceHtml = function ptmTeamFaceHtml(teamIdx) {
   var src, style;
   if (teamIdx > 0) {
     var sub = ctx.ptm.ptmSubParties()[teamIdx - 1];
-    if (sub.mode !== "sub" && teamIdx === 1) {
-      return '<span class="ptm-face"><img draggable="false" src="assets/title/guide_sensei.webp" alt=""' +
-        ' decoding="async" style="object-position:50% 18%;' +
-        'transform:scale(2.15);transform-origin:50% 20%"></span>';
+    if (sub.mode !== "sub") {
+      var prof = ctx.ptm.ptmAllyProfile(teamIdx);
+      if (prof && prof.faceImage) {
+        return '<span class="ptm-face"><img draggable="false" src="' +
+          prof.faceImage + '" alt="" decoding="async" style="' +
+          "object-position:" + prof.facePos +
+          ";transform:scale(" + prof.faceScale +
+          ");transform-origin:" + prof.facePos + '"></span>';
+      }
     }
   }
   var ids = ctx.ptm.ptmTeamIds(teamIdx);
@@ -460,14 +490,27 @@ ctx.ptm.renderPtmLobby = function renderPtmLobby() {
     var ids = ctx.ptm.ptmTeamIds(t);
     var totals = ctx.save.partyTotals(ids);
     var isSub = t > 0 && subs[t - 1].mode === "sub";
+    /* 編集導線（Ver.-126）：NPC 2Pコレット隊（locked）は✎を
+       DOMに出力しない。NPC 3P/4Pは共通脱<input>相棒カスタム
+       モーダル、控え編成は従来どおり #ptmNameModal を開く */
+    var nameHtml;
+    if (t === 0 || (t === 1 && !isSub)) {
+      nameHtml = '<span class="ptm-team-name">' +
+        ctx.ui.escapeHtmlText(ctx.ptm.ptmTeamName(t)) + "</span>";
+    } else if (!isSub) {
+      nameHtml = '<button type="button" class="ptm-team-name-btn" data-ptm-ally="' + t +
+        '" aria-label="' + (t + 1) + 'P相棒の名前・アイコンを変更"><span class="tn-text">' +
+        ctx.ui.escapeHtmlText(ctx.ptm.ptmTeamName(t)) +
+        '</span><span class="tn-pen" aria-hidden="true">✎</span></button>';
+    } else {
+      nameHtml = '<button type="button" class="ptm-team-name-btn" data-ptm-name="' + t +
+        '" aria-label="' + (t + 1) + 'Pチーム名を変更"><span class="tn-text">' +
+        ctx.ui.escapeHtmlText(ctx.ptm.ptmTeamName(t)) +
+        '</span><span class="tn-pen" aria-hidden="true">✎</span></button>';
+    }
     html += '<div class="ptm-team"><div class="ptm-team-head">' +
       '<span class="ptm-p-badge ptm-p' + (t + 1) + '">' + (t + 1) + 'P</span>' +
-      (t === 0
-        ? '<span class="ptm-team-name">' + ctx.ui.escapeHtmlText(ctx.ptm.ptmTeamName(t)) + "</span>"
-        : '<button type="button" class="ptm-team-name-btn" data-ptm-name="' + t +
-          '" aria-label="' + (t + 1) + 'Pチーム名を変更"><span class="tn-text">' +
-          ctx.ui.escapeHtmlText(ctx.ptm.ptmTeamName(t)) +
-          '</span><span class="tn-pen" aria-hidden="true">✎</span></button>') +
+      nameHtml +
       /* 1PはHP引き継ぎが重要なので現状維持。AIチームは死亡判定が
          なくHPを使わないため攻撃主役表記へ（Ver.-54） */
       (t === 0
@@ -595,7 +638,9 @@ ctx.ptm.closePtmConfirm = function closePtmConfirm() {
 };
 
 ctx.ptm.ptmModalOpen = function ptmModalOpen() {
+  var allyPanel = document.getElementById("allyCustomPanel");
   return ctx.ui.isMenuModalOpen() ||
+    !!(allyPanel && !allyPanel.hidden) ||
     document.getElementById("ptmConfirmModal").classList.contains("open") ||
     document.getElementById("ptmPickerModal").classList.contains("open") ||
     document.getElementById("ptmNameModal").classList.contains("open") ||
@@ -2196,7 +2241,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
         coins: Math.max(0, Math.floor(run.coins || 0)),
         rooms: Math.max(0, Math.floor(run.rooms || 0)),
         party: partyPayload,
-        app_version: "2026-12-31-125"
+        app_version: "2026-12-31-126"
       };
       ctx.ui.apiFetch("/api/tower/score", {
         method: "POST",
@@ -2436,6 +2481,18 @@ document.getElementById("ptmLobbyTeams").addEventListener("click", function (e) 
   var nameBtn = e.target.closest("[data-ptm-name]");
   if (nameBtn) {
     ctx.ptm.openPtmNameEditor(parseInt(nameBtn.getAttribute("data-ptm-name"), 10));
+    return;
+  }
+  /* NPC 3P/4P：共通相棒カスタムモーダル（脱<input>）を開く。
+     2Pコレット隊はボタン自体を出力しないためここへ来ない */
+  var allyBtn = e.target.closest("[data-ptm-ally]");
+  if (allyBtn) {
+    var allyTeam = parseInt(allyBtn.getAttribute("data-ptm-ally"), 10);
+    var allyDef = (D.ALLY_TEAM_PROFILES || [])[allyTeam - 1];
+    if (allyDef && ctx.ui &&
+        typeof ctx.ui.openAllyCustomModal === "function") {
+      ctx.ui.openAllyCustomModal(allyDef.id, { source: "ptm" });
+    }
     return;
   }
   var modeBtn = e.target.closest("[data-ptm-mode]");
