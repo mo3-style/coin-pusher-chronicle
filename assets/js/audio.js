@@ -1653,7 +1653,7 @@ function noiseHit(t, dur, vol, freq, q, sweepTo, priority) {
   if (sweepTo) bp.frequency.exponentialRampToValueAtTime(sweepTo, t + dur);
   src.connect(bp); bp.connect(out(vol, t, dur, 0.25));
   bindVoiceSource(voice, src);
-  try { src.start(t); src.stop(t + dur + 0.05); }
+  try { src.start(lt); src.stop(lt + dur + 0.05); }
   catch (e) { releaseVoice(voice, false); return false; }
   return true;
 }
@@ -1669,7 +1669,7 @@ function hpNoise(t, dur, vol, freq, priority) {
   hp.frequency.value = freq; hp.Q.value = 0.7;
   src.connect(hp); hp.connect(out(vol, t, dur, 0.12));
   bindVoiceSource(voice, src);
-  try { src.start(t); src.stop(t + dur + 0.05); }
+  try { src.start(lt); src.stop(lt + dur + 0.05); }
   catch (e) { releaseVoice(voice, false); return false; }
   return true;
 }
@@ -2043,7 +2043,7 @@ function playTitleStartSound(attempt) {
   });
   partial(4186, ct + 0.05, 0.38, 0.020, "sine", 0.7, 1); // 高音の余韻
 }
-/* PTM出撃・4人集合SE（Ver.2026-12-31-131刷新・Web Audio合成のみ）：
+/* PTM出撃・4人集合SE（Ver.2026-12-31-132刷新・Web Audio合成のみ）：
    各隊の登場は高速スイッシュ＋空気の壁（金属音なし、左右振り分け、
    1P→4Pで速度・エネルギー微増）。全員集合は厚いブラス
    和音＋サブベース＋シンバル風きらめきの「ジャーン！！」。
@@ -2057,21 +2057,23 @@ function sortieTeamSound(idx) {
   var pan = [-0.55, -0.18, 0.18, 0.55][i];
   /* 高速スイッシュ＋空気の壁（金属音なし）：帯域ノイズを
      低→高へ一気に掃き上げ、最後に低域の風圧を残す */
-  [[620, 3400, 0.20, 0.34, 0.9], [240, 980, 0.26, 0.22, 0.7]].forEach(function (spec) {
+  [[0.9897, -0.012], [1, 0], [1.0104, 0.012]].forEach(function (layer) {
+  [[620, 3400, 0.20, 0.21, 0.9], [240, 980, 0.26, 0.14, 0.7]].forEach(function (spec) {
+    var lt = t + layer[1], det = layer[0];
     var dur = spec[2] / speed;
     var voice = acquireVoice(dur + 0.08, 1);
     if (!voice) return;
     var src = audioCtx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
-    src.playbackRate.value = speed;
+    src.playbackRate.value = speed * det;
     var bp = audioCtx.createBiquadFilter(); bp.type = "bandpass";
-    bp.frequency.setValueAtTime(spec[0] * speed, t);
-    bp.frequency.exponentialRampToValueAtTime(spec[1] * speed, t + dur * 0.72);
-    bp.frequency.exponentialRampToValueAtTime(spec[1] * 0.55 * speed, t + dur);
+    bp.frequency.setValueAtTime(spec[0] * speed * det, lt);
+    bp.frequency.exponentialRampToValueAtTime(spec[1] * speed * det, lt + dur * 0.72);
+    bp.frequency.exponentialRampToValueAtTime(spec[1] * 0.55 * speed * det, lt + dur);
     bp.Q.value = spec[4];
     var g = audioCtx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(spec[3] * energy, t + dur * 0.38);
-    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    g.gain.setValueAtTime(0.0001, lt);
+    g.gain.exponentialRampToValueAtTime(spec[3] * energy, lt + dur * 0.38);
+    g.gain.exponentialRampToValueAtTime(0.0008, lt + dur);
     src.connect(bp); bp.connect(g);
     if (audioCtx.createStereoPanner) {
       var panner = audioCtx.createStereoPanner(); panner.pan.value = pan;
@@ -2080,11 +2082,12 @@ function sortieTeamSound(idx) {
       g.connect(seBus || masterGain);
     }
     bindVoiceSource(voice, src);
-    try { src.start(t); src.stop(t + dur + 0.05); }
+    try { src.start(lt); src.stop(lt + dur + 0.05); }
     catch (e) { releaseVoice(voice, false); }
   });
+  });
 }
-/* 緊急ミッション前哨・仲間ダメージSE（Ver.2026-12-31-131）：
+/* 緊急ミッション前哨・仲間ダメージSE（Ver.2026-12-31-132）：
    和太鼓＋鈴＋浅いリバーブのコード合成（音源ファイルなし）。
    コレット基準／アレス少し低く強く／ミラ少し高く軽やかに。
    seBusリミッター・ボイス上限40の既存保護を通る */
@@ -2094,30 +2097,63 @@ function allyVanguardDamageSound(teamIdx) {
   var pitch = [1.00, 0.94, 1.06][i];
   var energy = [1.00, 1.08, 0.95][i];
   var t = audioCtx.currentTime;
-  sweepOsc(158 * pitch, 72 * pitch, t, 0.42, 0.34 * energy, "sine");
-  partial(196 * pitch, t, 0.30, 0.14 * energy, "triangle", 0.35, 1);
-  partial(294 * pitch, t, 0.18, 0.07 * energy, "sine", 0.35, 1);
-  noiseHit(t, 0.09, 0.12 * energy, 520 * pitch, 0.8, 180 * pitch, 1);
-  [5230, 7840, 10460].forEach(function (f, k) {
-    partial(f * pitch, t + k * 0.018, 0.34 - k * 0.07,
-      (0.045 - k * 0.011) * energy, "sine", 0.55, 1);
+  /* 完全五度積み3層：原音／+7半音／+14半音 */
+  [[1, 1], [1.4983, 0.55], [2.2449, 0.32]].forEach(function (layer) {
+    var lp = pitch * layer[0], lg = energy * layer[1];
+    sweepOsc(158 * lp, 72 * lp, t, 0.42, 0.30 * lg, "sine");
+    partial(196 * lp, t, 0.30, 0.12 * lg, "triangle", 0.35, 1);
+    partial(294 * lp, t, 0.18, 0.06 * lg, "sine", 0.35, 1);
+    noiseHit(t, 0.09, 0.10 * lg, 520 * lp, 0.8, 180 * lp, 1);
+    [5230, 7840, 10460].forEach(function (f, k) {
+      partial(f * lp, t + k * 0.018, 0.34 - k * 0.07,
+        (0.040 - k * 0.010) * lg, "sine", 0.55, 1);
+    });
   });
   hpNoise(t, 0.16, 0.028 * energy, 6800, 1);
 }
 function sortieFanfareSound() {
   if (!soundOn || !audioReady()) return;
   var t = audioCtx.currentTime;
-  /* サブベースの「ズーン」＋打撃で土台を作る */
-  sweepOsc(110, 73.4, t, 0.85, 0.26, "sine");
-  noiseHit(t, 0.16, 0.10, 380, 0.8, 110);
-  /* 厚いブラス／ファンファーレ和音（Dメジャー） */
-  [146.83, 220, 293.66, 369.99, 440, 587.33].forEach(function (f, i) {
-    brassTone(f, t + i * 0.012, 0.95, 0.052);
+  /* MISSION START：映画予告・低中高3層（Ver.2026-12-31-132） */
+  sweepOsc(98, 49, t, 1.15, 0.34, "sine");                 // 低：衝撃
+  noiseHit(t, 0.22, 0.14, 300, 0.8, 90, 1);
+  [146.83, 220, 293.66].forEach(function (f, i) {          // 中：ブラス
+    brassTone(f, t + 0.03 + i * 0.015, 1.05, 0.055);
   });
-  /* シンバル風のきらめき（高域ノイズの長い減衰＋金属倍音） */
-  hpNoise(t, 0.75, 0.045, 6800);
-  partial(5230, t, 0.5, 0.026, "sine", 0.4);
-  partial(5230 * 1.34, t + 0.02, 0.38, 0.018, "sine", 0.4);
+  [587.33, 880, 1174.66].forEach(function (f, i) {         // 高：閃光
+    partial(f, t + 0.06 + i * 0.02, 0.80, 0.030, "sine", 0.6, 1);
+  });
+  hpNoise(t + 0.04, 0.85, 0.040, 6400, 1);
+  sweepOsc(220, 440, t + 0.10, 0.55, 0.045, "sawtooth");   // 上昇
+}
+function sortieReadySound() {
+  if (!soundOn || !audioReady()) return;
+  var t = audioCtx.currentTime;
+  /* READY：映画予告継続・五度積み3層の低い衝撃＋上昇 */
+  [[1, 1], [1.4983, 0.55], [2.2449, 0.32]].forEach(function (layer) {
+    sweepOsc(110 * layer[0], 73.4 * layer[0], t, 0.70, 0.24 * layer[1], "sine");
+    brassTone(220 * layer[0], t + 0.02, 0.65, 0.038 * layer[1]);
+  });
+  noiseHit(t, 0.14, 0.09, 340, 0.8, 110, 1);
+  sweepOsc(330, 494, t + 0.08, 0.45, 0.035, "sawtooth");
+}
+function sortieGoSound() {
+  if (!soundOn || !audioReady()) return;
+  var t = audioCtx.currentTime;
+  /* GO：五度積みの大きな衝撃＋教会ベル（最初のキー）0.35秒間隔3回 */
+  [[1, 1], [1.4983, 0.55], [2.2449, 0.32]].forEach(function (layer) {
+    sweepOsc(130.8 * layer[0], 65.4 * layer[0], t, 0.90, 0.30 * layer[1], "sine");
+    brassTone(261.6 * layer[0], t + 0.02, 0.85, 0.045 * layer[1]);
+  });
+  noiseHit(t, 0.18, 0.12, 380, 0.8, 100, 1);
+  hpNoise(t, 0.60, 0.035, 6800, 1);
+  [0, 0.35, 0.70].forEach(function (off) {
+    var bt = t + off;
+    [659.25, 987.77, 1318.5, 1975.5].forEach(function (f, k) {
+      partial(f, bt, 1.15 - k * 0.18, 0.075 - k * 0.014, "sine", 0.7, 1);
+    });
+    partial(329.63, bt, 1.30, 0.045, "sine", 0.7, 1);
+  });
 }
 /* バトル中の手前コイン落下（獲得）SE（Ver.2026-12-26-47）：
    Ver.-46は「元の着地音」として playBoardCoinClick（投入音と
@@ -2806,6 +2842,8 @@ return {
     sortieTeamSound: sortieTeamSound,
     allyVanguardDamageSound: allyVanguardDamageSound,
     sortieFanfareSound: sortieFanfareSound,
+    sortieReadySound: sortieReadySound,
+    sortieGoSound: sortieGoSound,
     coinSeScale: coinSeScale,
     fallSeGate: fallSeGate,
     fallPitch: fallPitch,

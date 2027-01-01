@@ -805,7 +805,7 @@ ctx.ptm.ptmSortieTick = function ptmSortieTick() {
     ready.className = "ps-ready";
     void ready.offsetWidth;
     ready.classList.add("pop");
-    if (typeof ctx.audio.playInsertSound === "function") ctx.audio.playInsertSound();
+    if (typeof ctx.audio.sortieReadySound === "function") ctx.audio.sortieReadySound();
   }
   /* ④3.4秒：GO!!炸裂＋AI個別掛け声ログ→探索開始。
      この瞬間からタイマー・AI探索を開始する */
@@ -815,7 +815,7 @@ ctx.ptm.ptmSortieTick = function ptmSortieTick() {
     ready.className = "ps-ready go";
     void ready.offsetWidth;
     ready.classList.add("pop");
-    if (typeof ctx.audio.waveClearSound === "function") ctx.audio.waveClearSound(false);
+    if (typeof ctx.audio.sortieGoSound === "function") ctx.audio.sortieGoSound();
     ctx.ptm.ptmSortieLogs();
     ov.style.pointerEvents = "none"; // GO以降はマップ操作可能
     /* PTMチュートリアル（Ver.-54）：GO!!の瞬間に専用停止ゲートを
@@ -2241,7 +2241,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
         coins: Math.max(0, Math.floor(run.coins || 0)),
         rooms: Math.max(0, Math.floor(run.rooms || 0)),
         party: partyPayload,
-        app_version: "2026-12-31-131"
+        app_version: "2026-12-31-132"
       };
       ctx.ui.apiFetch("/api/tower/score", {
         method: "POST",
