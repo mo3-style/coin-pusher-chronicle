@@ -1167,15 +1167,38 @@ ctx.ptm.ptmSupportToast = function ptmSupportToast(text) {
 };
 
 /* ===== Ver.-135 放置対策 ===== */
+ctx.ptm.ptmHideIdleWarn = function ptmHideIdleWarn() {
+  clearTimeout(ctx.state.ptmIdleWarnTimer);
+  var el = document.getElementById("ptmIdleWarn");
+  if (el) { el.hidden = true; el.classList.remove("is-final", "in-battle"); }
+};
+ctx.ptm.ptmShowIdleWarn = function ptmShowIdleWarn(text, final, inBattle, autoHideMs) {
+  var el = document.getElementById("ptmIdleWarn");
+  if (!el) return;
+  clearTimeout(ctx.state.ptmIdleWarnTimer);
+  document.getElementById("ptmIdleWarnName").textContent =
+    final ? "コレット先生 💢" : "コレット先生";
+  document.getElementById("ptmIdleWarnText").textContent = text;
+  el.classList.toggle("is-final", !!final);
+  el.classList.toggle("in-battle", !!inBattle);
+  el.hidden = false;
+  if (autoHideMs) ctx.state.ptmIdleWarnTimer = setTimeout(function () {
+    ctx.ptm.ptmHideIdleWarn();
+  }, autoHideMs);
+};
 ctx.ptm.ptmRestoreTimeUpText = function ptmRestoreTimeUpText() {
   var el = document.getElementById("ptmTimeUp");
-  if (el) el.innerHTML = '<div class="tu-txt">TIME UP!!</div>';
+  if (el) {
+    el.classList.remove("is-afk-forfeit");
+    el.innerHTML = '<div class="tu-txt">TIME UP!!</div>';
+  }
 };
 ctx.ptm.ptmResetIdle = function ptmResetIdle() {
   var run = ctx.state.ptmRun;
   if (!run || run.finished || run.finale) return;
   run.idleSec = 0; run.idleWarn1 = false; run.idleWarn2 = false;
   run.idlePausedAi = false;
+  ctx.ptm.ptmHideIdleWarn();
 };
 ctx.ptm.ptmIdlePaused = function ptmIdlePaused() {
   var run = ctx.state.ptmRun;
@@ -1204,8 +1227,10 @@ ctx.ptm.ptmIdlePaused = function ptmIdlePaused() {
 };
 ctx.ptm.ptmAfkForfeit = function ptmAfkForfeit() {
   var run = ctx.state.ptmRun;
-  if (!run || run.finished || run.finale) return;
+  if (!run || run.finished || run.finale || run.afkForfeitShown) return;
+  run.afkForfeitShown = true;
   run.finale = true; run.transitioning = true; run.idlePausedAi = true;
+  ctx.ptm.ptmHideIdleWarn();
   document.body.classList.remove("ptm-hurry");
   document.body.classList.add("ptm-finale");
   if (run.inBattle) {
@@ -1214,18 +1239,19 @@ ctx.ptm.ptmAfkForfeit = function ptmAfkForfeit() {
     ctx.battle.hideBattleBanner();
   }
   var el = document.getElementById("ptmTimeUp");
-  el.innerHTML = '<div class="tu-txt">コレット先生 激怒！！</div>' +
-    '<div style="max-width:88vw;text-align:center;color:#fff;font-weight:900;' +
-    'font-size:clamp(17px,5vw,26px);line-height:1.45;text-shadow:0 2px 8px #000">' +
-    'サボりすぎやで！ 今回のお宝はぜんぶ没収！ やり直し！</div>';
-  el.classList.add("show");
+  el.innerHTML = '<div class="afk-wrap">' +
+    '<div class="afk-title">💢 コレット先生 激怒！！ 💢</div>' +
+    '<img draggable="false" class="afk-colette" src="assets/img/colette_sensei.webp" alt="" decoding="async">' +
+    '<div class="afk-bubble">サボりすぎやで！ 今回のお宝はぜんぶ没収！ ロビーからやり直しや！！' +
+    '<div class="afk-sub">（獲得コイン・結晶・記録はすべて破棄されました）</div></div></div>';
+  el.classList.add("is-afk-forfeit", "show");
   if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
   setTimeout(function () {
     el.classList.remove("show");
     ctx.ptm.ptmRestoreTimeUpText();
     if (!ctx.state.ptmRun || ctx.state.ptmRun !== run || run.finished) return;
     ctx.ptm.ptmFinishRun("afk_forfeit");
-  }, 1800);
+  }, 3500);
 };
 ctx.ptm.ptmUpdateIdle = function ptmUpdateIdle(dt) {
   var run = ctx.state.ptmRun;
@@ -1234,18 +1260,12 @@ ctx.ptm.ptmUpdateIdle = function ptmUpdateIdle(dt) {
   if (run.idleSec >= 45) { ctx.ptm.ptmAfkForfeit(); return true; }
   if (run.idleSec >= 35 && !run.idleWarn2) {
     run.idleWarn2 = true; run.idlePausedAi = true;
-    var msg2 = "ほんまに怒るで！？ あと10秒動かんかったらお宝ぜんぶ没収やからね！！";
-    if (run.inBattle) {
-      ctx.battle.showBattleBanner("コレット先生 最終警告！", msg2, false, "bb-final");
-      setTimeout(function () {
-        if (ctx.state.ptmRun === run && !run.finished && !run.finale &&
-            ctx.state.finishPhase === 0) ctx.battle.hideBattleBanner();
-      }, 2600);
-    } else ctx.ptm.ptmSupportToast(msg2);
+    var msg2 = "ほんまに怒るで！？ あと10秒動かんかったら、お宝ぜんぶ没収やからね！！";
+    ctx.ptm.ptmShowIdleWarn(msg2, true, run.inBattle);
     if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
   } else if (run.idleSec >= 20 && !run.idleWarn1) {
     run.idleWarn1 = true; run.idlePausedAi = true;
-    ctx.ptm.ptmSupportToast("ちょっと！ サボらんとコイン投げてや〜！（仲間も待機中）");
+    ctx.ptm.ptmShowIdleWarn("ちょっと！ サボらんとコイン投げてや〜！ 動くまでみんな待機中やで！", false, run.inBattle);
     if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
   }
   return false;
@@ -2071,6 +2091,7 @@ ctx.ptm.ptmCleanupBattle = function ptmCleanupBattle() {
     run.currentRoom = -1;
     run.joinBossPct = null;
     run.idleSec = 0; run.idleWarn1 = false; run.idleWarn2 = false; run.idlePausedAi = false;
+    ctx.ptm.ptmHideIdleWarn();
     run.crystalLayout = null; // 盤面結晶は部屋を出たら消滅（未回収分はロスト）
   }
   ctx.ptm.ptmSetCollectSkipVisible(false);
@@ -2297,7 +2318,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
     ctx.audio.enterMenuBgm();
     ctx.ptm.renderPtmLobby();
     ctx.battle.syncBattleLoop();
-    ctx.ptm.ptmSupportToast("今回のお宝はぜんぶ没収！ 次はちゃんと動いてや〜！");
+    ctx.ptm.ptmShowIdleWarn("放置のため今回のお宝は没収されました。次は一緒に戦ってや〜！", true, false, 3000);
     ctx.ui.renderHome();
     return;
   }
@@ -2356,7 +2377,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
         coins: Math.max(0, Math.floor(run.coins || 0)),
         rooms: Math.max(0, Math.floor(run.rooms || 0)),
         party: partyPayload,
-        app_version: "2026-12-31-136"
+        app_version: "2026-12-31-137"
       };
       ctx.ui.apiFetch("/api/tower/score", {
         method: "POST",

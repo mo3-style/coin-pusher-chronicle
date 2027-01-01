@@ -2939,7 +2939,7 @@ function stepPhysics(dt) {
         !b.sideFallen && !b.dropping && !b.shelfDrop &&
         b.p[2] >= 1.05 && b.p[2] <= 1.65 && b.p[1] > -0.15 && b.p[1] < 0.45 &&
         b.v[2] > 0) {
-      var snowDragK = state.simTime < state.slipUntil ? 11.0 : 32.5; // Ver.-136：抵抗約5倍（slipは通常の約33.8%）
+      var snowDragK = state.simTime < state.slipUntil ? 22.0 : 65.0; // Ver.-137：当初10倍（slipは通常の約33.8%）
       b.v[2] *= Math.exp(-snowDragK * dt);
     }
     /* 静止に近いコインの微振動を消す。支えられていて速度が小さい時は
@@ -2984,6 +2984,16 @@ function stepPhysics(dt) {
     if (aw2 > 900) {
       var asc = 30 / Math.sqrt(aw2);
       b.w[0]*=asc; b.w[1]*=asc; b.w[2]*=asc;
+    }
+    /* Ver.-137 pv抵抗：速度抵抗と同一判定のコインのみ、積分直前に
+       めり込み補正の前進成分pv[2]>0を減衰（pw・pv[0]/[1]不変） */
+    if (state.snowDragActive && b.kind === "coin" && !b.counted &&
+        !b.isTreasureOrb && !b.monsterBall && !b.isCrystal &&
+        !b.sideFallen && !b.dropping && !b.shelfDrop &&
+        b.p[2] >= 1.05 && b.p[2] <= 1.65 && b.p[1] > -0.15 && b.p[1] < 0.45 &&
+        b.pv[2] > 0) {
+      var snowPvK = state.simTime < state.slipUntil ? 7.0 : 20.0;
+      b.pv[2] *= Math.exp(-snowPvK * dt);
     }
     // 位置は本物の速度＋めり込み補正の疑似速度で進める。
     // 疑似速度はこのステップ限りで捨てるので、補正が跳ね返りにならない
