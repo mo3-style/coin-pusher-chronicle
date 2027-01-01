@@ -393,9 +393,22 @@ function startEmergencyRewardRain(session, gen, delayMs) {
    Ver.-23で旧スライダー2本を削除し本番固定＋検証タブの
    珠ドロップ強制（メモリ保持のみ・再読み込みで通常）だけが
    色を上書きできる。ENABLE_DEV_TAB=false では強制も無効） */
+ctx.battle.isExtremeBattle = function isExtremeBattle() {
+  if (typeof ctx.state.ptmRun !== "undefined" && ctx.state.ptmRun && ctx.state.ptmRun.inBattle) return false;
+  if (ctx.battle.raidActive() || ctx.state.pvRaidPending || ctx.state.emergencyRaidPending) return false;
+  var curM = ctx.save.MISSIONS[ctx.state.currentMissionIndex];
+  return !!(curM && /_extreme$/.test(String(curM.difficulty || "")));
+};
+
+ctx.battle.enragedBossTurn = function enragedBossTurn(e) {
+  if (!ctx.battle.isExtremeBattle()) return 14;
+  return (e && e.moonrageCapable) ? 11 : 12;
+};
+
 ctx.battle.rollMonsterBall = function rollMonsterBall() {
   var forced = (ctx.data.ENABLE_DEV_TAB && ctx.state.ballForceColor) || "";
   if (forced === "blue" || forced === "red" || forced === "gold") return forced;
+  if (ctx.battle.isExtremeBattle()) return "gold";
   var goldRate = ctx.save.BALL_DEFAULTS.goldRate;
   var redRate = ctx.save.BALL_DEFAULTS.redRate;
   var r = Math.random() * 100;
@@ -841,6 +854,15 @@ ctx.battle.cancelOpeningSetup = function cancelOpeningSetup() {
   ctx.battle.clearOpeningTimers();
   ctx.state.openingActive = false;
   ctx.state.openingBannerUntil = 0; // キャンセル後はフェイルセーフを待たせない
+  if (ctx.state.extremeOpeningActive) {
+    ctx.state.extremeOpeningActive = false;
+    ctx.state.warnSeqActive = false;
+    ctx.state.waveTransition = false;
+    ctx.state.isWaveTransitioning = false;
+    ctx.state.waveTransitionSince = 0;
+    ctx.battle.hideWarningFx();
+    if (ctx.state.comboEl) ctx.state.comboEl.classList.remove("warn-hidden");
+  }
   ctx.phys.bodies.forEach(function (b) {
     if (b.openingFall) { delete b.openingFall; b.mesh.visible = true; }
   });
@@ -893,6 +915,11 @@ ctx.battle.startOpeningSetup = function startOpeningSetup(onOpeningDone) {
      通常クエストは結晶0個のため表示されず、結晶なしPTM部屋も同様 */
   var isPtmBattle = typeof ctx.state.ptmRun !== "undefined" &&
     ctx.state.ptmRun && ctx.state.ptmRun.inBattle;
+  var isExtremeOpening = !isPtmBattle && !ctx.battle.raidActive() &&
+    !ctx.state.pvRaidPending && !ctx.state.emergencyRaidPending &&
+    !ctx.state.pvIntroPending && !ctx.state.tutorial &&
+    !onOpeningDone && ctx.battle.isExtremeBattle();
+  ctx.state.extremeOpeningActive = isExtremeOpening;
   var crystalTotal = 0, firstCrystalIdx = -1;
   order.forEach(function (b, i) {
     if (b.isCrystal) {
@@ -964,12 +991,66 @@ ctx.battle.startOpeningSetup = function startOpeningSetup(onOpeningDone) {
   ctx.state.openingActive = openingMs > 0; // 整列中だけ操作ロック（約2.10〜2.30秒）
   ctx.state.openingBannerUntil = performance.now() + Math.max(900, openingMs);
   /* 動きを減らす設定では配置演出自体がないため即正式開始（従来挙動維持）。
-     通常は下の完了タイマーで beginRound する */
-  if (openingMs === 0 && !ctx.state.battleOver && !onOpeningDone) {
+     通常は下の完了タイマーで beginRound する（極上級1WAVEは専用演出終端で開始） */
+  if (openingMs === 0 && !ctx.state.battleOver && !onOpeningDone && !isExtremeOpening) {
     ctx.battle.beginRound();
   }
   ctx.state.battleStartAt = performance.now(); // クリアタイムはROUND 1開始から数える
   ctx.battle.updateHud();
+  if (isExtremeOpening) {
+    /* 極上級1WAVE決戦（Ver.1.3.6）：開幕から BOSS WARNING（赤警報＋SE）→
+       FINAL ROUND＋ボス曲（finalWaveBgmId）→ FIGHT!! → 正式開始。
+       演出中は warnSeqActive＋waveTransition で投入・スキル・敵タイマーを完全保護 */
+    var exBadge = document.getElementById("waveBadge");
+    if (exBadge) exBadge.innerHTML = ctx.save.totalWaves() + "/" + ctx.save.totalWaves() + "&nbsp;FINAL";
+    ctx.state.warnSeqActive = true;
+    ctx.state.waveTransition = true;
+    ctx.state.isWaveTransitioning = true;
+    ctx.state.waveTransitionSince = performance.now();
+    if (ctx.state.comboEl) ctx.state.comboEl.classList.add("warn-hidden");
+    var warnEl = document.getElementById("warnFx");
+    if (warnEl) warnEl.classList.remove("emergency-yellow");
+    ctx.battle.showWarningFx();
+    if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
+    ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, 0.045);
+    ctx.phys.state.shakeUntil = performance.now() + 650;
+    var warnDur = openingMs > 0 ? openingMs : 1200;
+    ctx.state.openingBannerUntil = performance.now() + warnDur + 1650;
+    ctx.battle.scheduleOpeningTimer(function () {
+      if (token !== ctx.state.openingToken || ctx.state.battleOver) return;
+      ctx.state.openingActive = false;
+      ctx.phys.bodies.forEach(function (b) {
+        if (b.openingFall) { delete b.openingFall; b.mesh.visible = true; }
+      });
+      ctx.battle.hideWarningFx();
+      if (typeof ctx.audio.bossLandSound === "function") ctx.audio.bossLandSound();
+      ctx.phys.state.shakeAmp = Math.max(ctx.phys.state.shakeAmp, 0.07);
+      ctx.phys.state.shakeUntil = performance.now() + 380;
+      var boss = null;
+      (ctx.state.enemies || []).forEach(function (e) { if (e && e.boss) boss = e; });
+      ctx.battle.showBattleBanner("FINAL ROUND",
+        boss ? boss.name + "が立ちはだかる！" : "", false, "bb-final");
+      ctx.audio.setBgm(ctx.battle.finalWaveBgmId());
+    }, warnDur);
+    ctx.battle.scheduleOpeningTimer(function () {
+      if (token !== ctx.state.openingToken || ctx.state.battleOver) return;
+      ctx.battle.showBattleBanner("FIGHT!!", "", false, "bb-round");
+    }, warnDur + 1000);
+    ctx.battle.scheduleOpeningTimer(function () {
+      if (token !== ctx.state.openingToken || ctx.state.battleOver) return;
+      ctx.battle.hideBattleBanner();
+      ctx.state.extremeOpeningActive = false;
+      ctx.state.warnSeqActive = false;
+      ctx.state.waveTransition = false;
+      ctx.state.isWaveTransitioning = false;
+      ctx.state.waveTransitionSince = 0;
+      ctx.state.battleStartAt = performance.now();
+      if (ctx.state.comboEl) ctx.state.comboEl.classList.remove("warn-hidden");
+      ctx.battle.beginRound();
+      ctx.battle.flushBallToastQueue();
+    }, warnDur + 1650);
+    return;
+  }
   if (isPtmBattle) {
     /* 文字整理（1画面1メッセージ）：部屋名は左上HUDにあるため
        開幕バナーは門番戦の短文「門番戦！」のみ。結晶あり部屋
@@ -1487,7 +1568,8 @@ ctx.battle.snowCrashDamage = function snowCrashDamage() {
   }
   var key = ctx.save.MISSIONS[ctx.state.currentMissionIndex] &&
     ctx.save.MISSIONS[ctx.state.currentMissionIndex].difficulty;
-  return key === "snow_upper" ? 1050 : key === "snow_middle" ? 650 : 450;
+  return key === "snow_extreme" ? 1350
+    : key === "snow_upper" ? 1050 : key === "snow_middle" ? 650 : 450;
 };
 
 ctx.battle.freshSnowState = function freshSnowState() {
@@ -2916,8 +2998,9 @@ ctx.battle.triggerEnrage = function triggerEnrage(idx) {
     if (!ctx.state.snowState) ctx.state.snowState = ctx.battle.freshSnowState();
     ctx.state.snowState.permMoon = true;
     document.body.classList.add("fullmoon");
-    if (!e.isAttacking && e.turn > 14) e.turn = 14;
-    e.turnMax = Math.min(e.turnMax, 14);
+    var mt = ctx.battle.enragedBossTurn(e);
+    if (!e.isAttacking && e.turn > mt) e.turn = mt;
+    e.turnMax = Math.min(e.turnMax, mt);
     var mel = document.getElementById("enemy" + idx);
     if (mel) mel.classList.add("enraged", "moonraged");
     ctx.battle.updateEnemyUi(idx);
@@ -2925,7 +3008,7 @@ ctx.battle.triggerEnrage = function triggerEnrage(idx) {
     ctx.phys.state.shakeUntil = performance.now() + 600;
     if (typeof ctx.audio.warningSound === "function") ctx.audio.warningSound();
     ctx.battle.showBattleBanner("🌕 永続満月!!",
-      e.name + "が月光を纏った！攻撃力×1.5＆カウント14", false, "bb-final");
+      e.name + "が月光を纏った！攻撃力×1.5＆カウント" + mt, false, "bb-final");
     var mtoken = ++ctx.state.enrageBannerToken;
     ctx.battle.battleLater(function () {
       if (mtoken === ctx.state.enrageBannerToken && !ctx.state.battleOver && ctx.state.finishPhase === 0) {
@@ -2942,8 +3025,9 @@ ctx.battle.triggerEnrage = function triggerEnrage(idx) {
   e.atk = (overheat || overgrowth || sandstorm || overdrive || eclipse)
     ? Math.round(e.atk * 1.3 / 10) * 10
     : Math.round(e.atk * 1.3); // レヴィアード怒り
-  if (!e.isAttacking && e.turn > 14) e.turn = 14; // カウント18→14
-  e.turnMax = Math.min(e.turnMax, 14);
+  var et = ctx.battle.enragedBossTurn(e);
+  if (!e.isAttacking && e.turn > et) e.turn = et; // 上級18→14、極上級は12へ短縮
+  e.turnMax = Math.min(e.turnMax, et);
   var el = document.getElementById("enemy" + idx);
   if (el) el.classList.add("enraged");
   ctx.battle.updateEnemyUi(idx);
@@ -7483,6 +7567,22 @@ ctx.battle.finalizeFinishCollection = function finalizeFinishCollection() {
     ctx.battle.updateBallHud(true);
   }
   if (ctx.battle.tableRemainCount() > 0) ctx.battle.collectRemainingForFinish();
+  /* 極上級クリア時の金珠取りこぼしゼロ保証：フィナーレ一掃の
+     タイムアウトや物理外れ等で未回収となった場合でも、リザルト
+     遷移直前に確実に金珠1個を回収計上してSSRコンプ成立を保証する */
+  if (ctx.battle.isExtremeBattle() &&
+      ctx.state.heldBallColors.indexOf("gold") < 0) {
+    var nowGuarantee = performance.now();
+    ctx.phys.bodies.slice().forEach(function (b) {
+      if (b.kind === "ball" && b.ballColor === "gold" && !b.counted) {
+        b.counted = true; b.countedAt = nowGuarantee;
+        b.removeAt = nowGuarantee + 40;
+        if (b.mesh) b.mesh.visible = false;
+      }
+    });
+    ctx.state.heldBallColors.push("gold");
+    ctx.battle.updateBallHud(true);
+  }
   ctx.battle.cancelCoinRain(); // 遅れて着地する演出コインを無効化
   ctx.battle.updateHud();
 };
@@ -8029,7 +8129,10 @@ ctx.battle.dispersedResetTurn = function dispersedResetTurn(idx, extra) {
     if (oi !== idx && o && o.alive && !o.isAttacking) others.push(o.turn);
   });
   if (e.boss) {
-    var bossTurn = (e.enraged ? 14 : 18) + extra; // 怒り中は確定範囲の最短14へ短縮
+    var baseBossTurn = e.enraged
+      ? ctx.battle.enragedBossTurn(e)
+      : (ctx.battle.isExtremeBattle() ? (e.turnMax || 15) : 18);
+    var bossTurn = baseBossTurn + extra; // 上級怒り14・極上級怒り12(雪11)へ短縮
     ctx.state.enemies.forEach(function (o, oi) {
       if (oi === idx || !o || !o.alive || o.boss || o.isAttacking) return;
       if (o.turn !== bossTurn) return;

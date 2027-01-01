@@ -547,7 +547,7 @@ ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
         free_gacha_done: freeGachaDone,
         tower_best_floor: towerBestFloor,
         emergency_reached: emergencyReached,
-        app_version: "2026-12-31-128"
+        app_version: "2026-12-31-129"
       }
     }).catch(function () { return null; });
   } catch (e) {
@@ -816,12 +816,29 @@ ctx.ui.diffClass = function diffClass(m) {
   return "diff-advanced"; // upper／上級
 };
 
+ctx.ui.isExtremeMission = function isExtremeMission(m) {
+  return !!(m && /_extreme$/.test(String(m.difficulty || "")));
+};
+ctx.ui.isExtremeUnlocked = function isExtremeUnlocked() {
+  return ctx.save.MISSIONS.some(function (m) {
+    return m && m.difficulty === "castle_upper" && m.cleared === true;
+  });
+};
+ctx.ui.visibleMissionCount = function visibleMissionCount() {
+  var extremeOk = ctx.ui.isExtremeUnlocked();
+  return ctx.save.MISSIONS.filter(function (m) {
+    return extremeOk || !ctx.ui.isExtremeMission(m);
+  }).length;
+};
+
 /* エリア単位の箱・コンプ進捗（第1層バナー表示用。集計のみで
    Phase2-Aの確率・割り当て・コンプ判定には触れない） */
 ctx.ui.areaProgress = function areaProgress(areaId) {
   var boxOpened = 0, boxTotal = 0, compDone = 0, compTotal = 0;
+  var extremeOk = ctx.ui.isExtremeUnlocked();
   ctx.save.MISSIONS.forEach(function (m) {
     if (m.area !== areaId) return;
+    if (!extremeOk && ctx.ui.isExtremeMission(m)) return;
     var def = ctx.save.STAGE_BOXES[m.difficulty];
     if (!def) return;
     boxTotal += def.boxes.length;
@@ -866,10 +883,12 @@ ctx.ui.updateQuestScrollGuide = function updateQuestScrollGuide() {
    各エリア内は初級→中級→上級、前エリア上級→次エリア初級。
    ミッションはエリア順に並ぶため「直前ステージのクリア」で
    一括判定でき、クリア済み自体も解放扱い（既存セーブの
-   既得権保護：クリア済み・その先が閉じることはない） */
+   既得権保護：クリア済み・その先が閉じることはない）。
+   極上級3ステージは分岐解放（エリア8上級クリアで一斉解放） */
 ctx.ui.missionUnlocked = function missionUnlocked(idx) {
   var m = ctx.save.MISSIONS[idx];
   if (!m) return false;
+  if (ctx.ui.isExtremeMission(m)) return ctx.ui.isExtremeUnlocked();
   if (idx === 0 || m.cleared) return true;
   var prev = ctx.save.MISSIONS[idx - 1];
   return !!(prev && prev.cleared);
@@ -881,6 +900,8 @@ ctx.ui.areaUnlocked = function areaUnlocked(areaId) {
   return idx >= 0 && ctx.ui.missionUnlocked(idx);
 };
 ctx.ui.missionLockText = function missionLockText(idx) {
+  var m = ctx.save.MISSIONS[idx];
+  if (ctx.ui.isExtremeMission(m)) return "エリア8上級（終焉の祭壇）クリアで解放";
   var prev = ctx.save.MISSIONS[idx - 1];
   if (!prev) return "";
   /* 第1層カード右端の大きな鍵と重複するため、文頭の鍵は付けない
@@ -948,8 +969,8 @@ ctx.ui.renderMission = function renderMission(resetScroll) {
           (unlocked ? "›" : "🔒") + "</span></button>";
       });
   } else {
-    /* 第2層：選択エリアの難易度カード（将来「極・上級」も
-       データ追加だけで4枚目として並ぶ） */
+    /* 第2層：選択エリアの難易度カード（極上級はエリア8上級
+       クリア前は完全隠蔽、クリア後は4枚目 .diff-extreme として表示） */
     if (ctx.state.selectedArea === 2) {
       html += '<div class="quest-area-tip">💡 左壁（エリア1初級コンプ報酬のリーフホーン）や対策編成を揃えて挑もう！時限ボムは手前に落として解除！</div>';
     }
@@ -965,8 +986,10 @@ ctx.ui.renderMission = function renderMission(resetScroll) {
     if (ctx.state.selectedArea === 8) {
       html += '<div class="quest-area-tip">💡 左右交互の「暗黒の引力」は物理壁で完全ブロック、幻影壁で中央へワープ還元！上級コンプはW報酬だよ！</div>';
     }
+    var extremeOk = ctx.ui.isExtremeUnlocked();
     ctx.save.MISSIONS.forEach(function (m, idx) {
       if (m.area !== ctx.state.selectedArea) return;
+      if (!extremeOk && ctx.ui.isExtremeMission(m)) return;
       var unlocked = ctx.ui.missionUnlocked(idx);
       var boxDef = ctx.save.STAGE_BOXES[m.difficulty];
       var slots = boxDef.boxes.map(function (box, bi) {
@@ -1086,9 +1109,14 @@ ctx.ui.startMissionNow = function startMissionNow(idx) {
   ctx.ui.closePartyGachaScreens();
   ctx.ui.setBottomNav(false); // バトル中は下部ナビ非表示
   ctx.battle.hideBattleBanner();
-  ctx.battle.resetBattle(); // WAVE 1/3・敵HP・ターン・プレイヤーHP・保持ボールを初期状態へ
+  var isExtremeStart = ctx.ui.isExtremeMission(ctx.save.MISSIONS[idx]);
+  ctx.battle.resetBattle(isExtremeStart); // WAVE 1・敵HP・ターン・プレイヤーHP・保持ボールを初期状態へ
   ctx.ui.prefetchPartyCutinImages(); // スキル発動時にカットインが遅れないよう先読み
-  ctx.audio.setBgm(ctx.battle.battleBgmId()); // メニュー曲／クリア曲を止めて通常バトル曲（エリア別）を開始
+  if (isExtremeStart) {
+    ctx.audio.fadeOutBgm(200); // 極上級1WAVE決戦はBOSS WARNING静寂→FINAL ROUNDでボス曲開始
+  } else {
+    ctx.audio.setBgm(ctx.battle.battleBgmId()); // メニュー曲／クリア曲を止めて通常バトル曲（エリア別）を開始
+  }
   ctx.ui.resetCounters();
   ctx.battle.startOpeningSetup(); // 初期配置完了状態で即スタート
   ctx.battle.updateHud();
@@ -1211,18 +1239,22 @@ ctx.ui.preloadAreaAssets = function preloadAreaAssets(a) {
 };
 
 ctx.ui.clearedMissionCount = function clearedMissionCount() {
-  return ctx.save.MISSIONS.filter(function (m) { return m.cleared; }).length;
+  var extremeOk = ctx.ui.isExtremeUnlocked();
+  return ctx.save.MISSIONS.filter(function (m) {
+    return (extremeOk || !ctx.ui.isExtremeMission(m)) && m.cleared;
+  }).length;
 };
 
 ctx.ui.renderHome = function renderHome() {
   var dex = ctx.save.ownedTypeCount(), dexTotal = Object.keys(ctx.save.MONSTERS).length;
   var cleared = ctx.ui.clearedMissionCount();
+  var totalMissions = ctx.ui.visibleMissionCount();
   document.getElementById("homePlayerName").textContent = ctx.save.profile.name;
   document.getElementById("homeDexCount").textContent = dex + "/" + dexTotal;
   document.getElementById("homeRank").textContent = ctx.save.profile.rank;
-  document.getElementById("homeClearCount").textContent = cleared + "/" + ctx.save.MISSIONS.length;
+  document.getElementById("homeClearCount").textContent = cleared + "/" + totalMissions;
   document.getElementById("homeClearFill").style.width =
-    (ctx.save.MISSIONS.length ? cleared / ctx.save.MISSIONS.length * 100 : 0) + "%";
+    (totalMissions ? cleared / totalMissions * 100 : 0) + "%";
   var ptmBest = typeof ctx.ptm.ptmBestFloor === "function" ? ctx.ptm.ptmBestFloor()
     : (ctx.save.saveData.ptmDeepest || 0);
   document.getElementById("homePtmDeep").textContent =
@@ -3207,7 +3239,7 @@ ctx.ui.renderHomeStats = function renderHomeStats() {
     ["総合ランク", "RANK " + ctx.save.profile.rank + "（EXPあと " +
       ctx.battle.fmtNum(Math.max(0, ctx.save.profile.expNext - ctx.save.profile.exp)) + "）"],
     ["図鑑収集率", ctx.save.ownedTypeCount() + "/" + Object.keys(ctx.save.MONSTERS).length],
-    ["エリア踏破", ctx.ui.clearedMissionCount() + "/" + ctx.save.MISSIONS.length],
+    ["エリア踏破", ctx.ui.clearedMissionCount() + "/" + ctx.ui.visibleMissionCount()],
     ["所持銀コイン", ctx.battle.fmtNum(ctx.save.profile.coins)],
     ["覚醒の結晶", ctx.battle.fmtNum(typeof ctx.ptm.ptmCrystals === "function" ? ctx.ptm.ptmCrystals()
       : (ctx.save.saveData.awakeningMaterials || 0))],
@@ -3544,21 +3576,28 @@ ctx.ui.obtainLabel = function obtainLabel(mon) {
   if (mon.id === "obsiknight") return "古龍の塔 6F到達報酬";
   if (mon.id === "lunaowl") return "古龍の塔 9F到達報酬";
   if (mon.id === "fire_sr" || mon.id === "wood_sr") return "龍玉ガチャ／引換券交換";
-  var inBlue = false, inRed = false, inGold = false, inComp = false;
+  var inBlue = false, inRed = false, inGold = false, inComp = false, inExtremeComp = false;
   Object.keys(ctx.save.STAGE_BOXES).forEach(function (key) {
     var def = ctx.save.STAGE_BOXES[key];
-    def.boxes.forEach(function (b) {
-      if (b.id !== mon.id) return;
-      if (b.color === "gold") inGold = true;
-      else if (b.color === "red") inRed = true;
-      else inBlue = true;
-    });
-    if (def.comp === mon.id) inComp = true;
+    var isExtreme = /_extreme$/.test(key);
+    if (!isExtreme) {
+      def.boxes.forEach(function (b) {
+        if (b.id !== mon.id) return;
+        if (b.color === "gold") inGold = true;
+        else if (b.color === "red") inRed = true;
+        else inBlue = true;
+      });
+    }
+    if (def.comp === mon.id) {
+      if (isExtreme) inExtremeComp = true;
+      else inComp = true;
+    }
   });
   if (inRed || inGold) return "紅珠／金珠専用";
   if (inBlue && inComp) return "蒼珠／コンプ報酬";
   if (inBlue) return "蒼珠";
   if (inComp) return "コンプ報酬";
+  if (inExtremeComp) return "極上級コンプ報酬";
   return null;
 };
 

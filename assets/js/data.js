@@ -296,7 +296,16 @@ var INITIAL_MISSIONS = [
     gimmick: "推奨属性：光／ギミック：暗黒の引力（左右交互吸引・3ラウンド）" },
   { name: "終焉の祭壇", level: "上級", difficulty: "castle_upper", area: 8, exp: 820,
     cleared: false, recordCoins: 0, recordTimeMs: 0,
-    gimmick: "推奨属性：光／ギミック：暗黒の引力・ラスボスECLIPSE!!（3ラウンド）" }
+    gimmick: "推奨属性：光／ギミック：暗黒の引力・ラスボスECLIPSE!!（3ラウンド）" },
+  { name: "蒼海の極限覇王", level: "極上級", difficulty: "sea_extreme", area: 2, exp: 900,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "ギミック：時限ボム・ボス怒りENRAGED!!・波のうねり（極上級・1WAVE決戦）" },
+  { name: "灼熱の極限覇王", level: "極上級", difficulty: "volcano_extreme", area: 3, exp: 950,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：水・光／ギミック：マグマ玉・噴火揺れ・ボス灼熱覚醒OVERHEAT!!（極上級・1WAVE決戦）" },
+  { name: "銀嶺の極限覇王", level: "極上級", difficulty: "snow_extreme", area: 4, exp: 1000,
+    cleared: false, recordCoins: 0, recordTimeMs: 0,
+    gimmick: "推奨属性：火・光／ギミック：凍結・満月・雪崩・ボス永続満月（極上級・1WAVE決戦）" }
 ];
 /* 3色珠ドロップ（全12ステージ、Ver.2026-12-25-22）。
    枠の中身はすべてN。蒼枠＝そのエリアの既存N、紅枠・金枠＝箱専用N4体。
@@ -337,7 +346,11 @@ var STAGE_BOXES = {
   sky_upper:        { boxes: [ { color:"blue", id:"pikabot" },    { color:"blue", id:"kumoppi" },    { color:"red", id:"n_coinie" },      { color:"gold", id:"n_kinpikaryu" } ], compRainbow: 500 },
   castle_beginner:  { boxes: [ { color:"blue", id:"shadbit" },    { color:"red", id:"n_pakabock" },  { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
   castle_middle:    { boxes: [ { color:"blue", id:"shadbit" },    { color:"blue", id:"gargoim" },    { color:"red", id:"n_coinie" },      { color:"gold", id:"n_jewelurn" } ],   compRainbow: 500 },
-  castle_upper:     { boxes: [ { color:"blue", id:"shadbit" },    { color:"blue", id:"gargoim" },    { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], comp: "eclipti", compRainbow: 500 }
+  castle_upper:     { boxes: [ { color:"blue", id:"shadbit" },    { color:"blue", id:"gargoim" },    { color:"red", id:"n_pakabock" },    { color:"gold", id:"n_kinpikaryu" } ], comp: "eclipti", compRainbow: 500 },
+  /* エリア2〜4 極上級（Ver.1.3.6）：金珠1枠（副賞SR）＋即コンプ報酬SSR1体確定 */
+  sea_extreme:      { boxes: [ { color:"gold", id:"krakes" } ],   comp: "leviard" },
+  volcano_extreme:  { boxes: [ { color:"gold", id:"helberos" } ], comp: "volgadra" },
+  snow_extreme:     { boxes: [ { color:"gold", id:"frostia" } ],  comp: "lunafenrir" }
 };
 /* 全24ステージ3WAVE固定（Ver.-73）：W1前哨戦→W2中盤／中ボス
    （midboss＝スキルBOX確定ドロップ）→W3最終ボス。エリア2〜8の
@@ -687,17 +700,44 @@ var STAGE_DIFFICULTY = {
         { slot: 1, id: "eclipsedrag", hp: 14500, atk: 1020, turn: 18, boss: true, eclipse: true },
         { slot: 2, id: "deathknight", hp: 3800, atk: 585, turn: 14 } ]
     ]
+  },
+  /* ===== エリア2〜4 極上級（Ver.1.3.6：1WAVE激ムズ決戦・hpScale/atkScale=1.0） ===== */
+  sea_extreme: {
+    label: "極上級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.15,
+    waves: [
+      [ { slot: 0, id: "penguid",  hp: 4800,  atk: 640,  turn: 15 },
+        { slot: 1, id: "leviard",  hp: 19500, atk: 1080, turn: 15, boss: true, bomb: 2, enrage: true },
+        { slot: 2, id: "cocogani", hp: 5200,  atk: 680,  turn: 14 } ]
+    ]
+  },
+  volcano_extreme: {
+    label: "極上級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.15,
+    waves: [
+      [ { slot: 0, id: "magmadon",   hp: 4300,  atk: 660,  turn: 15 },
+        { slot: 1, id: "volgadra",   hp: 20500, atk: 1120, turn: 15, boss: true, bomb: 4, overheat: true },
+        { slot: 2, id: "obsiknight", hp: 5700,  atk: 720,  turn: 14 } ]
+    ]
+  },
+  snow_extreme: {
+    label: "極上級", hpScale: 1.0, atkScale: 1.0, waveClearHealRate: 0.15,
+    waves: [
+      [ { slot: 0, id: "lunaowl",    hp: 5600,  atk: 670,  turn: 15 },
+        { slot: 1, id: "lunafenrir", hp: 21000, atk: 1020, turn: 14, boss: true, moonrage: true },
+        { slot: 2, id: "snowhammer", hp: 4600,  atk: 700,  turn: 14 } ]
+    ]
   }
 };
 var BOMB_PARAMS = {
   sea_beginner: { fuse: 11.0, max: 1, defuseDmg: 550, interval: 16 },
   sea_middle:   { fuse: 9.0,  max: 1, defuseDmg: 590, interval: 14 },
-  sea_upper:    { fuse: 10.5, max: 2, defuseDmg: 1080, interval: 10.0 } /* Ver.-76緩和：導火線7.5→10.5秒・投下間隔4.5→10.0秒（上限2・総数5個不変） */
+  sea_upper:    { fuse: 10.5, max: 2, defuseDmg: 1080, interval: 10.0 }, /* Ver.-76緩和：導火線7.5→10.5秒・投下間隔4.5→10.0秒（上限2・総数5個不変） */
+  sea_extreme:  { fuse: 9.0,  max: 2, defuseDmg: 1350, interval: 8.5 }
 };
 var MAGMA_PARAMS = {
   volcano_beginner: { fuse: 11.0, max: 1, burstDmg: 700, interval: 16 },
   volcano_middle:   { fuse: 9.0,  max: 1, burstDmg: 750, interval: 14 },
-  volcano_upper:    { fuse: 7.5,  max: 2, burstDmg: 1380, interval: 4.5 }
+  volcano_upper:    { fuse: 7.5,  max: 2, burstDmg: 1380, interval: 4.5 },
+  volcano_extreme:  { fuse: 6.5,  max: 2, burstDmg: 1550, interval: 4.0 }
 };
 /* エリア5 胞子ポッド（手前落下で敵全体固定ダメージ＋落下レーン
    スキルストック+1、時間切れ破裂で生存敵カウント-2） */
@@ -853,9 +893,6 @@ var EMERGENCY_RAID = {
   rewardVisualMax: 70
 };
 var EMERGENCY_SHOP = [
-  { id: "leviard", kind: "monster", price: 1500, limit: 3 },
-  { id: "volgadra", kind: "monster", price: 1500, limit: 3 },
-  { id: "lunafenrir", kind: "monster", price: 1500, limit: 3 },
   { id: "treantlord", kind: "monster", price: 500, limit: 5 },
   { id: "sphinxa", kind: "monster", price: 500, limit: 5 },
   { id: "raijinger", kind: "monster", price: 500, limit: 5 },
