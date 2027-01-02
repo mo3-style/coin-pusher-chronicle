@@ -497,6 +497,14 @@ ctx.ui.detectTelemetryDevice = function detectTelemetryDevice() {
   return "other";
 };
 
+ctx.ui.getPlaySource = function getPlaySource() {
+  try {
+    var raw = new URLSearchParams(location.search).get("src");
+    var src = String(raw || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24);
+    if (src && !localStorage.getItem("cpc_play_src")) localStorage.setItem("cpc_play_src", src);
+    return String(localStorage.getItem("cpc_play_src") || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24);
+  } catch (e) { return ""; }
+};
 ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
   try {
     if (ctx.save.devTestActive()) return Promise.resolve(null);
@@ -548,7 +556,8 @@ ctx.ui.sendTelemetryPing = function sendTelemetryPing(reason) {
         free_gacha_done: freeGachaDone,
         tower_best_floor: towerBestFloor,
         emergency_reached: emergencyReached,
-        app_version: "2026-12-31-140"
+        source: ctx.ui.getPlaySource(),
+        app_version: "2026-12-31-141"
       }
     }).catch(function () { return null; });
   } catch (e) {
