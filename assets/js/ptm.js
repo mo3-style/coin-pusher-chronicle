@@ -1272,7 +1272,7 @@ ctx.ptm.ptmAfkForfeit = function ptmAfkForfeit() {
     ctx.ptm.ptmRestoreTimeUpText();
     if (!ctx.state.ptmRun || ctx.state.ptmRun !== run || run.finished) return;
     ctx.ptm.ptmFinishRun("afk_forfeit");
-  }, 3500);
+  }, 5000);
 };
 ctx.ptm.ptmUpdateIdle = function ptmUpdateIdle(dt) {
   var run = ctx.state.ptmRun;
@@ -2400,7 +2400,7 @@ ctx.ptm.ptmFinishRun = function ptmFinishRun(reason) {
         coins: Math.max(0, Math.floor(run.coins || 0)),
         rooms: Math.max(0, Math.floor(run.rooms || 0)),
         party: partyPayload,
-        app_version: "2026-12-31-139"
+        app_version: "2026-12-31-140"
       };
       ctx.ui.apiFetch("/api/tower/score", {
         method: "POST",
