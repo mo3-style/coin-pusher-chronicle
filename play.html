@@ -231,10 +231,20 @@
     margin-top: 3px; text-align: center; font-size: 10.5px; line-height: 1.35; color: #d8c69c;
   }
 
+
+  .lang-switch{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);right:10px;z-index:50;
+    background:rgba(20,12,4,.88);color:#ffe9b0;border:1px solid #c9a24d;border-radius:999px;
+    padding:7px 13px;font-size:13px;font-weight:700;cursor:pointer}
+  .quick-guide{margin:12px 0 2px;padding:12px 14px;border:1px solid #c9a24d;border-radius:14px;
+    background:rgba(28,18,6,.92);color:#f3e7cf;text-align:left;overflow-wrap:break-word}
+  .quick-guide h2{margin:0 0 8px;font-size:17px;color:#ffe9b0}
+  .quick-guide ol{margin:0;padding-left:20px;line-height:1.5;font-size:14px}
+  .main-btn,.secondary-btn,.sub-link{overflow-wrap:break-word}
 </style>
 </head>
 <body>
 <div class="wrap">
+  <button class="lang-switch" id="langSwitch" type="button">日本語 / EN</button>
 
   <header class="hero">
     <img class="key" src="assets/title/bg_title.webp" alt="COIN PUSHER CHRONICLE キービジュアル" />
@@ -245,56 +255,64 @@
   </header>
 
   <div class="trust-badges" aria-label="安心ポイント">
-    <span>インストール不要</span><span>完全無料</span><span>登録不要</span><span>課金・広告なし</span>
+    <span data-i18n="badge1">インストール不要</span><span data-i18n="badge2">完全無料</span><span data-i18n="badge3">登録不要</span><span data-i18n="badge4">課金・広告なし</span>
   </div>
-  <a class="main-btn" id="playNowBtn" href="./">▶ 今すぐブラウザで遊ぶ（無料・DL不要）</a>
-  <a class="sub-link" href="#pwaSection">気に入ったら全画面＆オフラインの「ホーム画面アプリ版」へ ↓</a>
+  <a class="main-btn" id="playNowBtn" data-i18n="playNow" href="./">▶ 今すぐブラウザで遊ぶ（無料・DL不要）</a>
+  <section class="quick-guide" id="quickGuide" hidden>
+    <h2>Quick How-to-Play</h2>
+    <ol>
+      <li><b>Drop Coins &amp; Battle</b>: Tap to drop coins and push them off the front edge to attack &amp; trigger skills.</li>
+      <li><b>In-Game Language Note</b>: In-game text is currently in Japanese, but controls and UI are visual &amp; intuitive!</li>
+      <li><b>Free &amp; No Install</b>: 100% free, no login, no ads—or add to your Home Screen below for fullscreen app mode.</li>
+    </ol>
+  </section>
+  <a class="sub-link" data-i18n="subLink" href="#pwaSection">気に入ったら全画面＆オフラインの「ホーム画面アプリ版」へ ↓</a>
 
   <div class="rule" aria-hidden="true">◆</div>
 
   <section class="colette">
     <img src="assets/img/colette_sensei.webp" alt="案内役のコレット先生" />
     <div class="bubble">
-      <span class="name">コレット先生</span>
-      インストール不要で今すぐコインを落とせるで☆ 気に入ったら下の全画面アプリ版も試してな♪
+      <span class="name" data-i18n="coletteName">コレット先生</span>
+      <span data-i18n="coletteMsg">インストール不要で今すぐコインを落とせるで☆ 気に入ったら下の全画面アプリ版も試してな♪</span>
     </div>
   </section>
 
-  <h2>どんな冒険が待ってるの？</h2>
-  <p class="intro-lead">本格3Dコイン落とし×RPG。盤面をタップしてコインを落とし、押し出して落とした分だけ仲間モンスターが戦う、爽快バトルが待ってます☆</p>
+  <h2 data-i18n="adventureH">どんな冒険が待ってるの？</h2>
+  <p class="intro-lead" data-i18n="introLead">本格3Dコイン落とし×RPG。盤面をタップしてコインを落とし、押し出して落とした分だけ仲間モンスターが戦う、爽快バトルが待ってます☆</p>
 
   <section class="mode-card">
     <div class="mode-visual">
       <img class="bg" src="assets/bg/bg_area8_castle.webp" alt="エリア8「終焉の暗黒城」" loading="lazy" decoding="async" />
       <div class="mode-title">
         <img class="icon" src="assets/home/icon_nav_quest.webp" alt="" loading="lazy" decoding="async" />
-        <h3>クエスト</h3>
-        <span class="tag">全8エリア・27ステージ</span>
+        <h3 data-i18n="questH">クエスト</h3>
+        <span class="tag" data-i18n="questTag">全8エリア・27ステージ</span>
       </div>
     </div>
     <div class="mode-body">
-      <p>王城のコイン遺跡から終焉の暗黒城まで、全8エリア・24ミッション（初級／中級／上級）＋エリア2〜4極上級3ミッションを進む本編です。</p>
+      <p data-i18n="questP">王城のコイン遺跡から終焉の暗黒城まで、全8エリア・24ミッション（初級／中級／上級）＋エリア2〜4極上級3ミッションを進む本編です。</p>
       <ul class="mode-points">
-        <li>盤面をタップ連打でコイン投入。手前に落としたコインのレーンの仲間が攻撃します</li>
-        <li>落ちてくる<b>スキルBOX</b>や3色の珠で、壁・引力・時間凍結など盤面を操るスキルが発動</li>
-        <li>仲間は<b>全61体</b>。編成5体＋リーダーを組み替えて、エリアごとのギミックに挑もう</li>
+        <li data-i18n="questLi1">盤面をタップ連打でコイン投入。手前に落としたコインのレーンの仲間が攻撃します</li>
+        <li data-i18n="questLi2">落ちてくる<b>スキルBOX</b>や3色の珠で、壁・引力・時間凍結など盤面を操るスキルが発動</li>
+        <li data-i18n="questLi3">仲間は<b>全61体</b>。編成5体＋リーダーを組み替えて、エリアごとのギミックに挑もう</li>
       </ul>
       <div class="area-strip">
         <figure>
           <img src="assets/bg/bg_area2_pirate.webp" alt="エリア2「蒼海の海賊船」" loading="lazy" decoding="async" />
-          <figcaption>蒼海の海賊船</figcaption>
+          <figcaption data-i18n="area2">蒼海の海賊船</figcaption>
         </figure>
         <figure>
           <img src="assets/bg/bg_area5_forest.webp" alt="エリア5「翠緑の古代樹海」" loading="lazy" decoding="async" />
-          <figcaption>翠緑の古代樹海</figcaption>
+          <figcaption data-i18n="area5">翠緑の古代樹海</figcaption>
         </figure>
         <figure>
           <img src="assets/bg/bg_area7_sky.webp" alt="エリア7「雷鳴の天空城」" loading="lazy" decoding="async" />
-          <figcaption>雷鳴の天空城</figcaption>
+          <figcaption data-i18n="area7">雷鳴の天空城</figcaption>
         </figure>
         <figure>
           <img src="assets/bg/bg_area8_castle.webp" alt="エリア8「終焉の暗黒城」" loading="lazy" decoding="async" />
-          <figcaption>終焉の暗黒城</figcaption>
+          <figcaption data-i18n="area8">終焉の暗黒城</figcaption>
         </figure>
       </div>
     </div>
@@ -305,16 +323,16 @@
       <img class="bg" src="assets/bg/bg_ptm_dungeon.webp" alt="古龍の塔の地下迷宮" loading="lazy" decoding="async" />
       <div class="mode-title">
         <img class="icon" src="assets/home/icon_nav_ptm.webp" alt="" loading="lazy" decoding="async" />
-        <h3>古龍の塔</h3>
-        <span class="tag">エリア4初級クリアで解放</span>
+        <h3 data-i18n="towerH">古龍の塔</h3>
+        <span class="tag" data-i18n="towerTag">エリア4初級クリアで解放</span>
       </div>
     </div>
     <div class="mode-body">
-      <p>エリア4初級クリアで解放される、仲間と一緒に潜る探索モード。制限時間3分で1Fから20Fを目指します。</p>
+      <p data-i18n="towerP">エリア4初級クリアで解放される、仲間と一緒に潜る探索モード。制限時間3分で1Fから20Fを目指します。</p>
       <ul class="mode-points">
-        <li>AI仲間3人と手分けしてマスを探索。宝箱や門番とのバトルが待ち受けます</li>
-        <li>塔でしか手に入らない<b>「覚醒の結晶」</b>で、仲間を＋覚醒して大幅強化</li>
-        <li>登るほど敵は強く、報酬も豪華に。どこまで登れるか腕試し☆</li>
+        <li data-i18n="towerLi1">AI仲間3人と手分けしてマスを探索。宝箱や門番とのバトルが待ち受けます</li>
+        <li data-i18n="towerLi2">塔でしか手に入らない<b>「覚醒の結晶」</b>で、仲間を＋覚醒して大幅強化</li>
+        <li data-i18n="towerLi3">登るほど敵は強く、報酬も豪華に。どこまで登れるか腕試し☆</li>
       </ul>
     </div>
   </section>
@@ -323,38 +341,38 @@
     <div class="mode-visual raid">
       <img class="boss" src="assets/monsters/boss_raid_01_body.png" alt="炎をまとう大ボスの顔" loading="lazy" decoding="async" />
       <div class="mode-title">
-        <h3>緊急ミッション</h3>
-        <span class="tag">正体不明の大ボス</span>
+        <h3 data-i18n="raidH">緊急ミッション</h3>
+        <span class="tag" data-i18n="raidTag">正体不明の大ボス</span>
       </div>
     </div>
     <div class="mode-body">
-      <p>エリア8初級をクリアすると、戦角笛の音とともに<b>炎をまとう大ボス</b>が出現。その正体は、ぜひ自分の目で確かめてください。総力戦のレイドバトルです。</p>
+      <p data-i18n="raidP">エリア8初級をクリアすると、戦角笛の音とともに<b>炎をまとう大ボス</b>が出現。その正体は、ぜひ自分の目で確かめてください。総力戦のレイドバトルです。</p>
       <ul class="mode-points">
-        <li>まず<b>仲間3隊（15体）がリレー突撃</b>する前哨戦で、両腕を狙って削ります</li>
-        <li>続く<b>決戦120秒</b>はあなたの番。部位を破壊すると敵の攻撃を封じ、本体へのダメージもアップ</li>
-        <li>討伐報酬の翡翠コイン「翠龍貨」は専用交換所で、レアモンスターや引換券などと交換できます</li>
+        <li data-i18n="raidLi1">まず<b>仲間3隊（15体）がリレー突撃</b>する前哨戦で、両腕を狙って削ります</li>
+        <li data-i18n="raidLi2">続く<b>決戦120秒</b>はあなたの番。部位を破壊すると敵の攻撃を封じ、本体へのダメージもアップ</li>
+        <li data-i18n="raidLi3">討伐報酬の翡翠コイン「翠龍貨」は専用交換所で、レアモンスターや引換券などと交換できます</li>
       </ul>
     </div>
   </section>
 
   <section id="pwaSection">
-    <h2>気に入ったら「ホーム画面アプリ版」でもっと快適！</h2>
+    <h2 data-i18n="pwaH">気に入ったら「ホーム画面アプリ版」でもっと快適！</h2>
 
   <section class="sns-panel" id="snsPanel" hidden aria-live="polite">
-    <p class="sns-title">📱 全画面アプリ版を追加したいときのご案内</p>
-    <p id="snsMsg">このままブラウザ版はすぐ遊べます！全画面アプリ版を追加したい場合のみ、URLをコピーしてSafari／Chromeで開き直してね☆</p>
+    <p class="sns-title" data-i18n="snsTitle">📱 全画面アプリ版を追加したいときのご案内</p>
+    <p id="snsMsg" data-i18n="snsMsg">このままブラウザ版はすぐ遊べます！全画面アプリ版を追加したい場合のみ、URLをコピーしてSafari／Chromeで開き直してね☆</p>
     <p class="sns-step" id="snsStep" hidden></p>
-    <button class="copy-btn" id="copyBtn" type="button">URLをコピー</button>
+    <button class="copy-btn" id="copyBtn" data-i18n="copyBtn" type="button">URLをコピー</button>
     <p class="copy-note" id="copyNote"></p>
   </section>
 
   <ol class="reasons">
-    <li><span class="num">1</span><span><b>完全全画面で盤面が広い。</b>ブラウザのバーが消えてコイン盤面が大きく見え、コイン投入の誤タップも防げます。</span></li>
-    <li><span class="num">2</span><span><b>オフラインでも遊べる。</b>一度入れれば、機内モードや電波のない場所でもサクサク遊べます。</span></li>
-    <li><span class="num">3</span><span>セーブデータはブラウザ版と別管理。まずはブラウザ版で気軽に試して、じっくりやり込みたくなったらアプリ版での本格プレイがおすすめです。</span></li>
+    <li><span class="num">1</span><span data-i18n="reason1"><b>完全全画面で盤面が広い。</b>ブラウザのバーが消えてコイン盤面が大きく見え、コイン投入の誤タップも防げます。</span></li>
+    <li><span class="num">2</span><span data-i18n="reason2"><b>オフラインでも遊べる。</b>一度入れれば、機内モードや電波のない場所でもサクサク遊べます。</span></li>
+    <li><span class="num">3</span><span data-i18n="reason3">セーブデータはブラウザ版と別管理。まずはブラウザ版で気軽に試して、じっくりやり込みたくなったらアプリ版での本格プレイがおすすめです。</span></li>
   </ol>
 
-    <h2>お使いの端末での追加手順</h2>
+    <h2 data-i18n="stepsH">お使いの端末での追加手順</h2>
   <div class="tabs" role="tablist" aria-label="端末の種類">
     <button type="button" role="tab" id="tab-ios" aria-selected="false" data-device="ios">iPhone</button>
     <button type="button" role="tab" id="tab-android" aria-selected="false" data-device="android">Android</button>
@@ -363,40 +381,62 @@
 
   <section class="panel" id="panel-ios" role="tabpanel" aria-labelledby="tab-ios" hidden>
     <ol class="steps">
-      <li>下のボタンから<b>「ホーム画面追加ページ」</b>を開く（画像・音楽の保存が終わるまで少し待ってな♪）</li>
-      <li>Safari画面下の<b>共有ボタン（□↑）</b>をタップ</li>
-      <li><b>「ホーム画面に追加」</b>を選んで、右上の<b>「追加」</b>をタップして完了☆</li>
+      <li data-i18n="ios1">下のボタンから<b>「ホーム画面追加ページ」</b>を開く（画像・音楽の保存が終わるまで少し待ってな♪）</li>
+      <li data-i18n="ios2">Safari画面下の<b>共有ボタン（□↑）</b>をタップ</li>
+      <li data-i18n="ios3"><b>「ホーム画面に追加」</b>を選んで、右上の<b>「追加」</b>をタップして完了☆</li>
     </ol>
-    <p class="note">※ Safariで開いてください。ほかのブラウザでは追加できない場合があります。</p>
+    <p class="note" data-i18n="iosNote">※ Safariで開いてください。ほかのブラウザでは追加できない場合があります。</p>
   </section>
 
   <section class="panel" id="panel-android" role="tabpanel" aria-labelledby="tab-android" hidden>
     <ol class="steps">
-      <li>下のボタンから<b>「ホーム画面追加ページ」</b>をChromeで開く</li>
-      <li>Chromeのメニュー<b>「︙」</b>→<b>「アプリをインストール」</b>（または「ホーム画面に追加」）を選んで完了☆</li>
+      <li data-i18n="and1">下のボタンから<b>「ホーム画面追加ページ」</b>をChromeで開く</li>
+      <li data-i18n="and2">Chromeのメニュー<b>「︙」</b>→<b>「アプリをインストール」</b>（または「ホーム画面に追加」）を選んで完了☆</li>
     </ol>
-    <p class="note">※ Chromeで開いてください。ほかのブラウザでは全画面アプリとして追加できない場合があります。</p>
+    <p class="note" data-i18n="andNote">※ Chromeで開いてください。ほかのブラウザでは全画面アプリとして追加できない場合があります。</p>
   </section>
 
   <section class="panel" id="panel-pc" role="tabpanel" aria-labelledby="tab-pc" hidden>
-    <p class="note" style="font-size:14.5px;color:#f3e7cf;">このゲームはスマホの縦画面・全画面プレイに最適化しています。スマホでこのページを開いてホーム画面に追加するのがおすすめやで☆</p>
-    <p class="note">そのままPCブラウザでも試せます。下のボタンからどうぞ♪</p>
+    <p class="note" style="font-size:14.5px;color:#f3e7cf;" data-i18n="pc1">このゲームはスマホの縦画面・全画面プレイに最適化しています。スマホでこのページを開いてホーム画面に追加するのがおすすめやで☆</p>
+    <p class="note" data-i18n="pc2">そのままPCブラウザでも試せます。下のボタンからどうぞ♪</p>
   </section>
 
     <a class="secondary-btn" id="mainBtn" href="assets/app.html?install=1">📱 ホーム画面に追加する（全画面＆オフライン）</a>
   </section>
 
-  <a class="main-btn" id="playNowBtn2" href="./">▶ 今すぐブラウザで遊ぶ（無料・DL不要）</a>
+  <a class="main-btn" id="playNowBtn2" data-i18n="playNow" href="./">▶ 今すぐブラウザで遊ぶ（無料・DL不要）</a>
   <a class="sub-link" id="mainBtn2" href="assets/app.html?install=1">📱 ホーム画面アプリ版を追加する（全画面＆オフライン）</a>
 
-  <p class="env">iPhone 17 Pro（Safari・ホーム画面アプリ版）を基準に実機調整しています（iPhone／Android どちらのホーム画面追加にも対応・完全無料／登録不要／課金・広告なし）</p>
+  <p class="env" data-i18n="env">iPhone 17 Pro（Safari・ホーム画面アプリ版）を基準に実機調整しています（iPhone／Android どちらのホーム画面追加にも対応・完全無料／登録不要／課金・広告なし）</p>
 
-  <footer>COIN PUSHER CHRONICLE 公式プレイ案内</footer>
+  <footer data-i18n="footer">COIN PUSHER CHRONICLE 公式プレイ案内</footer>
 </div>
 
 <script>
 (function () {
   "use strict";
+
+  /* JA/EN入口切替：?lang= > localStorage > navigator.language */
+  var I18N_EN = {"badge1": "No install", "badge2": "100% free", "badge3": "No sign-up", "badge4": "No purchases or ads", "playNow": "▶ Play Now in Browser (Free / No Download)", "subLink": "Like it? Get the fullscreen &amp; offline Home Screen app version ↓", "coletteName": "Professor Colette", "coletteMsg": "No install needed—start dropping coins right now☆ If you like it, try the fullscreen app version below too♪", "adventureH": "What adventure awaits?", "introLead": "A full-scale 3D coin pusher × RPG. Tap the board to drop coins; the more you push off the front edge, the more your monster allies battle. Get ready for a thrilling fight☆", "questH": "Quests", "questTag": "8 areas · 27 stages", "questP": "The main story runs from the Royal Castle Coin Ruins to the Dark Castle of the End: 24 missions across 8 areas (Beginner / Intermediate / Advanced) plus 3 Extreme missions in Areas 2–4.", "questLi1": "Tap repeatedly to drop coins. Allies in the lane where a coin falls off the front will attack.", "questLi2": "Falling <b>Skill BOXes</b> and 3-colored orbs unleash board-bending skills like walls, gravity, and time freeze.", "questLi3": "<b>61 allies</b> in all. Rearrange your party of 5 plus leader and take on each area's gimmicks.", "area2": "Pirate Ship of the Azure Sea", "area5": "Verdant Ancient Forest", "area7": "Thunderous Sky Castle", "area8": "Dark Castle of the End", "towerH": "Tower of the Ancient Dragon", "towerTag": "Unlocks after clearing Area 4 Beginner", "towerP": "An exploration mode unlocked by clearing Area 4 Beginner. Climb from 1F to 20F within a 3-minute limit, together with your allies.", "towerLi1": "Split up the tiles with 3 AI companions. Treasure chests and gatekeeper battles await.", "towerLi2": "Use <b>Awakening Crystals</b>, found only in the tower, to awaken and greatly power up your allies.", "towerLi3": "The higher you climb, the stronger the enemies—and the richer the rewards. See how far you can go☆", "raidH": "Emergency Missions", "raidTag": "An unidentified great boss", "raidP": "Clear Area 8 Beginner and a <b>flame-wreathed great boss</b> appears to the sound of a war horn. Discover its true identity with your own eyes in this all-out raid battle.", "raidLi1": "First, a vanguard battle where <b>3 ally teams (15 monsters) charge in relay</b>, targeting both arms.", "raidLi2": "Then the <b>120-second showdown</b> is yours. Break parts to seal enemy attacks and boost damage to the body.", "raidLi3": "Trade the jade victory coins, <b>Emerald Dragon Coins</b>, at a special exchange for rare monsters, tickets, and more.", "pwaH": "Like it? Enjoy it even more as a Home Screen app!", "snsTitle": "📱 Adding the fullscreen app version", "snsMsg": "You can play the browser version right away! Only if you want the fullscreen app version, copy the URL and reopen it in Safari / Chrome☆", "copyBtn": "Copy URL", "reason1": "<b>Truly fullscreen, with a wider board.</b> Browser bars disappear, the coin board looks bigger, and mistaps while dropping coins are prevented.", "reason2": "<b>Playable offline.</b> Once installed, play smoothly even in airplane mode or places with no signal.", "reason3": "Save data is managed separately from the browser version. Try the browser version casually first; when you want to dig in, the app version is recommended for serious play.", "stepsH": "How to add it on your device", "ios1": "Open the <b>“Add to Home Screen” page</b> from the button below (wait a little for images and music to save♪)", "ios2": "Tap the <b>Share button (□↑)</b> at the bottom of Safari", "ios3": "Choose <b>“Add to Home Screen”</b>, then tap <b>“Add”</b> at the top right☆", "iosNote": "* Please open in Safari. Adding may not be possible in other browsers.", "and1": "Open the <b>“Add to Home Screen” page</b> in Chrome from the button below", "and2": "From Chrome's <b>“︙”</b> menu, choose <b>“Install app”</b> (or “Add to Home screen”)☆", "andNote": "* Please open in Chrome. Adding as a fullscreen app may not be possible in other browsers.", "pc1": "This game is optimized for portrait, fullscreen play on a smartphone. We recommend opening this page on your phone and adding it to your Home Screen☆", "pc2": "You can also try it right away in your PC browser, from the button below♪", "env": "Tuned on real hardware based on iPhone 17 Pro (Safari / Home Screen app version). Home Screen adding is supported on both iPhone and Android · 100% free / no sign-up / no purchases or ads.", "footer": "COIN PUSHER CHRONICLE Official Play Guide", "mainPc": "▶ Play in PC Browser", "mainMobile": "📱 Add to Home Screen (Fullscreen & Offline)", "main2": "📱 Add the Home Screen app version (Fullscreen & Offline)", "snsIos": "You can play the browser version right away! Only if you want the fullscreen app version, reopen it in Safari via “github.io ⋮” at the bottom → “Open in browser”☆", "snsIosStep": "① Tap “github.io ⋮” at the bottom → ② Choose “Open in browser”<span class=\"sns-sub\">* If there is a 🧭 compass button at the bottom right, you can tap it to open in Safari instead☆</span>", "snsAnd": "You can play the browser version right away! Only if you want the fullscreen app version, reopen it in Chrome via the top-right “︙” → “Open in Chrome”☆", "snsAndStep": "① Tap the top-right “︙” menu → ② Choose “Open in Chrome / Open in browser” (wording may vary by device and version)", "copyDone": "Copied☆ Paste it into {browser} to open♪", "copyFail": "Couldn't copy. Please long-press this page's URL to copy it, then open it in {browser}."};
+  var jaOriginals = {};
+  document.querySelectorAll("[data-i18n]").forEach(function (el) {
+    var k = el.getAttribute("data-i18n");
+    if (!(k in jaOriginals)) jaOriginals[k] = el.innerHTML;
+  });
+  function detectLang() {
+    var q = new URLSearchParams(location.search).get("lang");
+    if (q === "en" || q === "ja") return q;
+    try {
+      var saved = localStorage.getItem("cpc_play_lang");
+      if (saved === "en" || saved === "ja") return saved;
+    } catch (e) {}
+    return (navigator.language || "").toLowerCase().indexOf("ja") === 0 ? "ja" : "en";
+  }
+  var lang = detectLang();
+  function t(key) {
+    if (lang === "en" && I18N_EN[key]) return I18N_EN[key];
+    return jaOriginals[key] || I18N_EN[key] || "";
+  }
   var ua = navigator.userAgent || "";
   var isIOS = /iPhone|iPad|iPod/.test(ua)
     || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -419,20 +459,20 @@
     });
     if (d === "pc") {
       mainBtn.href = "./";
-      mainBtn.textContent = "▶ PCブラウザでプレイする";
+      mainBtn.innerHTML = lang === "en" ? I18N_EN.mainPc : "▶ PCブラウザでプレイする";
     } else {
       /* iPhone・Androidとも追加対象は assets/app.html
          （manifest の start_url／scope が app.html のため、
          ここから追加すると全画面アプリ版になる） */
       mainBtn.href = "assets/app.html?install=1";
-      mainBtn.textContent = "📱 ホーム画面に追加する（全画面＆オフライン）";
+      mainBtn.innerHTML = lang === "en" ? I18N_EN.mainMobile : "📱 ホーム画面に追加する（全画面＆オフライン）";
     }
     /* 最下部の補助リンク：スマホはアプリ版追加、PCは非表示 */
     var mainBtn2 = document.getElementById("mainBtn2");
     if (mainBtn2) {
       mainBtn2.hidden = d === "pc";
       mainBtn2.href = "assets/app.html?install=1";
-      mainBtn2.textContent = "📱 ホーム画面アプリ版を追加する（全画面＆オフライン）";
+      mainBtn2.innerHTML = lang === "en" ? I18N_EN.main2 : "📱 ホーム画面アプリ版を追加する（全画面＆オフライン）";
     }
   }
   ["ios", "android", "pc"].forEach(function (k) {
@@ -446,37 +486,42 @@
      ブラウザ版はそのまま遊べるため、ファーストビューには出さず、
      全画面アプリ版を追加したい場合の開き直し手順だけを案内する
      （通常のSafari／Chromeでは出さない） */
-  if (inAppBrowser) {
+  function renderSns() {
+    if (!inAppBrowser) return;
     var openIn = isAndroid ? "Chrome" : "Safari";
     document.getElementById("snsPanel").hidden = false;
     var snsStep = document.getElementById("snsStep");
     if (isIOS) {
-      document.getElementById("snsMsg").textContent =
+      document.getElementById("snsMsg").innerHTML = lang === "en" ? I18N_EN.snsIos :
         "このままブラウザ版はすぐ遊べます！全画面アプリ版を追加したい場合のみ、"
         + "画面下の「github.io ⋮」→「ブラウザで開く」でSafariから開き直してね☆";
-      snsStep.innerHTML =
+      snsStep.innerHTML = lang === "en" ? I18N_EN.snsIosStep :
         "① 画面下部の「github.io ⋮」を押す → ②「ブラウザで開く」を選ぶ"
         + "<span class=\"sns-sub\">※右下に🧭（コンパス）ボタンがある場合は、"
         + "それを押してSafariで開いてもOK☆</span>";
       snsStep.hidden = false;
     } else if (isAndroid) {
-      document.getElementById("snsMsg").textContent =
+      document.getElementById("snsMsg").innerHTML = lang === "en" ? I18N_EN.snsAnd :
         "このままブラウザ版はすぐ遊べます！全画面アプリ版を追加したい場合のみ、"
         + "右上の「︙」→「Chromeで開く」で開き直してね☆";
-      snsStep.textContent =
+      snsStep.innerHTML = lang === "en" ? I18N_EN.snsAndStep :
         "① 右上の「︙」メニューを押す → ②「Chromeで開く／ブラウザで開く」を選ぶ"
         + "（機種・バージョンで表示が異なる場合があります）";
       snsStep.hidden = false;
     } else {
-      document.getElementById("snsMsg").textContent =
-        "このままブラウザ版はすぐ遊べます！全画面アプリ版を追加したい場合のみ、"
-        + "URLをコピーしてSafari／Chromeで開き直してね☆";
+      document.getElementById("snsMsg").innerHTML = t("snsMsg");
+      snsStep.hidden = true;
     }
+  }
+  if (inAppBrowser) {
+    var openIn = isAndroid ? "Chrome" : "Safari";
     var copyNote = document.getElementById("copyNote");
     document.getElementById("copyBtn").addEventListener("click", function () {
       var url = location.href.split("#")[0];
       function done() {
-        copyNote.textContent = "コピーしました☆ " + openIn + "に貼り付けて開いてな♪";
+        copyNote.textContent = lang === "en"
+          ? I18N_EN.copyDone.replace("{browser}", openIn)
+          : "コピーしました☆ " + openIn + "に貼り付けて開いてな♪";
       }
       function fallback() {
         var ta = document.createElement("textarea");
@@ -490,15 +535,33 @@
         try { ok = document.execCommand("copy"); } catch (e) {}
         document.body.removeChild(ta);
         if (ok) done();
-        else copyNote.textContent =
-          "コピーできませんでした。このページのURLを長押しでコピーして、"
-          + openIn + "で開いてください。";
+        else copyNote.textContent = lang === "en"
+          ? I18N_EN.copyFail.replace("{browser}", openIn)
+          : "コピーできませんでした。このページのURLを長押しでコピーして、"
+            + openIn + "で開いてください。";
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(url).then(done).catch(fallback);
       } else fallback();
     });
   }
+
+  function applyLang(next) {
+    lang = next;
+    document.documentElement.lang = lang;
+    document.querySelectorAll("[data-i18n]").forEach(function (el) {
+      el.innerHTML = t(el.getAttribute("data-i18n"));
+    });
+    document.getElementById("quickGuide").hidden = lang !== "en";
+    selectDevice(device);
+    renderSns();
+  }
+  document.getElementById("langSwitch").addEventListener("click", function () {
+    var next = lang === "en" ? "ja" : "en";
+    try { localStorage.setItem("cpc_play_lang", next); } catch (e) {}
+    applyLang(next);
+  });
+  applyLang(lang);
 
 })();
 </script>
