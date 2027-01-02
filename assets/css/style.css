@@ -3110,10 +3110,19 @@
     box-shadow:0 5px 14px rgba(0,0,0,.45), inset 0 2px 3px rgba(255,255,255,.7); }
   .dev-auth-btns button:active { transform:scale(.97); filter:brightness(1.1); }
   #err {
-    position:fixed; inset:auto 12px 12px 12px; z-index:60; display:none;
+    position:fixed; inset:auto 12px 12px 12px; bottom:calc(12px + env(safe-area-inset-bottom, 0px)); z-index:60; display:none;
     background:#7a1616; color:#ffe1e1; border:2px solid #ff8a80; border-radius:12px;
-    padding:10px 14px; font-size:13px; white-space:pre-wrap;
+    padding:10px 44px 10px 14px; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere;
   }
+  #errBody { min-height:20px; }
+  #errClose {
+    position:absolute; top:6px; right:6px; width:32px; height:32px;
+    display:flex; align-items:center; justify-content:center;
+    border:1px solid rgba(255,225,225,.45); border-radius:8px;
+    background:rgba(0,0,0,.25); color:#fff; font-size:18px; line-height:1;
+    cursor:pointer; padding:0;
+  }
+  #errClose:active { background:rgba(255,255,255,.22); transform:scale(.95); }
   /* ===== ミッション選択＆リザルト：石造りの王城・濃紺×ゴールド =====
      背景はバトル画面と同じ王城背景を暗くぼかし、淡い青い魔法光
      （リザルトは金色の光の粒子）を重ねる。UI素材3点は透過WebP
