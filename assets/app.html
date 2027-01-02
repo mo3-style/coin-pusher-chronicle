@@ -35,16 +35,33 @@
   .box {
     min-height: 100%; display: flex; flex-direction: column; gap: 16px;
     align-items: center; justify-content: center;
-    padding: 28px 22px calc(28px + env(safe-area-inset-bottom, 0px));
+    padding: calc(54px + env(safe-area-inset-top, 0px)) 22px calc(28px + env(safe-area-inset-bottom, 0px));
     text-align: center; max-width: 460px; margin: 0 auto;
+  }
+  .lang-switch {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    right: 10px;
+    z-index: 50;
+    background: rgba(13,22,48,.9);
+    color: #ffe9b0;
+    border: 1.5px solid rgba(217,168,60,.8);
+    border-radius: 999px;
+    padding: 7px 13px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0,0,0,.35);
   }
   .icon { width: 92px; height: 92px; border-radius: 22px;
     border: 2px solid rgba(217,168,60,.8); box-shadow: 0 10px 28px rgba(0,0,0,.5); }
   h1 { margin: 0; font-size: 21px; letter-spacing: .04em; color: #ffe9b0; }
-  p { margin: 0; font-size: 14px; line-height: 1.75; }
+  p { margin: 0; font-size: 14px; line-height: 1.75; overflow-wrap: break-word; }
+  #installUi, #frameUi, #launchUi { max-width: 100%; }
   .steps { text-align: left; font-size: 14px; line-height: 1.9;
     background: rgba(13,22,48,.88); border: 1.5px solid rgba(217,168,60,.75);
-    border-radius: 14px; padding: 12px 16px; width: 100%; }
+    border-radius: 14px; padding: 12px 16px; width: 100%; overflow-wrap: break-word; }
   .steps b { color: #ffd76a; }
   .bar { width: 100%; height: 12px; border-radius: 99px; overflow: hidden;
     background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25); }
@@ -57,18 +74,20 @@
     color: #231a04; background: linear-gradient(180deg, #ffe082, #f2c94c);
     text-decoration: none; border: none; border-radius: 12px;
     padding: 13px 26px; font-size: 16px; box-shadow: 0 4px 14px rgba(0,0,0,.45);
+    max-width: 100%; overflow-wrap: break-word;
   }
-  .sub { font-size: 12px; color: #cfe2ff; line-height: 1.7; }
+  .sub { font-size: 12px; color: #cfe2ff; line-height: 1.7; overflow-wrap: break-word; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
+<button class="lang-switch" id="langSwitch" type="button">日本語 / EN</button>
 <div class="box">
   <img class="icon" src="icon-192.png" alt="" />
   <h1>COIN PUSHER CHRONICLE</h1>
 
   <div id="installUi" hidden>
-    <p>このページをホーム画面に追加すると、<br>全画面・オフラインで遊べます。</p>
+    <p id="installLead" data-i18n="installLead">このページをホーム画面に追加すると、<br>全画面・オフラインで遊べます。</p>
     <div class="bar" aria-hidden="true"><div id="barFill"></div></div>
     <p id="status">画像・音楽を端末に保存しています…</p>
     <div class="steps" id="stepsIos">
@@ -81,26 +100,87 @@
       <b>②</b>「ホーム画面に追加」／「アプリをインストール」を選択<br>
       <b>③</b>「追加」／「インストール」をタップして完了
     </div>
-    <p class="sub" id="installNote">「保存が終わりました」と出てから追加してください。</p>
-    <p><a class="btn" href="../index.html">ゲームを開く</a></p>
+    <p class="sub" id="installNote" data-i18n="installNote">「保存が終わりました」と出てから追加してください。</p>
+    <p><a class="btn" href="../index.html" data-i18n="openGame">ゲームを開く</a></p>
   </div>
 
   <div id="frameUi" hidden>
     <p id="frameMsg">外部ページ内で開かれています。</p>
-    <p><button class="btn" id="openTabBtn" type="button">別タブで開く</button></p>
-    <p><button class="btn" id="copyBtn" type="button">URLをコピー</button></p>
+    <p><button class="btn" id="openTabBtn" type="button" data-i18n="openTabBtn">別タブで開く</button></p>
+    <p><button class="btn" id="copyBtn" type="button" data-i18n="copyBtn">URLをコピー</button></p>
     <p class="sub" id="copyNote">別タブで開くか、URLをコピーしてSafariで開いてください。</p>
   </div>
 
   <div id="launchUi" hidden>
-    <p>ゲームを起動しています…</p>
-    <p class="sub">画面が変わらない場合は、下のボタンから開いてください。</p>
-    <p><a class="btn" href="../index.html">ゲームを開く</a></p>
+    <p id="launchTitle" data-i18n="launchTitle">ゲームを起動しています…</p>
+    <p class="sub" id="launchSub" data-i18n="launchSub">画面が変わらない場合は、下のボタンから開いてください。</p>
+    <p><a class="btn" href="../index.html" data-i18n="openGame">ゲームを開く</a></p>
   </div>
 </div>
 <script>
 (function () {
   "use strict";
+  /* JA/EN切替：?lang= > localStorage("cpc_play_lang") > navigator.language（play.html と統一） */
+  var I18N_EN = {
+    installLead: "Add this page to your Home Screen<br>to play fullscreen &amp; offline.",
+    installNote: "Wait until “All saved!” appears before adding.",
+    openGame: "Open Game",
+    openTabBtn: "Open in New Tab",
+    copyBtn: "Copy URL",
+    launchTitle: "Launching the game…",
+    launchSub: "If the screen doesn't change, tap the button below to open.",
+    statusSaving: "Saving images & music to your device…",
+    statusDone: "All saved! Tap Share → “Add to Home Screen”.",
+    statusUnsaveable: "Cannot save in this view. Please reopen in {browser}.",
+    stepsIosDefault:
+      "<b>①</b> Tap the Share button (□↑) at the bottom<br>"
+      + "<b>②</b> Choose “Add to Home Screen”<br>"
+      + "<b>③</b> Tap “Add” at the top right to finish",
+    stepsIosOther:
+      "Adding may not work in this browser. Opening in Safari is recommended.<br>"
+      + "If “Add to Home Screen” appears in the Share menu, you can add it from there.",
+    stepsOtherDefault:
+      "<b>①</b> Tap the browser menu (⋮)<br>"
+      + "<b>②</b> Choose “Add to Home screen” / “Install app”<br>"
+      + "<b>③</b> Tap “Add” / “Install” to finish",
+    stepsOtherGeneric:
+      "Please open this page in your browser before adding.<br>"
+      + "In Chrome, use the menu (⋮) → “Add to Home screen” / “Install app”.",
+    frameMsgInApp: "Cannot add to Home Screen from an in-app browser.",
+    frameMsgExternal: "This page is opened inside an external frame.",
+    copyNoteInApp:
+      "Choose “{openAction}” from the menu or Share button, or copy the URL below and open it in {browser}.",
+    copyNoteFrame: "Open in a new tab, or copy the URL and open it in {browser}.",
+    copyNoteOpenTabFail: "Could not open a new tab. Copy the URL below and open it in {browser}.",
+    copyNoteDone: "Copied! Please open it in {browser}.",
+    copyNoteFail: "Could not copy. Long-press this page's URL to copy it, then open it in {browser}."
+  };
+  var jaOriginals = {};
+  document.querySelectorAll("[data-i18n]").forEach(function (el) {
+    var k = el.getAttribute("data-i18n");
+    if (!(k in jaOriginals)) jaOriginals[k] = el.innerHTML;
+  });
+  var stepsIosEl = document.getElementById("stepsIos");
+  var stepsOtherEl = document.getElementById("stepsOther");
+  var jaStepsIosDefault = stepsIosEl ? stepsIosEl.innerHTML : "";
+  var jaStepsOtherDefault = stepsOtherEl ? stepsOtherEl.innerHTML : "";
+
+  function detectLang() {
+    var q = null;
+    try { q = new URLSearchParams(location.search).get("lang"); } catch (e) {}
+    if (q === "en" || q === "ja") return q;
+    try {
+      var savedLang = localStorage.getItem("cpc_play_lang");
+      if (savedLang === "en" || savedLang === "ja") return savedLang;
+    } catch (e) {}
+    return (navigator.language || "").toLowerCase().indexOf("ja") === 0 ? "ja" : "en";
+  }
+  var lang = detectLang();
+  function t(key) {
+    if (lang === "en" && I18N_EN[key]) return I18N_EN[key];
+    return jaOriginals[key] || I18N_EN[key] || "";
+  }
+
   var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
     || window.navigator.standalone === true;
   var inFrame = false;
@@ -127,24 +207,135 @@
 
   var statusEl = document.getElementById("status");
   var barFill = document.getElementById("barFill");
+  var frameMsgEl = document.getElementById("frameMsg");
+  var copyNoteEl = document.getElementById("copyNote");
   var saved = false;
+  var statusState = "saving"; /* "saving" | "done" | "unsaveable" */
+  var statusPct = null;
+  var stepsIosVariant = "default"; /* "default" | "nonSafari" */
+  var stepsOtherVariant = "default"; /* "default" | "generic" */
+  var frameMsgState = "external"; /* "inApp" | "external" */
+  var copyNoteState = "frameInit"; /* "inAppInit" | "frameInit" | "openTabFail" | "copyDone" | "copyFail" */
+
+  function browserLabel() {
+    if (lang === "en") return isIOS ? "Safari" : "your browser";
+    return isIOS ? "Safari" : "ブラウザ";
+  }
+
+  function renderDynamicTexts() {
+    var openIn = browserLabel();
+    if (statusEl) {
+      if (statusState === "done") {
+        statusEl.textContent = lang === "en"
+          ? I18N_EN.statusDone
+          : "保存が終わりました。共有ボタン →「ホーム画面に追加」してください";
+      } else if (statusState === "unsaveable") {
+        statusEl.textContent = lang === "en"
+          ? I18N_EN.statusUnsaveable.replace("{browser}", openIn)
+          : "この開き方では保存できません。" + openIn + "で開き直してください";
+      } else {
+        var base = lang === "en" ? I18N_EN.statusSaving : "画像・音楽を端末に保存しています…";
+        statusEl.textContent = statusPct !== null ? (base + " " + statusPct + "%") : base;
+      }
+    }
+    if (stepsIosEl) {
+      if (stepsIosVariant === "nonSafari") {
+        stepsIosEl.innerHTML = lang === "en"
+          ? I18N_EN.stepsIosOther
+          : "このブラウザでは追加できない場合があります。Safariで開くのがおすすめです。<br>"
+            + "共有ボタンから「ホーム画面に追加」が出る場合は、そこから追加できます。";
+      } else {
+        stepsIosEl.innerHTML = lang === "en" ? I18N_EN.stepsIosDefault : jaStepsIosDefault;
+      }
+    }
+    if (stepsOtherEl) {
+      if (stepsOtherVariant === "generic") {
+        stepsOtherEl.innerHTML = lang === "en"
+          ? I18N_EN.stepsOtherGeneric
+          : "ブラウザでこのページを開いてから追加してください。<br>"
+            + "Chromeの場合はメニュー（⋮）→「ホーム画面に追加」／「アプリをインストール」から追加できます。";
+      } else {
+        stepsOtherEl.innerHTML = lang === "en" ? I18N_EN.stepsOtherDefault : jaStepsOtherDefault;
+      }
+    }
+    if (frameMsgEl) {
+      if (frameMsgState === "inApp") {
+        frameMsgEl.textContent = lang === "en"
+          ? I18N_EN.frameMsgInApp
+          : "アプリ内ブラウザではホーム画面に追加できません。";
+      } else {
+        frameMsgEl.textContent = lang === "en"
+          ? I18N_EN.frameMsgExternal
+          : "外部ページ内で開かれています。";
+      }
+    }
+    if (copyNoteEl) {
+      if (copyNoteState === "inAppInit") {
+        var openAction = lang === "en"
+          ? (isIOS ? "Open in Safari" : "Open in browser")
+          : (isIOS ? "Safariで開く" : "ブラウザで開く");
+        copyNoteEl.textContent = lang === "en"
+          ? I18N_EN.copyNoteInApp.replace("{openAction}", openAction).replace("{browser}", openIn)
+          : "画面のメニューや共有ボタンから「" + openAction
+            + "」を選ぶか、下のボタンでURLをコピーして" + openIn + "で開いてください。";
+      } else if (copyNoteState === "openTabFail") {
+        copyNoteEl.textContent = lang === "en"
+          ? I18N_EN.copyNoteOpenTabFail.replace("{browser}", openIn)
+          : "別タブで開けませんでした。下のボタンでURLをコピーして、" + openIn + "で開いてください。";
+      } else if (copyNoteState === "copyDone") {
+        copyNoteEl.textContent = lang === "en"
+          ? I18N_EN.copyNoteDone.replace("{browser}", openIn)
+          : "コピーしました。" + openIn + "で開いてください。";
+      } else if (copyNoteState === "copyFail") {
+        copyNoteEl.textContent = lang === "en"
+          ? I18N_EN.copyNoteFail.replace("{browser}", openIn)
+          : "コピーできませんでした。このページのURLを長押しでコピーして、" + openIn + "で開いてください。";
+      } else {
+        copyNoteEl.textContent = lang === "en"
+          ? I18N_EN.copyNoteFrame.replace("{browser}", openIn)
+          : "別タブで開くか、URLをコピーして" + openIn + "で開いてください。";
+      }
+    }
+  }
+
+  function applyLang(next) {
+    lang = next;
+    document.documentElement.lang = lang;
+    document.querySelectorAll("[data-i18n]").forEach(function (el) {
+      el.innerHTML = t(el.getAttribute("data-i18n"));
+    });
+    renderDynamicTexts();
+  }
+
+  var langSwitchBtn = document.getElementById("langSwitch");
+  if (langSwitchBtn) {
+    langSwitchBtn.addEventListener("click", function () {
+      var next = lang === "en" ? "ja" : "en";
+      try { localStorage.setItem("cpc_play_lang", next); } catch (e) {}
+      applyLang(next);
+    });
+  }
+  applyLang(lang);
+
   function onSaved() {
     if (saved) return;
     saved = true;
+    statusState = "done";
     if (barFill) barFill.style.width = "100%";
     if (statusEl) {
-      statusEl.textContent = "保存が終わりました。共有ボタン →「ホーム画面に追加」してください";
       statusEl.classList.add("done");
     }
+    renderDynamicTexts();
   }
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", function (e) {
       if (!e.data) return;
       if (e.data.type === "koin-precache-progress" && barFill && e.data.total) {
-        barFill.style.width = Math.round(e.data.done / e.data.total * 100) + "%";
+        var pct = Math.round(e.data.done / e.data.total * 100);
+        barFill.style.width = pct + "%";
         if (statusEl && !saved) {
-          statusEl.textContent = "画像・音楽を端末に保存しています… "
-            + Math.round(e.data.done / e.data.total * 100) + "%";
+          statusPct = pct;
+          renderDynamicTexts();
         }
       }
       if (e.data.type === "koin-precache-done") onSaved();
@@ -206,23 +397,16 @@
        別タブで開く／URLをコピーしてSafari等で開く手順を案内する。
        SNS内では別タブも同じアプリ内ブラウザになるため出さない。 */
     show("frameUi");
-    var openIn = isIOS ? "Safari" : "ブラウザ";
-    var frameMsg = document.getElementById("frameMsg");
-    var copyNoteEl = document.getElementById("copyNote");
     if (inAppBrowser) {
-      if (frameMsg) frameMsg.textContent =
-        "アプリ内ブラウザではホーム画面に追加できません。";
-      if (copyNoteEl) copyNoteEl.textContent =
-        "画面のメニューや共有ボタンから「"
-        + (isIOS ? "Safariで開く" : "ブラウザで開く")
-        + "」を選ぶか、下のボタンでURLをコピーして" + openIn + "で開いてください。";
+      frameMsgState = "inApp";
+      copyNoteState = "inAppInit";
       var openTabBtn0 = document.getElementById("openTabBtn");
       if (openTabBtn0) openTabBtn0.hidden = true;
     } else {
-      if (frameMsg) frameMsg.textContent = "外部ページ内で開かれています。";
-      if (copyNoteEl) copyNoteEl.textContent =
-        "別タブで開くか、URLをコピーして" + openIn + "で開いてください。";
+      frameMsgState = "external";
+      copyNoteState = "frameInit";
     }
+    renderDynamicTexts();
     registerAndSave();
     function installUrl() {
       var url = location.href.split("#")[0];
@@ -234,17 +418,16 @@
       var win = null;
       try { win = window.open(installUrl(), "_blank"); } catch (e) { win = null; }
       if (win) { try { win.focus(); } catch (e) {} return; }
-      document.getElementById("copyNote").textContent =
-        "別タブで開けませんでした。下のボタンでURLをコピーして、"
-        + openIn + "で開いてください。";
+      copyNoteState = "openTabFail";
+      renderDynamicTexts();
     });
     var copyBtn = document.getElementById("copyBtn");
     copyBtn.addEventListener("click", function () {
       var url = location.href.split("#")[0];
       if (url.indexOf("install") === -1) url += (url.indexOf("?") === -1 ? "?" : "&") + "install=1";
       function done() {
-        document.getElementById("copyNote").textContent =
-          "コピーしました。" + openIn + "で開いてください。";
+        copyNoteState = "copyDone";
+        renderDynamicTexts();
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(url).then(done).catch(function () { fallback(); });
@@ -258,9 +441,10 @@
         try { ok = document.execCommand("copy"); } catch (e) {}
         document.body.removeChild(ta);
         if (ok) done();
-        else document.getElementById("copyNote").textContent =
-          "コピーできませんでした。このページのURLを長押しでコピーして、"
-          + openIn + "で開いてください。";
+        else {
+          copyNoteState = "copyFail";
+          renderDynamicTexts();
+        }
       }
     });
     return;
@@ -271,22 +455,19 @@
      Android Chrome はメニュー手順、その他は汎用補足を出す。 */
   show("installUi");
   if (isIOS && !isIosSafari) {
-    document.getElementById("stepsIos").innerHTML =
-      "このブラウザでは追加できない場合があります。Safariで開くのがおすすめです。<br>"
-      + "共有ボタンから「ホーム画面に追加」が出る場合は、そこから追加できます。";
+    stepsIosVariant = "nonSafari";
   } else if (!isIOS && !isAndroidChrome) {
-    document.getElementById("stepsOther").innerHTML =
-      "ブラウザでこのページを開いてから追加してください。<br>"
-      + "Chromeの場合はメニュー（⋮）→「ホーム画面に追加」／「アプリをインストール」から追加できます。";
+    stepsOtherVariant = "generic";
   }
+  renderDynamicTexts();
   if (!isIOS) {
-    document.getElementById("stepsIos").hidden = true;
-    document.getElementById("stepsOther").hidden = false;
+    if (stepsIosEl) stepsIosEl.hidden = true;
+    if (stepsOtherEl) stepsOtherEl.hidden = false;
   }
   registerAndSave(true).then(function (reg) {
     if (!reg && statusEl) {
-      statusEl.textContent = "この開き方では保存できません。"
-        + (isIOS ? "Safari" : "ブラウザ") + "で開き直してください";
+      statusState = "unsaveable";
+      renderDynamicTexts();
     }
   });
   /* 保存完了の通知を取りこぼしても、キャッシュが揃っていれば完了表示にする。
